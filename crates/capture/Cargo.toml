@@ -1,0 +1,11 @@
+[package]
+name = "snapclutch-capture"
+description = "Records games and sound with as little work as each system allows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+snapclutch-core = { workspace = true }
+snapclutch-replay = { workspace = true }

@@ -1,0 +1,10 @@
+[package]
+name = "snapclutch-replay"
+description = "The replay buffer and the MP4 writer. No system calls beyond files."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+snapclutch-core = { workspace = true }

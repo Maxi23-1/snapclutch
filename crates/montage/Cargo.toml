@@ -1,0 +1,15 @@
+[package]
+name = "snapclutch-montage"
+description = "The video editor behind the window: projects, the renderer and export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+snapclutch-core = { workspace = true }
+snapclutch-dsp = { workspace = true }
+snapclutch-media = { workspace = true }
+snapclutch-studio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

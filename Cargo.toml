@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "app", "bench"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Maxi23-1/snapclutch"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+snapclutch-core = { path = "crates/core" }
+snapclutch-replay = { path = "crates/replay" }
+snapclutch-capture = { path = "crates/capture" }
+snapclutch-media = { path = "crates/media" }
+snapclutch-montage = { path = "crates/montage" }
+snapclutch-studio = { path = "crates/studio" }
+snapclutch-playback = { path = "crates/playback" }
+snapclutch-sources = { path = "crates/sources" }
+snapclutch-dsp = { path = "crates/dsp" }
+
+[profile.dev]
+debug = 0
+[profile.dev.package."*"]
+opt-level = 2
+[profile.dev.package.snapclutch-dsp]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 8
+panic = "abort"
+strip = true

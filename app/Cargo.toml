@@ -1,0 +1,10 @@
+[package]
+name = "snapclutch"
+description = "Records your best moments in games, edits them and makes them fit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+snapclutch-core = { workspace = true }

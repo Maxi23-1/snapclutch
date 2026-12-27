@@ -1,0 +1,75 @@
+# Architecture
+
+Snapclutch is a small recorder with a window that only exists while you look at it. The recorder is Rust and
+talks to the system directly. The window (Tauri 2 and Svelte 5, on the web view that the system already has) is
+destroyed when you close it, and the browser engine goes with it.
+
+```
+app              Tauri shell: tray, hotkeys, library, settings, jobs, commands, the `snap` protocol
+ui               Svelte front end
+crates/core      Types that all parts share. Plain data.
+crates/capture   Recorder backends for Windows, macOS and Linux, hardware detection
+crates/replay    Replay buffer and MP4 writer. Pure Rust.
+crates/media     Everything that needs FFmpeg: reading, thumbnails, conversions, fitting a size
+crates/montage   The video editor: projects, picture effects, renderer, export
+crates/studio    The sound editor inside the video editor
+crates/dsp       Sound effects
+crates/playback  Plays the editor's sound
+crates/beat      Finds the beat of a song
+crates/stretch   Changes speed and pitch independently
+crates/sources   Search and downloads
+bench            Measures this and other recorders
+```
+
+`dsp`, `playback`, `studio`, `beat`, `stretch` and `sources` come from
+[Yapdeck](https://github.com/Maxi23-1/yapdeck), by the same author and under the same license.
+
+## Why these choices
+
+- **Rust without a runtime** for what runs next to a game: no garbage collector, no browser, no FFmpeg in the
+  background process.
+- **The system's encoder interface, directly.** Pictures stay on the graphics card from the capture to the
+  encoder. Only compressed packets reach normal memory.
+- **A web view for the window**, because an editor needs video playback, text and accessibility, and every
+  system already has one. It costs memory only while it is open.
+- **FFmpeg as a separate program**, for editing and conversion only. It is fetched once, on the first start, so
+  the installer stays small. Recording and saving clips never need it.
+
+## Rules
+
+1. The recorder never makes the game wait. If the graphics card is busy, a frame of the recording is dropped.
+2. Nothing is written to disk until a clip is saved, unless the replay is longer than the memory it may use and
+   the user allows a small ring file.
+3. Nothing runs while there is nothing to do. No polling where the system can notify.
+4. A source file is never changed.
+5. What the preview shows is what the export makes: both run the same shader bodies and the same sound mixer.
+6. No feature that listens or watches for more than the user asked is on by default.
+
+## Recording
+
+`capture::start` returns a `Recorder`. Its video thread takes a picture from the system, scales and converts it on
+the graphics card and hands it to the encoder. Each sound has its own thread, clock correction and AAC encoder.
+All packets go to `replay::Replay`, which knows nothing about systems and keeps whole groups of pictures, in memory
+first and then in a ring file. Saving takes references to the packets, so recording goes on, and writes an MP4
+that starts on a key frame, with one track per sound.
+
+## Editing
+
+A `montage::Project` holds picture tracks and sound tracks. A recording with three sounds becomes one picture clip
+and three sound clips with the same `link`. The window owns the project, keeps the history and sends it whole
+after every change.
+
+Pictures in the preview are `<video>` elements drawn through WebGL 2. The export decodes with FFmpeg, draws with
+`wgpu` and hands the result to an encoder. Effects are GLSL bodies in `crates/montage/shaders`, and only what goes
+before them differs. Text is drawn by the window in both cases, because it has the fonts.
+
+Sound is mixed by `crates/studio`, in the preview and in the export. It is also the clock: pictures follow it.
+
+A clip that was only trimmed skips all of this. FFmpeg copies the packets, or converts it in one go on the graphics
+card.
+
+## Fitting a size
+
+See `crates/media/src/fit.rs`. It finds out how hard the clip is to compress from short samples, predicts the quality
+of each sensible size and frame rate at the bitrate that is left, picks the best one, encodes, and checks the real
+size. If even the best is below the floor, it says how large the clip would have to be and how many parts would fit.
