@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 /// Megabytes that the presets for Discord mean. Discord changes these, so they are only a starting point
 /// that the user can edit, and `docs/research/competitors.md` says when they were last checked.
-pub const DEFAULT_TARGET_MB: f32 = 10.0;
+pub const DEFAULT_TARGET_MB: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -162,7 +162,7 @@ pub enum Effort {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SizePreset {
-    /// `discordFree`, `discordBasic`, `discordNitro`, `serverBoost` have translated names. Others show as
+    /// `discordFree`, `discordBasic`, `discordNitro`, `discordServer2` and `discordServer3` have translated names. Others show as
     /// they are.
     pub name: String,
     pub mb: f32,
@@ -183,7 +183,9 @@ impl Default for ExportSettings {
             presets: vec![
                 preset("discordFree", DEFAULT_TARGET_MB),
                 preset("discordBasic", 50.0),
-                preset("discordNitro", 500.0),
+                preset("discordNitro", 1000.0),
+                preset("discordServer2", 50.0),
+                preset("discordServer3", 100.0),
             ],
             copy_when_done: true,
         }
