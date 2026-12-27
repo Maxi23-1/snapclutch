@@ -109,6 +109,6 @@
     align-items: center;
     gap: 6px;
     margin-bottom: 4px;
-    color: var(--accent-text);
+    color: var(--dim);
   }
 </style>

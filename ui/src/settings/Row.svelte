@@ -100,11 +100,12 @@
     align-items: center;
     gap: 6px;
     margin-top: 5px;
-    color: var(--accent-text);
+    color: var(--dim);
     font-size: 13.5px;
     font-weight: 580;
   }
   .games:hover {
+    color: var(--text);
     text-decoration: underline;
     text-underline-offset: 3px;
   }

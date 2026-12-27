@@ -45,7 +45,7 @@
 <Card>
   <div class="brand">
     <Logo size={44} />
-    <div class="grow"><h2>Snapclutch</h2><p class="dim num">{t("set.version")} {app.version}</p></div>
+    <div class="grow"><h2>Snapclutch</h2><p class="dim num">{t("about.version", { version: app.version })}</p></div>
     <button class="btn bare" onclick={() => call("open_link", { url: HOME })}><Icon name="external" size={16} />{t("about.source")}</button>
     <button class="btn bare" onclick={() => call("open_link", { url: `${HOME}/issues` })}><Icon name="external" size={16} />{t("about.report")}</button>
   </div>

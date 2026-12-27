@@ -5,6 +5,7 @@
   import ClipGrid from "../library/ClipGrid.svelte";
   import Side from "../library/Side.svelte";
   import Toolbar from "../library/Toolbar.svelte";
+  import Tour from "../components/Tour.svelte";
 
   let width = $state(innerWidth);
   /** Too narrow for both, so the list lies over the clips and goes away after a choice. */
@@ -37,6 +38,19 @@
 
 {#if clip}
   {#await import("../clip/ClipView.svelte") then { default: ClipView }}<ClipView {clip} />{/await}
+{/if}
+
+{#if app.clips.length && !clip}
+  <Tour
+    name="library"
+    steps={[
+      { at: "status", text: "tour.library.status" },
+      { at: "keys", text: "tour.library.keys" },
+      { at: "clip", text: "tour.library.clip" },
+      { at: "copy", text: "tour.library.copy" },
+      { at: "find", text: "tour.library.find" },
+    ]}
+  />
 {/if}
 
 <style>

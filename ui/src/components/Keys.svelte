@@ -30,6 +30,7 @@
     white-space: nowrap;
     transition:
       transform 0.08s,
+      color 0.08s,
       background 0.08s;
   }
   .small kbd {

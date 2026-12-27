@@ -3,7 +3,6 @@
   import { call } from "../lib/bridge";
   import { t } from "../lib/i18n.svelte";
   import { fromKeyboard, fromMouse, keyParts } from "../lib/keys";
-  import Icon from "./Icon.svelte";
   import Keys from "./Keys.svelte";
 
   let { keys, label, big = false, onchange }: { keys: string; label: string; big?: boolean; onchange: (keys: string) => void } = $props();
@@ -45,7 +44,6 @@
     {:else if keys}<Keys {keys} />
     {:else}<span class="faint cut">{t("hotkey.set")}</span>{/if}
   </button>
-  {#if keys && !listening && !big}<button class="clear" aria-label={t("hotkey.clear")} onclick={() => onchange("")}><Icon name="close" size={13} /></button>{/if}
 </div>
 
 <style>
@@ -76,19 +74,12 @@
   .big .value {
     justify-content: center;
   }
+  .big :global(.keys) {
+    transform: scale(1.3);
+  }
   .listening,
   .listening:hover {
     background: var(--accent);
     color: var(--on-accent);
-  }
-  .clear {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 100%;
-    color: var(--faint);
-  }
-  .clear:hover {
-    color: var(--text);
   }
 </style>

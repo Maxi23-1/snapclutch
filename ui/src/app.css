@@ -234,6 +234,10 @@ h3 {
 .btn.main:hover {
   background: color-mix(in srgb, var(--accent), white 16%);
 }
+.btn.main:disabled {
+  background: var(--raised);
+  color: var(--dim);
+}
 .btn.bare {
   background: none;
   color: var(--dim);

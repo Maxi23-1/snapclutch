@@ -1,7 +1,7 @@
 // Where every row of the library lies, so that only the ones in view have to exist.
 
 import type { LibraryClip } from "./api";
-import { dayOf } from "./format";
+import { dayOf } from "./day";
 
 export type Row =
   | { type: "day"; key: string; at: number; clips: LibraryClip[]; top: number; height: number }

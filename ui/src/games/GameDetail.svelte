@@ -255,7 +255,7 @@
     gap: 8px;
   }
   .own span {
-    color: var(--accent-text);
+    color: var(--text);
     font-weight: 580;
   }
   .own button {

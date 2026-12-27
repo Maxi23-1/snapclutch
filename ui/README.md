@@ -18,7 +18,7 @@ Svelte 5 with runes, Vite and TypeScript. `bun install`, then:
 | `src/lib/actions.ts` | What can be done with clips. Buttons, menus and keys all go through it. |
 | `src/shell` | Title bar, rail, search, dialogs. In the first chunk or loaded when needed. |
 | `src/library`, `src/clip`, `src/share`, `src/settings`, `src/views` | The pages. |
-| `src/editor` | The video editor. `views/Editor.svelte` loads `editor/EditorPage.svelte` once a project is open. |
+| `src/editor` | The video editor. `views/Editor.svelte` loads `editor/EditorPage.svelte` (no props) once `app.project` is set. Setting it to `null` goes back to the list of projects. |
 | `src/components` | Parts without knowledge of the app. |
 | `src/mock` | The Rust side while developing. Never in a build. |
 

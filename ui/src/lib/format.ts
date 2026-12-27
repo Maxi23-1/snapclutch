@@ -2,6 +2,7 @@
 
 import { locale, maybe, number, t, tn } from "./i18n.svelte";
 import type { Codec, EncoderKind } from "./api";
+import { dayOf } from "./day";
 
 const KB = 1024;
 
@@ -56,12 +57,6 @@ function format(options: Intl.DateTimeFormatOptions, at: number): string {
   return found.format(at);
 }
 
-/** The same number for every moment of one day, in the user's time zone. */
-export function dayOf(at: number): number {
-  const date = new Date(at);
-  return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
-}
-
 const DAY = 86_400_000;
 
 /** `Today`, `Yesterday`, `Thursday 24 December`, and the year once it is another one. */
@@ -86,6 +81,9 @@ export function ago(at: number, now = Date.now()): string {
   if (minutes > -60 * 24 * 60) return relative.format(Math.round(minutes / 60 / 24), "day");
   return relative.format(Math.round(minutes / 60 / 24 / 30), "month");
 }
+
+/** `one, two, and three` */
+export const listOf = (names: string[]) => new Intl.ListFormat(locale(), { type: "conjunction" }).format(names);
 
 const CODECS: Record<Codec, string> = { h264: "H.264", hevc: "HEVC", av1: "AV1" };
 export const codecName = (codec: Codec) => CODECS[codec];
