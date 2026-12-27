@@ -28,6 +28,8 @@ pub enum JobKind {
     Fit,
     Download,
     Tools,
+    /// A long replay that is being written. It is never in the queue.
+    Save,
 }
 
 impl JobKind {
@@ -68,6 +70,41 @@ pub struct Job {
     error: Option<AppError>,
 }
 
+impl Job {
+    fn new(kind: JobKind, title: String) -> Self {
+        Self {
+            id: new_id(),
+            kind,
+            title,
+            state: JobState::Waiting,
+            progress: 0.0,
+            left: None,
+            files: Vec::new(),
+            clips: Vec::new(),
+            quality: None,
+            error: None,
+        }
+    }
+
+    fn end(&mut self, result: Result<Finished>) {
+        self.left = None;
+        match result {
+            Ok(finished) => {
+                self.state = JobState::Done;
+                self.progress = 1.0;
+                self.files = finished.files;
+                self.clips = finished.clips;
+                self.quality = finished.quality;
+            }
+            Err(error) if error.kind == Kind::Cancelled => self.state = JobState::Cancelled,
+            Err(error) => {
+                self.state = JobState::Failed;
+                self.error = Some(error);
+            }
+        }
+    }
+}
+
 /// What came out of a job.
 #[derive(Clone, Debug, Default)]
 pub struct Finished {
@@ -86,6 +123,15 @@ pub struct Tracker {
 }
 
 impl Tracker {
+    fn new(id: Id, handle: AppHandle, cancel: Cancel) -> Self {
+        Self {
+            id,
+            handle,
+            cancel,
+            pace: Mutex::new(Pace::new(Instant::now())),
+        }
+    }
+
     /// From 0 to 1. Cheap enough to call all the time.
     pub fn progress(&self, progress: f32) {
         let mut pace = lock(&self.pace);
@@ -214,18 +260,7 @@ impl App {
         title: impl Into<String>,
         work: impl FnOnce(&App, &Tracker) -> Result<Finished> + Send + 'static,
     ) -> Id {
-        let job = Job {
-            id: new_id(),
-            kind,
-            title: title.into(),
-            state: JobState::Waiting,
-            progress: 0.0,
-            left: None,
-            files: Vec::new(),
-            clips: Vec::new(),
-            quality: None,
-            error: None,
-        };
+        let job = Job::new(kind, title.into());
         {
             let mut state = lock(&self.jobs.0);
             state.tidy();
@@ -263,37 +298,38 @@ impl App {
         }
     }
 
+    /// Shows work that goes on elsewhere and does not wait for its turn.
+    pub fn show_job(&self, kind: JobKind, title: String) -> Tracker {
+        let mut job = Job::new(kind, title);
+        job.state = JobState::Running;
+        {
+            let mut state = lock(&self.jobs.0);
+            state.tidy();
+            state.list.push(job.clone());
+        }
+        let tracker = Tracker::new(job.id.clone(), self.handle.clone(), Cancel::default());
+        self.tell_window("job", || job);
+        tracker
+    }
+
+    pub fn end_shown_job(&self, job: &Tracker, result: Result<Id>) {
+        let finished = result.map(|clip| Finished {
+            clips: vec![clip],
+            ..Finished::default()
+        });
+        self.change_job(&job.id, |job| job.end(finished));
+    }
+
     fn work_off(&self, id: Id, is_light: bool, cancel: Cancel, work: Work) {
         self.change_job(&id, |job| job.state = JobState::Running);
-        let tracker = Tracker {
-            id: id.clone(),
-            handle: self.handle.clone(),
-            cancel,
-            pace: Mutex::new(Pace::new(Instant::now())),
-        };
+        let tracker = Tracker::new(id.clone(), self.handle.clone(), cancel);
         let result = work(self, &tracker);
         {
             let mut state = lock(&self.jobs.0);
             state.cancels.remove(&id);
             *state.running(is_light) -= 1;
         }
-        self.change_job(&id, |job| {
-            job.left = None;
-            match result {
-                Ok(finished) => {
-                    job.state = JobState::Done;
-                    job.progress = 1.0;
-                    job.files = finished.files;
-                    job.clips = finished.clips;
-                    job.quality = finished.quality;
-                }
-                Err(error) if error.kind == Kind::Cancelled => job.state = JobState::Cancelled,
-                Err(error) => {
-                    job.state = JobState::Failed;
-                    job.error = Some(error);
-                }
-            }
-        });
+        self.change_job(&id, |job| job.end(result));
     }
 
     fn change_job(&self, id: &str, change: impl FnOnce(&mut Job)) {

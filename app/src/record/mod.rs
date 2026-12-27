@@ -2,7 +2,9 @@
 //! a setting, a key, or the recorder itself.
 
 mod plan;
+mod rescue;
 mod save;
+mod slow;
 
 pub use plan::{record_settings, Wish};
 pub use save::Why;
@@ -40,6 +42,8 @@ const RETRIES: [Duration; 5] = [
     Duration::from_secs(30),
     Duration::from_secs(60),
 ];
+/// The app does not end while a clip is being written, unless that takes longer than this.
+const LONGEST_SAVE: Duration = Duration::from_secs(90);
 /// A recorder that ran for this long had no trouble starting.
 const STEADY: Duration = Duration::from_secs(30);
 
@@ -73,6 +77,8 @@ struct State {
     marks: Vec<(Instant, String)>,
     /// Files that are being written, which are not clips yet.
     unfinished: HashSet<PathBuf>,
+    /// Clips that are being written right now.
+    saves: usize,
 }
 
 #[derive(Clone)]
@@ -145,8 +151,12 @@ impl App {
         self.look_at_recording();
     }
 
-    /// Ends a full recording properly and waits for it.
+    /// Ends a full recording properly and waits for it, and for clips that are still being written.
     pub fn stop_recorder(&self) {
+        let begun = Instant::now();
+        while lock(&self.recorder.state).saves > 0 && begun.elapsed() < LONGEST_SAVE {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         self.recorder.send(Message::Quit);
         lock(&self.recorder.messages).take();
         if let Some(thread) = lock(&self.recorder.thread).take() {
@@ -303,6 +313,10 @@ impl App {
             state.unfinished.remove(&path);
             return Err(error.into());
         }
+        let game = session.wish.game.as_ref();
+        let title = self.title_for(game);
+        let audio = &session.wish.config.audio;
+        self.note_recording(&path, title, game.map(|(id, _)| id.clone()), audio);
         lock(&self.recorder.state).full = Some(Full {
             path,
             game: session.wish.game.map(|(id, _)| id),
@@ -323,6 +337,10 @@ impl App {
             return Ok(());
         };
         let result = self.keep_full(&session, &full);
+        if result.is_ok() {
+            // Otherwise the next look at the folder tries to rescue it.
+            self.drop_recording_note();
+        }
         lock(&self.recorder.state).unfinished.remove(&full.path);
         self.announce_recording();
         if result.is_err() {

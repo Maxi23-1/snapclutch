@@ -74,6 +74,9 @@ impl App {
             lock(&app.tools.job).take();
             lock(&app.tools.ffmpeg).take();
             app.retry_editor();
+            if let Err(error) = app.rescue_recording() {
+                eprintln!("a recording waits to be rescued: {error:?}");
+            }
             app.rest_sources();
             result.map(|()| Finished::default())
         });

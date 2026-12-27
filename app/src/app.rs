@@ -136,6 +136,9 @@ impl App {
         self.paths.clear_shared();
         self.keep_storage_limit_aside();
         self.fetch_missing_tools();
+        if let Err(error) = self.rescue_recording() {
+            eprintln!("a recording waits to be rescued: {error:?}");
+        }
         self.rest_sources();
         updates::watch(self.handle.clone());
         #[cfg(windows)]

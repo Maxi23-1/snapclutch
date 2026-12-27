@@ -44,7 +44,7 @@ fn markers(marks: &[(Instant, String)], end: Instant, length: f64) -> Vec<Marker
 }
 
 /// The sounds of a file, by what was asked for. A sound may be missing if its device was.
-fn tracks(names: &[String], asked: &[AudioTrackConfig]) -> Vec<TrackInfo> {
+pub(super) fn tracks(names: &[String], asked: &[AudioTrackConfig]) -> Vec<TrackInfo> {
     let asked: Vec<&AudioTrackConfig> = asked.iter().filter(|track| track.enabled).collect();
     let by_name = |name: &str| {
         let name = name.to_lowercase();
@@ -126,6 +126,11 @@ impl App {
         let asked = Instant::now();
         let session = self.recorder.session().ok_or(Kind::NothingRecorded)?;
         let path = self.new_clip_path(session.wish.game.as_ref(), "mp4")?;
+        let watch = {
+            let title = self.title_for(session.wish.game.as_ref());
+            self.watch_save(&path, &session.recorder.stats(), seconds, title)
+        };
+        lock(&self.recorder.state).saves += 1;
         let saved = session
             .recorder
             .save_replay(seconds.map(|seconds| seconds as f32), &path);
@@ -141,6 +146,8 @@ impl App {
             self.keep_file(&session, &path, ClipKind::Replay, found)
         });
         self.path_is_finished(&path);
+        lock(&self.recorder.state).saves -= 1;
+        watch.ended(&clip);
         timing::note(|| format!("clip saved in {} ms", asked.elapsed().as_millis()));
         clip
     }
@@ -188,7 +195,7 @@ impl App {
         Ok(clip)
     }
 
-    fn title_for(&self, game: Option<&(Id, String)>) -> String {
+    pub(super) fn title_for(&self, game: Option<&(Id, String)>) -> String {
         game.map_or_else(|| self.word("screen"), |(_, name)| name.clone())
     }
 

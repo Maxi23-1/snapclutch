@@ -36,8 +36,11 @@ pub async fn import_clips(handle: AppHandle, paths: Vec<PathBuf>) -> Result<Vec<
 }
 
 #[command]
-pub async fn copy_clips(handle: AppHandle, ids: Vec<Id>) -> Result<()> {
-    slowly(handle, move |app| share::copy(&app.clip_paths(&ids)?)).await
+pub async fn copy_clips(handle: AppHandle, ids: Vec<Id>, raw: bool) -> Result<()> {
+    slowly(handle, move |app| {
+        share::copy(&app.files_to_share(&ids, raw)?)
+    })
+    .await
 }
 
 #[command]
@@ -46,8 +49,9 @@ pub async fn copy_files(handle: AppHandle, paths: Vec<PathBuf>) -> Result<()> {
 }
 
 #[command]
-pub async fn drag_clips(handle: AppHandle, ids: Vec<Id>) -> Result<bool> {
-    share::drag(&handle, ids).await
+pub async fn drag_clips(handle: AppHandle, ids: Vec<Id>, raw: bool) -> Result<bool> {
+    let files = slowly(handle.clone(), move |app| app.files_to_share(&ids, raw)).await?;
+    share::drag(&handle, files).await
 }
 
 #[command]

@@ -92,17 +92,15 @@ impl App {
         }
     }
 
-    /// Makes a file once, however many ask for it.
-    fn once(&self, file: &Path, make: impl FnOnce() -> Result<()>) -> Result<()> {
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
+    /// Makes a file once, however many ask for it. `name` tells it apart from everything else.
+    pub fn once(&self, name: &str, file: &Path, make: impl FnOnce() -> Result<()>) -> Result<()> {
         if file.exists() {
             return Ok(());
         }
-        let _turn = self.library.pictures.begin(&name);
+        let _turn = self.library.pictures.begin(name);
         if file.exists() {
             return Ok(());
         }
-        fs::create_dir_all(self.paths.clip_sounds())?;
         make()
     }
 
@@ -110,7 +108,8 @@ impl App {
     pub fn clip_sound(&self, id: &str, stream: u32) -> Result<PathBuf> {
         let source = self.sound_source(id, stream)?;
         let file = self.sound_file(id, stream, "m4a");
-        self.once(&file, || {
+        self.once(&format!("{id}.{stream}.m4a"), &file, || {
+            fs::create_dir_all(self.paths.clip_sounds())?;
             let (ffmpeg, cancel) = (self.ffmpeg()?, Cancel::default());
             Ok(snapclutch_media::separate_sound(
                 &ffmpeg, &source, stream, &file, &cancel,
@@ -128,7 +127,8 @@ impl App {
     ) -> Result<Vec<i16>> {
         let source = self.sound_source(id, stream)?;
         let file = self.sound_file(id, stream, "peaks");
-        self.once(&file, || {
+        self.once(&format!("{id}.{stream}.peaks"), &file, || {
+            fs::create_dir_all(self.paths.clip_sounds())?;
             let ffmpeg = self.ffmpeg()?;
             let mut peaks = Peaks::default();
             let mut take = |samples: &[f32]| -> std::result::Result<(), MediaError> {

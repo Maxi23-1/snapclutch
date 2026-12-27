@@ -328,6 +328,13 @@ impl App {
         failed.map_or(Ok(()), |error| Err(error.into()))
     }
 
+    /// Whether some clip has this file already.
+    pub fn knows_file(&self, path: &Path) -> Result<bool> {
+        self.library.read(self.keeps_library(), |index| {
+            Ok(index.clips().any(|clip| clip.path == path))
+        })
+    }
+
     /// Finds files that came or went while nobody looked. A moment later, on a thread of its own.
     pub fn scan_library_aside(&self) {
         let handle = self.handle.clone();
@@ -344,6 +351,10 @@ impl App {
         let Ok(_one) = self.library.scanning.try_lock() else {
             return Ok(());
         };
+        // Before the look at the folder, which would take it for a file from elsewhere.
+        if let Err(error) = self.rescue_recording() {
+            eprintln!("a recording waits to be rescued: {error:?}");
+        }
         let folder = self.clips_folder();
         let Some(files) = scan::list(&folder) else {
             return Ok(());
