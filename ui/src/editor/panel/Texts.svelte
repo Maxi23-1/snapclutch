@@ -68,15 +68,15 @@
   <ul class="cards">
     {#each STYLES as style (style.id)}
       <li>
-        <button class="card" aria-label={t("editor.addNamed", { name: textOf(style) })} onpointerdown={(event) => carry(event, { title: textOf(style), picture: null, duration: 3, as: "picture" }, (at) => add(style, at), () => add(style))} onkeydown={(event) => event.key === "Enter" && add(style)}>
+        <button class="card" aria-label={t("editor.addNamed", { name: textOf(style) })} onpointerdown={(event) => carry(event, { title: textOf(style), picture: null, duration: 3, as: "picture" }, (at) => add(style, at), () => add(style))} onkeydown={(event) => (event.key === "Enter" || event.key === " ") && add(style)}>
           <span class="shot"><canvas {@attach show(style)}></canvas></span>
         </button>
       </li>
     {/each}
   </ul>
   <h3>{t("editor.layers")}</h3>
-  <button class="item" onpointerdown={(event) => carry(event, { title: t("editor.colour"), picture: null, duration: 5, as: "picture" }, (at) => drawn("solid", at), () => drawn("solid"))} onkeydown={(event) => event.key === "Enter" && drawn("solid")}><Icon name="palette" /><span class="grow">{t("editor.colourLayer")}</span></button>
-  <button class="item" onpointerdown={(event) => carry(event, { title: t("editor.adjust"), picture: null, duration: 5, as: "picture" }, (at) => drawn("adjust", at), () => drawn("adjust"))} onkeydown={(event) => event.key === "Enter" && drawn("adjust")}><Icon name="layer" /><span class="grow">{t("editor.adjustLayer")}</span></button>
+  <button class="item" onpointerdown={(event) => carry(event, { title: t("editor.colour"), picture: null, duration: 5, as: "picture" }, (at) => drawn("solid", at), () => drawn("solid"))} onkeydown={(event) => (event.key === "Enter" || event.key === " ") && drawn("solid")}><Icon name="palette" /><span class="grow">{t("editor.colourLayer")}</span></button>
+  <button class="item" onpointerdown={(event) => carry(event, { title: t("editor.adjust"), picture: null, duration: 5, as: "picture" }, (at) => drawn("adjust", at), () => drawn("adjust"))} onkeydown={(event) => (event.key === "Enter" || event.key === " ") && drawn("adjust")}><Icon name="layer" /><span class="grow">{t("editor.adjustLayer")}</span></button>
   <p class="faint minor">{t("editor.adjustAbout")}</p>
 </Panel>
 

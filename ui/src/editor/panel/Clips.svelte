@@ -46,7 +46,7 @@
             class="card"
             aria-label={t("editor.addNamed", { name: media.name })}
             onpointerdown={(event) => carry(event, { title: media.name, picture: media.kind === "audio" ? null : address(stripOf(media)), duration: media.kind === "image" ? 5 : media.duration, as: media.kind === "audio" ? "sound" : media.kind === "image" ? "picture" : "video" }, (at) => placeMedia(media, at), () => placeMedia(media))}
-            onkeydown={(event) => event.key === "Enter" && placeMedia(media)}
+            onkeydown={(event) => (event.key === "Enter" || event.key === " ") && placeMedia(media)}
           >
             <span class="shot">
               {#if media.kind === "audio"}<Icon name="music" size={24} />{:else}<img src={address(stripOf(media))} alt="" loading="lazy" />{/if}
@@ -69,7 +69,7 @@
             class="card"
             aria-label={t("editor.addNamed", { name: clip.title })}
             onpointerdown={(event) => carry(event, { title: clip.title, picture: address(`clip-thumb/${clip.id}`), duration: isStill ? 5 : clip.duration, as: isStill ? "picture" : "video" }, (at) => addClip(clip, at), () => addClip(clip))}
-            onkeydown={(event) => event.key === "Enter" && addClip(clip)}
+            onkeydown={(event) => (event.key === "Enter" || event.key === " ") && addClip(clip)}
             oncontextmenu={(event) => openContextMenu(event, () => [
               { label: t("editor.addEnd"), icon: "plus", run: () => addClip(clip) },
               { label: t("editor.addHere"), icon: "layer", run: () => editor.addClip(clip.id, { at: editor.now, track: null }) },

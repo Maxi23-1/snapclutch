@@ -44,7 +44,7 @@
 {#snippet card(name: string, about: string, effects: () => PictureEffect[])}
   {const add = (at?: Landing) => addEffects(effects(), at)}
   <li>
-    <button class="card" data-card aria-label={t("editor.addNamed", { name })} {@attach tip(about)} onpointerdown={(event) => carry(event, { title: name, picture: null, duration: null, as: "effect" }, add, () => add())} onkeydown={(event) => event.key === "Enter" && add()}>
+    <button class="card" data-card aria-label={t("editor.addNamed", { name })} {@attach tip(about)} onpointerdown={(event) => carry(event, { title: name, picture: null, duration: null, as: "effect" }, add, () => add())} onkeydown={(event) => (event.key === "Enter" || event.key === " ") && add()}>
       <span class="shot"><canvas {@attach samples.tile({ effects: effects() })}></canvas></span>
       <span class="cut">{name}</span>
     </button>

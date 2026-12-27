@@ -95,8 +95,8 @@ class Samples {
       return source;
     };
     const still = player.still(WIDTH * 1.5);
-    if (!still && tries && !editor.empty) this.#again = setTimeout(() => this.look(tries - 1), 250);
-    if (still || !this.#sources) this.#sources = [bring(still ?? scene(255), this.#sources?.[0]), this.#sources?.[1] ?? bring(scene(20))];
+    if (!still?.done && tries && !editor.empty) this.#again = setTimeout(() => this.look(tries - 1), 250);
+    if (still || !this.#sources) this.#sources = [bring(still?.picture ?? scene(255), this.#sources?.[0]), this.#sources?.[1] ?? bring(scene(20))];
     this.#all();
     if (this.#hasOther) return;
     // The other side of a transition is another clip, if there is one.

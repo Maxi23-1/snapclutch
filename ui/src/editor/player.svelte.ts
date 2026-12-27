@@ -46,6 +46,8 @@ class Player {
   #again: ReturnType<typeof setTimeout> | undefined;
   /** Everything that belongs into the last picture was in it. */
   #complete = false;
+  /** The same, but small pictures count too. */
+  #shown = false;
 
   open(canvas: HTMLCanvasElement, catalog: Catalog) {
     this.#canvas = canvas;
@@ -135,7 +137,7 @@ class Player {
     const at = wanted >= last && last > 0 ? last : wanted;
     const { media } = editor;
     let missing: string | null = null;
-    this.#complete = true;
+    this.#complete = this.#shown = true;
     const pictures: Pictures = (seen) => {
       if (seen.clip.content.type === "text") return this.#titles.picture(seen.clip, seen.at, project.canvas);
       const source = mediaOf(seen.clip, media);
@@ -143,7 +145,10 @@ class Player {
       const picture = this.#videos.picture(seen, source, runs);
       this.#complete &&= !!picture;
       if (!picture && this.#videos.isMissing(source.id)) missing = source.name;
-      return picture ?? this.#videos.rough(seen, source);
+      if (picture) return picture;
+      const rough = this.#videos.rough(seen, source);
+      this.#shown &&= !!rough;
+      return rough;
     };
     this.#videos.begin();
     renderer.draw(project, at, pictures, editor.typing);
@@ -170,15 +175,15 @@ class Player {
     );
   }
 
-  /** What is seen now, small, for whoever wants to show what an effect would do to it. */
-  still(width: number): ImageBitmap | null {
+  /** What is seen now, small, for whoever wants to show what an effect would do to it, and whether it is final. */
+  still(width: number): { picture: ImageBitmap; done: boolean } | null {
     const canvas = this.#canvas;
     if (!canvas || !this.#renderer || this.lost || editor.empty) return null;
     this.#paint();
-    if (!this.#complete || this.#renderer.behind) return null;
+    if (!this.#shown) return null;
     const small = new OffscreenCanvas(width, Math.round((width * canvas.height) / canvas.width));
     small.getContext("2d")!.drawImage(canvas, 0, 0, small.width, small.height);
-    return small.transferToImageBitmap();
+    return { picture: small.transferToImageBitmap(), done: this.#complete && !this.#renderer.behind };
   }
 
   /** Fewer pixels if the computer cannot keep up, and all of them again once it could. */

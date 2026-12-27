@@ -56,7 +56,7 @@
   const LEAST = { below: 170, above: 250 };
   let below = $state(Number(localStorage.getItem("editor.height")) || 0);
   let total = $state(800);
-  const lower = $derived(Math.max(LEAST.below, Math.min(total - LEAST.above, below || total * 0.4)));
+  const lower = $derived(Math.max(LEAST.below, Math.min(total - LEAST.above, below || Math.min(total * 0.4, 540))));
   function resize(event: PointerEvent) {
     if (event.button !== 0) return;
     const node = event.currentTarget as HTMLElement;

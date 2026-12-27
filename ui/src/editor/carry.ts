@@ -25,6 +25,8 @@ export function carry(event: PointerEvent, what: Omit<Carried, "x" | "y">, drop:
     removeEventListener("keydown", key, true);
     document.body.style.cursor = "";
     editor.carried = null;
+    // Taken with the mouse, it must not keep the keys. The space bar is for playing.
+    (document.activeElement as HTMLElement | null)?.blur();
   };
   const up = () => {
     const at = begun ? ui.target() : null;

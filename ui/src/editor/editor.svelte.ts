@@ -154,6 +154,8 @@ class Editor {
     const project = await attempt(call("project_current"));
     if (project && project.id === app.project?.id) this.#enter(project);
     this.loaded = true;
+    // There is nothing to put an effect on yet.
+    if (this.empty) this.panel = "clips";
     // Found on the page for finding things while the editor was closed.
     for (const media of app.arrivals.splice(0)) this.place(media);
   }
@@ -1054,8 +1056,9 @@ class Editor {
 
   // Playing --------------------------------------------------------------------------------------------
 
-  /** What the sound said last, and whether it is heard yet. */
-  #report = { at: 0, time: 0, moves: false };
+  /** What the sound said last, whether it has begun, and whether it is heard yet. */
+  #report = { at: 0, time: 0, begun: false, moves: false };
+  #pausing: Promise<unknown> = Promise.resolve();
   #stopClock: (() => void) | null = null;
   /** Which start of playing the reports belong to. */
   #turn = 0;
@@ -1070,13 +1073,14 @@ class Editor {
     if (!range && from >= this.length - 0.02) from = 0;
     const region = range ?? (this.looping ? { from: 0, to: this.length } : null);
     this.winding = 0;
-    this.#report = { at: from, time: performance.now(), moves: false };
+    this.#report = { at: from, time: performance.now(), begun: false, moves: false };
     this.cursor = this.now = from;
     this.playing = true;
     this.view.attend();
     this.#run();
     const turn = ++this.#turn;
-    await this.flush();
+    // The other side works on several things at once, so the last pause has to be over.
+    await Promise.all([this.flush(), this.#pausing]);
     if (turn !== this.#turn) return;
     const done = await attempt(call("project_play", { at: from, from: region?.from ?? null, to: region?.to ?? null, looped: this.looping && !!region }).then(() => true));
     if (!done && turn === this.#turn) this.playing = false;
@@ -1090,7 +1094,7 @@ class Editor {
     if (!this.playing) return;
     this.playing = false;
     this.cursor = this.now = this.onFrame(this.now);
-    call("project_pause").catch(() => {});
+    this.#pausing = call("project_pause").catch(() => {});
   }
 
   playPause() {
@@ -1124,9 +1128,12 @@ class Editor {
     if (!this.playing) return;
     if (playing) {
       // The first report only says that it is about to begin.
-      if (this.#report.moves || Math.abs(at - this.#report.at) > 0.001) this.#report = { at, time: performance.now(), moves: true };
+      if (this.#report.moves || Math.abs(at - this.#report.at) > 0.001) this.#report = { at, time: performance.now(), begun: true, moves: true };
+      else this.#report.begun = true;
       return;
     }
+    // Still about what was playing before.
+    if (!this.#report.begun) return;
     this.playing = false;
     this.#stopClock?.();
     this.#stopClock = null;

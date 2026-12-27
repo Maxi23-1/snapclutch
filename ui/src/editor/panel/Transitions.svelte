@@ -50,7 +50,7 @@
             aria-label={t("editor.addNamed", { name: transitionName(spec) })}
             {@attach tip(spec.about)}
             onpointerdown={(event) => carry(event, { title: transitionName(spec), picture: null, duration: null, as: "transition" }, (at) => add(spec, at), () => add(spec))}
-            onkeydown={(event) => event.key === "Enter" && add(spec)}
+            onkeydown={(event) => (event.key === "Enter" || event.key === " ") && add(spec)}
             oncontextmenu={(event) => openContextMenu(event, () => [
               { label: t("editor.atCut"), icon: "plus", run: () => add(spec) },
               { label: t("editor.everyCut"), icon: "all", run: () => editor.transitionEverywhere(transitionOf(spec)) },

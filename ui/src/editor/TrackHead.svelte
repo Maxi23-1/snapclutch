@@ -32,7 +32,7 @@
     return [
       ...(sound ? [{ label: t("editor.trackSettings"), icon: "settings" as const, run: settings }] : []),
       { label: t("editor.rename"), icon: "pencil", run: () => (naming = true) },
-      { label: t("editor.duplicateTrack"), icon: "copy", run: () => editor.duplicateTrack(track.id) },
+      { label: t("editor.duplicateTrack"), icon: "duplicate", run: () => editor.duplicateTrack(track.id) },
       ...(sound
         ? [{ label: t("editor.colour"), icon: "palette" as const, items: COLOURS.map((colour, at) => ({ label: t(`editor.tint.${at}` as "editor.tint.0"), checked: sound.color === at, image: swatch(colour), run: () => editor.patchTrack(track.id, { color: at }) })) }]
         : []),

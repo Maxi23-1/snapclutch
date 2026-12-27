@@ -68,7 +68,7 @@
   {#each items as item, index (index)}
     <li class={{ open: open === index, off: !item.enabled, held: held?.from === index, before: held && held.to === index && held.to < held.from, after: held && held.to === index && held.to > held.from }} style:transform={held?.from === index ? `translateY(${held.y}px)` : undefined}>
       <div class="head" role="group" aria-label={nameOf(item)} oncontextmenu={(event) => openContextMenu(event, () => [
-        { label: t("editor.duplicate"), icon: "copy", run: () => onchange(items.toSpliced(index + 1, 0, structuredClone(item))) },
+        { label: t("editor.duplicate"), icon: "duplicate", run: () => onchange(items.toSpliced(index + 1, 0, structuredClone(item))) },
         { label: t("action.remove"), icon: "trash", danger: true, run: () => remove(index) },
       ])}>
         <button class="grip" aria-label={t("editor.moveEffect", { name: nameOf(item) })} onpointerdown={(event) => drag(event, index)} onkeydown={(event) => byKey(event, index)}><Icon name="drag" size={15} /></button>
