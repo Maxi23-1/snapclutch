@@ -320,9 +320,13 @@ export interface SearchPage { hits: Hit[]; next: number | null }
 export interface Output {
   /** Megabytes to fit into, or `null` for a quality. */
   targetMb: number | null;
+  /** 0 to 100, used without `targetMb`. 100 copies a clip that was only trimmed, 75 looks like the source. */
   quality: number;
   codec: Codec;
-  /** 0 keeps what the source or canvas has. */
+  /**
+   * The shorter side, as in 1080p. 0 keeps what the source or canvas has, and nothing is ever enlarged. With
+   * `targetMb` this and `fps` are the most that the result may have.
+   */
   height: number;
   fps: number;
   effort: Effort;
@@ -341,6 +345,7 @@ export interface FitPlan {
   minimumBytes: number;
   /** How many parts would be needed to stay watchable. */
   parts: number;
+  /** The shorter side, as in 720p. */
   height: number;
   fps: number;
   /** Kilobits per second. */

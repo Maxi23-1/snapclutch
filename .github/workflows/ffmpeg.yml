@@ -1,0 +1,132 @@
+# Builds the small FFmpeg that Snapclutch fetches on its first start. See packaging/ffmpeg/README.md.
+name: FFmpeg
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release
+        type: boolean
+        default: false
+      suffix:
+        description: Added to the name of the release if that version was published before, such as -2
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency: ffmpeg
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: windows-x86_64, runner: ubuntu-24.04 }
+          # An old system on purpose: the program then runs on everything that is newer.
+          - { system: linux-x86_64, runner: ubuntu-24.04, container: "ubuntu:22.04" }
+          - { system: macos-aarch64, runner: macos-15 }
+          - { system: macos-x86_64, runner: macos-15-intel }
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    env:
+      BUILD_ROOT: ${{ github.workspace }}/ffmpeg-build
+      DIST: ${{ github.workspace }}/dist
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools for Linux
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          SUDO=$(command -v sudo || true)
+          $SUDO apt-get update
+          $SUDO apt-get install -y --no-install-recommends build-essential ca-certificates clang cmake curl \
+            libva-dev llvm mingw-w64 meson nasm ninja-build pkg-config python3 xxd xz-utils zip
+      - name: Tools for macOS
+        if: runner.os == 'macOS'
+        run: brew install meson nasm ninja pkgconf
+      - uses: actions/cache@v4
+        with:
+          path: ffmpeg-build/download
+          key: sources-${{ hashFiles('packaging/ffmpeg/sources.txt') }}
+          enableCrossOsArchive: true
+      - run: bash packaging/ffmpeg/build.sh ${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-${{ matrix.system }}
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.system == 'windows-x86_64'
+        with:
+          name: sources
+          # The headers of the graphics cards are only used by this one and by Linux, so nothing is missing here
+          # except the tool that opens VAAPI late, which is not a part of the program's own source.
+          path: ffmpeg-build/download/
+          if-no-files-found: error
+
+  check:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: windows-x86_64, runner: windows-latest }
+          - { system: linux-x86_64, runner: ubuntu-latest }
+          - { system: macos-aarch64, runner: macos-15 }
+          - { system: macos-x86_64, runner: macos-15-intel }
+    name: check ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-${{ matrix.system }}
+          path: dist
+      - name: Use it like the app does
+        run: |
+          cd dist
+          unzip ffmpeg-${{ matrix.system }}.zip
+          chmod +x ffmpeg*
+          bash ../packaging/ffmpeg/check.sh "$PWD/$(ls ffmpeg ffmpeg.exe 2>/dev/null | head -1)"
+      - name: Size
+        run: |
+          size=$(wc -c < dist/ffmpeg-${{ matrix.system }}.zip)
+          echo "${{ matrix.system }}: $((size / 1000)) kB" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$size" -gt 15000000 ]; then echo "::warning::${{ matrix.system }} is larger than 15 MB"; fi
+
+  publish:
+    needs: check
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: all
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUFFIX: ${{ inputs.suffix }}
+        run: |
+          mkdir out
+          cp all/ffmpeg-*/*.zip out/
+          version=$(cat all/ffmpeg-linux-x86_64/version.txt)
+          cp packaging/ffmpeg/sources.txt packaging/ffmpeg/build.sh all/sources/
+          tar cf out/ffmpeg-sources.tar -C all/sources .
+          cd out
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          gh release create "ffmpeg-$version$SUFFIX" * --target "$GITHUB_SHA" --latest=false \
+            --title "FFmpeg $version$SUFFIX for Snapclutch" \
+            --notes "A small FFmpeg for the editor, which Snapclutch fetches by itself. You do not need to download this. GPL-3.0, sources included."
