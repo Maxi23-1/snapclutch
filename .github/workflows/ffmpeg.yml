@@ -33,9 +33,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
     timeout-minutes: 90
-    env:
-      BUILD_ROOT: ${{ github.workspace }}/ffmpeg-build
-      DIST: ${{ github.workspace }}/dist
     steps:
       - uses: actions/checkout@v4
       - name: Tools for Linux
