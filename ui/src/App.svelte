@@ -34,6 +34,7 @@
     onFileDrop((event) => {
       // Our own clips, on their way to another program.
       if (isDraggingOut()) return;
+      if (app.dropper) return app.dropper(event);
       dropping = event.type === "over";
       if (event.type === "drop") importFiles(event.paths);
     });
