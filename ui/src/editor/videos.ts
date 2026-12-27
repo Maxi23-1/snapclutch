@@ -3,6 +3,7 @@
 
 import type { Id, Media, PictureClip, Project } from "../lib/api";
 import { address } from "../lib/bridge";
+import { strips } from "./strips.svelte";
 import type { Renderer, Source, Texture } from "./renderer";
 import { endOf, sourceFrame, sourceTime, type Seen } from "./scene";
 
@@ -58,6 +59,7 @@ export class Videos {
     this.#renderer = renderer;
     for (const slot of this.#slots) [slot.texture, slot.fresh] = [null, slot.video.readyState >= 2];
     this.#stills.clear();
+    this.#rough = null;
   }
 
   get count() {
@@ -211,6 +213,24 @@ export class Videos {
     return slot.texture && { texture: slot.texture, natural: { pixels: [media.width || slot.texture.w, media.height || slot.texture.h] } };
   }
 
+  /** The closest picture of the timeline, small but there at once, until the video has one. */
+  rough({ clip, at }: Seen, media: Media): Source | null {
+    const row = this.#renderer && strips.of(media, 0);
+    if (!row) return null;
+    const time = sourceTime(clip, at, media.duration);
+    const index = Math.min(row.count - 1, Math.max(0, Math.floor((time / (media.duration || 1)) * row.count)));
+    const key = `${media.id}/${row.count}/${index}`;
+    if (this.#rough?.key !== key) {
+      const wide = row.picture.width / row.count;
+      const paper = new OffscreenCanvas(Math.max(1, Math.round(wide)), row.picture.height);
+      paper.getContext("2d")!.drawImage(row.picture, -index * wide, 0);
+      this.#rough = { key, texture: this.#renderer!.upload(paper, paper.width, paper.height, this.#rough?.texture) };
+    }
+    const { texture } = this.#rough;
+    return { texture, natural: { pixels: [media.width || texture.w, media.height || texture.h] } };
+  }
+  #rough: { key: string; texture: Texture } | null = null;
+
   #still(media: Media): Source | null {
     let known = this.#stills.get(media.id);
     if (!known) {
@@ -281,6 +301,6 @@ export class Videos {
   close() {
     for (const slot of this.#slots.splice(0)) this.#close(slot);
     this.#stills.clear();
-    this.#renderer = null;
+    this.#rough = this.#renderer = null;
   }
 }

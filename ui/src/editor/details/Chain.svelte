@@ -82,9 +82,8 @@
     color: var(--text);
   }
   .chips button[aria-pressed="true"] {
-    background: var(--hover);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1.5px var(--dim);
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .chips .more {
     background: none;

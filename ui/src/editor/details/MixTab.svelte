@@ -6,7 +6,7 @@
   import { number, t } from "../../lib/i18n.svelte";
   import { tip } from "../../lib/tip.svelte";
   import { editor } from "../editor.svelte";
-  import { colorOf } from "../palette";
+  import { colourName, colourOf, iconFor, roleOf } from "../palette";
   import Amount from "./Amount.svelte";
   import Chain from "./Chain.svelte";
   import Part from "./Part.svelte";
@@ -17,20 +17,21 @@
 {#if project.sounds.length}
   <ul>
     {#each project.sounds as track, index (track.id)}
-      {const name = $derived(track.name || t("editor.soundTrack", { n: index + 1 }))}
+      {const role = $derived(roleOf(track.name))}
+      {const name = $derived((role ? t(`track.${role}`) : track.name) || t("editor.soundTrack", { n: index + 1 }))}
       {const open = $derived(editor.track === track.id)}
       <li class={{ open }}>
         <div class="head">
-          <button class="name" aria-expanded={open} onclick={() => (editor.track = open ? null : track.id)}><i style:background={colorOf(track.color)}></i><span class="cut" dir="auto">{name}</span></button>
+          <button class="name" aria-expanded={open} onclick={() => (editor.track = open ? null : track.id)}><i style:color={colourOf(track.color)}><Icon name={iconFor(track.name, track.color)} size={16} /></i><span class="cut" dir="auto">{name}</span></button>
           <button class="small" aria-label={t("editor.solo")} aria-pressed={track.solo} {@attach tip(t("editor.solo"))} onclick={() => editor.patchTrack(track.id, { solo: !track.solo })}><Icon name="headphones" size={16} /></button>
           <button class="small" aria-label={track.muted ? t("player.unmute") : t("player.mute")} aria-pressed={track.muted} {@attach tip(track.muted ? t("player.unmute") : t("player.mute"))} onclick={() => editor.patchTrack(track.id, { muted: !track.muted })}><Icon name={track.muted ? "speakerOff" : "speaker"} size={16} /></button>
         </div>
         {#if open}
-          <Amount label={t("editor.volume")} value={track.volume} min={0} max={4} times={100} unit="%" reset={1} oninput={(volume, done) => editor.patchTrack(track.id, { volume }, done)} />
+          <Amount label={t("editor.volume")} value={track.volume} min={0} max={4} times={100} unit="%" reset={1} colour={colourName(track.color)} oninput={(volume, done) => editor.patchTrack(track.id, { volume }, done)} />
           <Amount label={t("editor.pan")} value={track.pan} min={-1} max={1} step={0.02} times={100} unit="%" reset={0} oninput={(pan, done) => editor.patchTrack(track.id, { pan }, done)} />
           <div class="chain"><Chain effects={track.effects} onchange={(effects, done) => editor.patchTrack(track.id, { effects }, done)} /></div>
         {:else}
-          <div class={["level", { muted: track.muted }]}><Slider value={Math.min(2, track.volume)} max={2} label="{name}: {t('editor.volume')}" text={percent(track.volume)} reset={1} oninput={(volume) => editor.patchTrack(track.id, { volume }, false)} onchange={(volume) => editor.patchTrack(track.id, { volume })} /><span class="num faint">{number(track.volume * 100)}%</span></div>
+          <div class={["level", { muted: track.muted }]}><Slider value={Math.min(2, track.volume)} max={2} colour={colourName(track.color)} label="{name}: {t('editor.volume')}" text={percent(track.volume)} reset={1} oninput={(volume) => editor.patchTrack(track.id, { volume }, false)} onchange={(volume) => editor.patchTrack(track.id, { volume })} /><span class="num faint">{number(track.volume * 100)}%</span></div>
         {/if}
       </li>
     {/each}
@@ -71,9 +72,7 @@
   }
   .name i {
     flex: none;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
+    display: grid;
   }
   .small {
     display: grid;
@@ -88,8 +87,8 @@
     color: var(--text);
   }
   .small[aria-pressed="true"] {
-    background: var(--hover);
-    color: var(--text);
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .level {
     display: flex;

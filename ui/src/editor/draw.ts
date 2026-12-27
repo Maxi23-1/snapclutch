@@ -4,7 +4,7 @@
 import type { Media, PictureClip, SoundClip } from "../lib/api";
 import { rulerStep } from "../lib/ruler";
 import { envelope, keyTimes, lineAt, sourceAt, type AnyClip } from "./edit";
-import { ADJUST, TEXT, colorOf } from "./palette";
+import { COLOURS, colourName } from "./palette";
 import { transitionLengths } from "./scene";
 import { strips } from "./strips.svelte";
 import { BAR, beatOf, gridStep, type Tempo } from "./tempo";
@@ -28,6 +28,8 @@ export interface Theme {
   line: string;
   accent: string;
   corner: number;
+  /** Of the kinds of things, by their names. */
+  kinds: Record<string, string>;
 }
 
 export function readTheme(): Theme {
@@ -37,10 +39,11 @@ export function readTheme(): Theme {
     light: document.documentElement.dataset.theme === "light",
     stage: read("--stage"), card: read("--card"), raised: read("--raised"), hover: read("--hover"), text: read("--text"), dim: read("--dim"), faint: read("--faint"), line: read("--line"),
     accent: read("--accent-line"), corner: Number(read("--round")) * 9,
+    kinds: Object.fromEntries([...COLOURS, "--title", "--layer"].map((name) => [name, read(name)])),
   };
 }
 
-const FONT = '"Sofia Sans Variable", "Segoe UI", system-ui, sans-serif';
+const FONT = '"Inter Variable", "Segoe UI", system-ui, sans-serif';
 
 /** Sizes the canvas for sharp lines and returns a context that counts in CSS pixels. */
 export function prepare(canvas: HTMLCanvasElement, width: number, height: number): CanvasRenderingContext2D {
@@ -75,7 +78,7 @@ function toneOf(color: string, theme: Theme): Tone {
   if (!tone) {
     const strong = theme.light ? mixed(color, "#0a1016", 0.42) : mixed(color, "#ffffff", 0.12);
     const [r, g, b] = channels(strong);
-    tone = { fill: mixed(theme.stage, color, theme.light ? 0.46 : 0.26), strong, ink: (b << 16) | (g << 8) | r };
+    tone = { fill: mixed(theme.stage, color, theme.light ? 0.42 : 0.3), strong, ink: (b << 16) | (g << 8) | r };
     tones.set(key, tone);
   }
   return tone;
@@ -173,7 +176,7 @@ export function drawClip(pen: CanvasRenderingContext2D, theme: Theme, clip: AnyC
   const corner = Math.min(theme.corner, w / 2, height / 3);
   const isPicture = "content" in clip;
   const kind = isPicture ? clip.content.type : "sound";
-  const tone = toneOf(isPicture ? (kind === "text" ? TEXT : kind === "solid" && clip.content.type === "solid" ? clip.content.color : ADJUST) : colorOf(look.color), theme);
+  const tone = toneOf(isPicture ? (clip.content.type === "text" ? theme.kinds["--title"] : clip.content.type === "solid" ? clip.content.color : theme.kinds["--layer"]) : theme.kinds[colourName(look.color)], theme);
 
   pen.save();
   pen.globalAlpha = look.silent ? 0.35 : 1;
@@ -213,10 +216,11 @@ export function drawClip(pen: CanvasRenderingContext2D, theme: Theme, clip: AnyC
 
   // What it is, at the part of the clip that is on screen.
   const marks = [clip.speed !== 1 ? `${+clip.speed.toFixed(2)}×` : "", clip.reverse ? "◂◂" : "", isPicture && clip.freeze ? "❚❚" : "", clip.effects.some((effect) => effect.enabled) || (!isPicture && clip.pitch) ? "FX" : ""].filter(Boolean);
-  const [start, end] = [Math.max(left, 0) + 8, Math.min(x1, width) - 6];
+  const hasDots = !isPicture && (look.hovered || look.selected) && !look.lines && right - left > 60;
+  const [start, end] = [Math.max(left, 0) + (hasDots ? 24 : 8), Math.min(x1, width) - 6];
   let room = end - start;
   if (marks.length && room > 22) {
-    pen.font = `680 10.5px ${FONT}`;
+    pen.font = `650 10px ${FONT}`;
     pen.textBaseline = "middle";
     pen.textAlign = "right";
     const text = marks.join(" ");
@@ -232,7 +236,7 @@ export function drawClip(pen: CanvasRenderingContext2D, theme: Theme, clip: AnyC
     }
   }
   if (kind !== "media" && room > 24) {
-    pen.font = `600 12px ${FONT}`;
+    pen.font = `580 11.5px ${FONT}`;
     pen.textBaseline = "middle";
     pen.textAlign = "left";
     // The name of a sound lies over its wave, so it gets a ground of its own.
@@ -276,7 +280,7 @@ export function drawClip(pen: CanvasRenderingContext2D, theme: Theme, clip: AnyC
     }
     pen.globalAlpha = 1;
   }
-  if (!isPicture && (look.hovered || look.selected) && !look.lines && right - left > 60) {
+  if (hasDots && !isPicture) {
     for (const x of [left + clip.fadeIn * scale, right - clip.fadeOut * scale]) dot(pen, Math.min(Math.max(x, left + 14), right - 15), y + 8, 4);
   }
   if (isPicture && look.selected) {
@@ -471,7 +475,7 @@ export function drawOverview(pen: CanvasRenderingContext2D, theme: Theme, rows: 
   const scale = width / length;
   const row = height / Math.max(1, rows.length);
   rows.forEach(({ clips, color }, index) => {
-    pen.fillStyle = toneOf(color, theme).strong;
+    pen.fillStyle = toneOf(theme.kinds[color], theme).strong;
     pen.globalAlpha = 0.75;
     for (const clip of clips) pen.fillRect(clip.start * scale, index * row + 0.5, Math.max(1, clip.length * scale - 1), Math.max(1, row - 1));
   });

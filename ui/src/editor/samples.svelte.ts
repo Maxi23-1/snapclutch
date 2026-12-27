@@ -73,8 +73,10 @@ class Samples {
   }
   close() {
     if (--this.#users > 0) return;
+    clearTimeout(this.#again);
     this.#halt?.();
     this.#halt = null;
+    this.#hasOther = false;
     this.#watcher?.disconnect();
     this.#watcher = null;
     this.#renderer?.close();
@@ -82,8 +84,9 @@ class Samples {
     this.#tiles.clear();
   }
 
-  /** Takes the picture that is on the screen now. */
-  look() {
+  /** Takes the picture that is on the screen now, or waits until there is one. */
+  look(tries = 12) {
+    clearTimeout(this.#again);
     const renderer = this.#renderer;
     if (!renderer) return;
     const bring = (picture: ImageBitmap, old?: Source): Source => {
@@ -91,7 +94,9 @@ class Samples {
       picture.close();
       return source;
     };
-    this.#sources = [bring(player.still(WIDTH * 1.5) ?? scene(255), this.#sources?.[0]), this.#sources?.[1] ?? bring(scene(20))];
+    const still = player.still(WIDTH * 1.5);
+    if (!still && tries && !editor.empty) this.#again = setTimeout(() => this.look(tries - 1), 250);
+    if (still || !this.#sources) this.#sources = [bring(still ?? scene(255), this.#sources?.[0]), this.#sources?.[1] ?? bring(scene(20))];
     this.#all();
     if (this.#hasOther) return;
     // The other side of a transition is another clip, if there is one.
@@ -110,6 +115,7 @@ class Samples {
       .catch(() => {});
   }
   #hasOther = false;
+  #again: ReturnType<typeof setTimeout> | undefined;
 
   #all() {
     for (const tile of this.#tiles.values()) tile.dirty = true;

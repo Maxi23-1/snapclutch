@@ -65,7 +65,7 @@
   }
   .tabs button[aria-selected="true"] {
     color: var(--text);
-    box-shadow: inset 0 -2px 0 var(--text);
+    box-shadow: inset 0 -2px 0 var(--accent-line);
   }
   .tabs span {
     margin-inline-start: auto;

@@ -1,10 +1,11 @@
 // The Rust side for a browser, only while developing. `?` options in the address choose a situation:
 // clips=10000, state=waiting|recording|problem|off, welcome, theme=light, seen=no, tools=missing, slow
 
-import type { AppError, CaptureStats, Commands, Events, FitPlan, GameInfo, Hardware, Job, LibraryClip, Media, Output, Project, ProjectInfo, RecordSettings, Start } from "../lib/api";
+import type { AppError, CaptureStats, Catalog, Commands, Events, FitPlan, GameInfo, Hardware, Job, LibraryClip, Media, Output, Project, ProjectInfo, RecordSettings, Start } from "../lib/api";
 import type { Order } from "./artist";
 import { SCENE_OF, albums, dice, games, hits, makeClip, makeClips, settings, sources } from "./data";
 import { SCENES, type SceneName } from "./scenes";
+import { mix } from "./mixer";
 
 const options = new URLSearchParams(location.search);
 const now = Date.now();
@@ -153,6 +154,9 @@ function change(ids: string[], how: (clip: LibraryClip) => LibraryClip) {
 
 const find = (id: string) => clips.find((clip) => clip.id === id) ?? fail("missing");
 
+/** What the window handed over for the export, for tests. */
+export const rasters: { clip: string; frame: number; bytes: number }[] = [];
+
 /** Something like what the real one works out: picture size and frame rate go down until the bits suffice. */
 function plan(seconds: number, targetMb: number, floor = world.export.floor): FitPlan {
   const targetBytes = targetMb * 1024 * 1024 * (1 - world.export.margin);
@@ -182,10 +186,27 @@ function exported(source: LibraryClip, from: number, to: number, output: Output)
 const still = (value: number) => ({ value, keys: [] });
 let project: Project | null = null;
 const projects = new Map<string, { project: Project; changed: number }>();
+/** Media that is no clip of the library, by its id. */
+const extra = new Map<string, Media>();
+/** The clip that a media was made from. */
+const origins = new Map<string, string>();
 
-const mediaOf = (clip: LibraryClip): Media => ({
-  id: `clip-${clip.id}`, name: clip.title, path: clip.path, kind: clip.kind === "screenshot" ? "image" : "video",
-  duration: clip.duration, width: clip.width, height: clip.height, fps: clip.fps, sounds: clip.tracks.map((track) => track.role ?? ""),
+const mediaOf = (clip: LibraryClip): Media => {
+  const id = `m${nextId++}`;
+  origins.set(id, clip.id);
+  return {
+    id, name: clip.title, path: clip.path, kind: clip.kind === "screenshot" ? "image" : "video",
+    duration: clip.duration, width: clip.width, height: clip.height, fps: clip.kind === "screenshot" ? 0 : Math.min(30, clip.fps), sounds: clip.tracks.map((track) => track.name || { game: "Game", mic: "Microphone", system: "System", app: "" }[track.role ?? "app"]),
+  };
+};
+
+const drawn = (media: Media, link: string, start: number, length: number, from: number): Project["pictures"][number]["clips"][number] => ({
+  id: `pc${nextId++}`, link, name: media.name, content: { type: "media", media: media.id }, start, length, from, speed: 1,
+  reverse: false, freeze: false, crop: [0, 0, 0, 0], fit: "contain", x: still(0.5), y: still(0.5), scale: still(1), rotation: still(0), opacity: still(1),
+  flipX: false, flipY: false, corners: 0, blend: "normal", effects: [], enter: null, leave: null,
+});
+const heard = (media: Media, stream: number, link: string, start: number, length: number, from: number): Project["sounds"][number]["clips"][number] => ({
+  id: `sc${nextId++}`, link, name: media.name, media: `${media.id}.${stream}`, start, length, from, speed: 1, pitch: 0, reverse: false, gain: 1, fadeIn: 0, fadeOut: 0, points: [], effects: [],
 });
 
 function makeProject(clip: LibraryClip | null): Project {
@@ -196,28 +217,48 @@ function makeProject(clip: LibraryClip | null): Project {
     id: `p${nextId++}`,
     name: clip?.title ?? "",
     clip: clip?.id ?? null,
-    canvas: { width: 1920, height: 1080, fps: 60, background: "#000000" },
-    pictures: [
-      {
-        id: `t${nextId++}`, name: "", hidden: false, locked: false,
-        clips: media
-          ? [{
-              id: `pc${nextId++}`, link, name: media.name, content: { type: "media", media: media.id }, start: 0, length: media.duration || 5, from: 0, speed: 1,
-              reverse: false, freeze: false, crop: [0, 0, 0, 0], fit: "contain", x: still(0), y: still(0), scale: still(1), rotation: still(0), opacity: still(1),
-              flipX: false, flipY: false, corners: 0, blend: "normal", effects: [], enter: null, leave: null,
-            }]
-          : [],
-      },
-    ],
-    sounds: (media?.sounds ?? []).map((role, at) => ({
-      id: `t${nextId++}`, name: role, color: at, volume: 1, pan: 0, muted: false, solo: false, effects: [],
-      clips: [{ id: `sc${nextId++}`, link, name: media!.name, media: `${media!.id}.${at}`, start: 0, length: media!.duration, from: 0, speed: 1, pitch: 0, reverse: false, gain: 1, fadeIn: 0, fadeOut: 0, points: [], effects: [] }],
+    canvas: { width: clip?.width || 1920, height: clip?.height || 1080, fps: 60, background: "#000000" },
+    pictures: media ? [{ id: `t${nextId++}`, name: "", hidden: false, locked: false, clips: [drawn(media, link, 0, media.duration || 5, 0)] }] : [],
+    sounds: (media?.kind === "video" ? media.sounds : []).map((name, at) => ({
+      id: `t${nextId++}`, name, color: at, volume: 1, pan: 0, muted: false, solo: false, effects: [], clips: [heard(media!, at, link, 0, media!.duration, 0)],
     })),
     media: media ? [media] : [],
     volume: 1,
     effects: [],
     markers: [],
   };
+}
+
+/** `?editor=montage` has something of everything, `?editor=200` as many clips. */
+function makeMontage(count: number): Project {
+  const sources = clips.filter((clip) => clip.kind === "replay" && clip.tracks.length > 1 && clip.duration > 14).slice(0, Math.min(6, Math.max(3, count)));
+  const media = sources.map(mediaOf);
+  const made: Project = { ...makeProject(null), id: "montage", name: "Goal montage", clip: sources[0].id, media, pictures: [], sounds: [] };
+  const ground: Project["pictures"][number] = { id: "v1", name: "", hidden: false, locked: false, clips: [] };
+  const [game, mic] = [0, 1].map((at): Project["sounds"][number] => ({ id: `s${at}`, name: media[0].sounds[at], color: at, volume: 1, pan: 0, muted: false, solo: false, effects: [], clips: [] }));
+  let start = 0;
+  for (let at = 0; at < count; at++) {
+    const source = media[at % media.length];
+    const length = count > 20 ? 1.5 + random() * 2 : [3.4, 2.2, 4.1, 2.8, 3.2, 2.6][at % 6];
+    const from = random() * Math.max(0, source.duration - length);
+    const link = `l${at}`;
+    const clip = drawn(source, link, start, length, from);
+    if (at && at % 2 === 0) clip.enter = { kind: ["slide", "zoom", "whip"][(at / 2) % 3], length: 0.5, ease: "inOut", params: {} };
+    ground.clips.push(clip);
+    game.clips.push(heard(source, 0, link, start, length, from));
+    mic.clips.push(heard(source, 1, link, start, length, from));
+    start += length;
+  }
+  if (count <= 20) ground.clips[1].effects = [{ kind: "zoompunch", enabled: true, params: {} }];
+  const song: Media = { id: "song", name: "Night drive", path: "night drive.mp3", kind: "audio", duration: 184, width: 0, height: 0, fps: 0, sounds: ["Night drive"] };
+  extra.set(song.id, song);
+  made.media.push(song);
+  const music = { id: "s2", name: "Night drive", color: 4, volume: 0.6, pan: 0, muted: false, solo: false, effects: [], clips: [{ ...heard(song, 0, "", 0, Math.min(song.duration, start), 0), link: null, fadeOut: Math.min(2, start / 4) }] };
+  const title = {
+    ...drawn(media[0], "", 0.5, 2.4, 0), link: null, name: "", y: still(0.8),
+    content: { type: "text" as const, text: "WAIT FOR IT", font: "Anton", weight: 400, italic: false, size: 0.15, color: "#ffffff", align: "center" as const, outline: 0.55, outlineColor: "#000000", shadow: 0, boxColor: null, letterSpacing: 0.01, lineHeight: 1.15, animation: "pop" },
+  };
+  return { ...made, pictures: [ground, { id: "v2", name: "", hidden: false, locked: false, clips: [title] }], sounds: [game, mic, music], markers: [{ at: 5.6, label: "" }] };
 }
 
 for (const [at, clip] of clips.filter((clip) => clip.kind === "replay").slice(2, 7).entries()) {
@@ -227,15 +268,22 @@ for (const [at, clip] of clips.filter((clip) => clip.kind === "replay").slice(2,
 
 const info = ({ project, changed }: { project: Project; changed: number }): ProjectInfo => ({
   id: project.id, name: project.name, clip: project.clip, changed, thumbnail: project.clip ? `clip-thumb/${project.clip}` : null,
-  duration: Math.max(0, ...project.pictures.flatMap((track) => track.clips.map((clip) => clip.start + clip.length))),
+  duration: Math.max(0, ...[...project.pictures, ...project.sounds].flatMap((track) => track.clips.map((clip) => clip.start + clip.length))),
 });
 
 function keep() {
   if (project) projects.set(project.id, { project, changed: Date.now() });
 }
 
+const wanted = options.get("editor");
+if (wanted) {
+  project = makeMontage(wanted === "montage" ? 6 : Number(wanted) || 6);
+  projects.set(project.id, { project, changed: now });
+}
+
 let head = { playing: false, at: 0 };
 let headTimer: ReturnType<typeof setInterval> | undefined;
+let quiet = () => {};
 
 // Answers ----------------------------------------------------------------------------------------------
 
@@ -366,7 +414,8 @@ const answers: Answers = {
   dismiss_job: ({ id }) => void (jobs = jobs.filter((job) => job.id !== id)),
   copy_files: () => {},
 
-  catalog: () => ({ sounds: [], soundPresets: [], pictures: [], picturePresets: [], transitions: [], prelude: "", vertex: "", stages: {} }) as never,
+  // What the Rust side answers, written down once.
+  catalog: async () => (await import("./catalog.json")).default as unknown as Catalog,
   projects: () => [...projects.values()].sort((a, b) => b.changed - a.changed).map(info),
   project_new: ({ clip }) => {
     project = makeProject(clip ? find(clip) : null);
@@ -382,42 +431,63 @@ const answers: Answers = {
   project_delete: ({ id }) => void projects.delete(id),
   project_add: async ({ from }) => {
     if (from.type === "clip") return mediaOf(find(from.id));
-    await sleep(700);
+    await sleep(from.type === "hit" ? 2600 : 600);
     const name = from.type === "hit" ? from.hit.title : from.path.split(/[\\/]/).at(-1)!;
-    return { id: `m${nextId++}`, name, path: name, kind: from.type === "hit" && !from.video ? "audio" : "video", duration: 30, width: 1920, height: 1080, fps: 60, sounds: ["game"] };
+    const kind = from.type === "hit" ? (from.video ? "video" : "audio") : /\.(png|jpe?g|webp|gif)$/i.test(name) ? "image" : /\.(mp3|wav|ogg|flac|m4a)$/i.test(name) ? "audio" : "video";
+    const seen = kind === "audio" ? { width: 0, height: 0, fps: 0 } : { width: 1920, height: 1080, fps: kind === "video" ? 30 : 0 };
+    const media: Media = { id: `m${nextId++}`, name: name.replace(/\.\w+$/, ""), path: name, kind, duration: kind === "image" ? 0 : from.type === "hit" ? (from.hit.duration ?? 30) : 30, ...seen, sounds: kind === "image" ? [] : [name] };
+    extra.set(media.id, media);
+    return media;
   },
   project_play: ({ at, from, to, looped }) => {
     clearInterval(headTimer);
+    quiet();
+    const start = performance.now();
     head = { playing: true, at };
-    let last = performance.now();
+    emit("playhead", head);
+    if (project) quiet = mix(project, at, (media) => `/snap/clip-sound/media:${media}`);
+    const end = to ?? (project ? info({ project, changed: 0 }).duration : 0);
     headTimer = setInterval(() => {
-      const time = performance.now();
-      head.at += (time - last) / 1000;
-      last = time;
-      const end = to ?? (project ? info({ project, changed: 0 }).duration : 0);
-      if (head.at >= end) {
-        if (looped) head.at = from ?? 0;
-        else {
-          clearInterval(headTimer);
-          head = { playing: false, at: end };
-        }
+      // As a sound card would tell it: in steps, and never exactly on time.
+      const passed = (performance.now() - start) / 1000 - 0.05;
+      if (passed <= 0) return;
+      let now = at + passed;
+      if (now >= end && looped && from !== null) now = from + ((now - from) % (end - from));
+      if (now >= end) {
+        clearInterval(headTimer);
+        quiet();
+        return emit("playhead", (head = { playing: false, at: end }));
       }
-      emit("playhead", head);
+      emit("playhead", (head = { playing: true, at: now }));
     }, 50);
   },
   project_pause: () => {
     clearInterval(headTimer);
+    quiet();
     emit("playhead", (head = { ...head, playing: false }));
   },
-  project_raster: () => {},
-  project_export: ({ output }) => (project?.clip ? exported(find(project.clip), 0, 20, output) : fail("missing")),
-  project_plan_fit: ({ from, to, targetMb }) => plan((to ?? 30) - (from ?? 0), targetMb),
-  sound_tool: async () => {
-    await sleep(1200);
-    return { id: `m${nextId++}`, name: "", path: "", kind: "audio", duration: 10, width: 0, height: 0, fps: 0, sounds: ["game"] };
+  project_raster: ({ clip, frame, png }) => void rasters.push({ clip, frame, bytes: png.length }),
+  project_export: ({ from, to, output }) => {
+    if (!project) return fail("missing");
+    const title = project.name;
+    const seconds = (to ?? info({ project, changed: 0 }).duration) - (from ?? 0);
+    return run({ kind: output.targetMb ? "fit" : "export", title, clips: [] }, 1.6 + Math.min(6, seconds / 20), (job) => void (job.files = [`${title}.mp4`]));
   },
-  sound_silences: () => [[3, 4.2], [9.5, 11]],
-  sound_beats: () => ({ bpm: 120, beats: Array.from({ length: 60 }, (_, at) => at / 2) }),
+  project_plan_fit: async ({ from, to, targetMb }) => {
+    await sleep(260);
+    return plan((to ?? (project ? info({ project, changed: 0 }).duration : 30)) - (from ?? 0), targetMb);
+  },
+  sound_tool: async ({ from, to }) => {
+    await sleep(1200);
+    const media: Media = { id: `m${nextId++}`, name: "", path: "", kind: "audio", duration: to - from, width: 0, height: 0, fps: 0, sounds: [""] };
+    extra.set(media.id, media);
+    return media;
+  },
+  sound_silences: ({ from, to }) => ([[3, 4.2], [9.5, 11]] as [number, number][]).filter(([a, b]) => a >= from && b <= to),
+  sound_beats: async () => {
+    await sleep(500);
+    return { bpm: 118, beats: Array.from({ length: 360 }, (_, at) => 0.32 + (at * 60) / 118) };
+  },
 
   sources: () => sources,
   search: async ({ source, query, page }) => {
@@ -467,13 +537,17 @@ export async function mock<K extends keyof Commands>(command: K, args: Commands[
 const names = Object.keys(SCENES) as SceneName[];
 const hash = (text: string) => [...text].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7);
 
-function subject(id: string): { scene: SceneName; seed: number; duration: number; clip?: LibraryClip } {
-  const plainId = id.replace(/^(clip:|media:)/, "").replace(/^clip-/, "");
+function subject(id: string): { scene: SceneName; seed: number; duration: number; clip?: LibraryClip; media?: Media } {
+  const name = id.replace(/^(clip:|media:)/, "");
+  const plainId = origins.get(name) ?? name;
   const clip = clips.find((one) => one.id === plainId);
   const seed = hash(plainId) % 9973;
   if (clip) return { scene: clip.game ? SCENE_OF[clip.game] : clip.kind === "imported" ? names[seed % 7] : "desk", seed, duration: clip.duration, clip };
-  return { scene: names[seed % names.length], seed, duration: 20 };
+  const media = extra.get(name);
+  return { scene: names[seed % names.length], seed, duration: media?.duration || 20, media };
 }
+/** Which kind of sound a stream is, for how it is heard and drawn. */
+const roleOf = (of: ReturnType<typeof subject>, stream: number) => of.clip?.tracks[stream]?.role ?? (of.media?.kind === "audio" ? "music" : "game");
 
 function order(path: string): Order | null {
   const url = new URL(path, "http://snap/");
@@ -481,13 +555,13 @@ function order(path: string): Order | null {
   const of = subject(id.replace(/\.\d+$/, ""));
   const middle = of.duration / 2;
   if (kind === "clip" || kind === "media") {
-    if (of.clip?.kind === "screenshot") return { type: "thumb", scene: of.scene, seed: of.seed, at: 0, width: 1920, height: 1080 };
+    if (of.clip?.kind === "screenshot" || of.media?.kind === "image") return { type: "thumb", scene: of.scene, seed: of.seed, at: 0, width: 1920, height: 1080 };
     return { type: "video", scene: of.scene, seed: of.seed, duration: of.duration };
   }
   if (kind === "clip-thumb") return { type: "thumb", scene: of.scene, seed: of.seed, at: middle, width: 480, height: 270 };
   if (kind === "strip") return { type: "strip", scene: of.scene, seed: of.seed, duration: of.duration, count: Number(url.searchParams.get("count") ?? 10), height: Number(url.searchParams.get("height") ?? 60) };
   if (kind === "icon") return SCENE_OF[id] ? { type: "icon", scene: SCENE_OF[id] } : null;
-  if (kind === "clip-sound") return { type: "sound", seed: of.seed, duration: of.duration, role: of.clip?.tracks[Number(id.split(".").at(-1))]?.role ?? "game" };
+  if (kind === "clip-sound") return { type: "sound", seed: of.seed, duration: of.duration, role: roleOf(of, Number(id.split(".").at(-1))) };
   return null;
 }
 
@@ -497,7 +571,7 @@ async function wave(path: string): Promise<Blob> {
   const url = new URL(path, "http://snap/");
   const id = url.pathname.split("/").at(-1)!;
   const of = subject(id.replace(/\.\d+$/, ""));
-  const role = of.clip?.tracks[Number(id.split(".").at(-1))]?.role ?? "game";
+  const role = roleOf(of, Number(id.split(".").at(-1)));
   const count = Number(url.searchParams.get("count") ?? 600);
   const from = Number(url.searchParams.get("from") ?? 0);
   const to = Number(url.searchParams.get("to") ?? of.duration);

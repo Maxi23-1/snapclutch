@@ -46,8 +46,8 @@
     color: var(--text);
   }
   .usual button[aria-pressed="true"] {
-    background: var(--hover);
-    color: var(--text);
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .btn {
     margin: 4px 0 6px;

@@ -307,7 +307,7 @@ impl Default for Text {
     fn default() -> Self {
         Self {
             text: String::new(),
-            font: "Onest Variable".into(),
+            font: "Inter Variable".into(),
             weight: 700,
             italic: false,
             size: 0.08,

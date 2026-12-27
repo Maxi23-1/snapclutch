@@ -35,7 +35,7 @@ const OWN: Record<string, string[]> = {
   "Press Start 2P": [press, pressMore],
 };
 /** The letters of the window itself, which have every weight. */
-export const PLAIN = "Sofia Sans Variable";
+export const PLAIN = "Inter Variable";
 /** Offered if the computer has them. */
 const SYSTEM = [
   "Segoe UI", "Segoe Print", "Segoe Script", "Bahnschrift", "Impact", "Arial Black", "Arial", "Verdana", "Trebuchet MS", "Tahoma", "Georgia", "Times New Roman", "Cambria", "Palatino Linotype",
@@ -86,6 +86,6 @@ export function fontNames(): string[] {
   }
   return [PLAIN, ...Object.keys(OWN), ...found];
 }
-export const fontLabel = (font: string) => (font === PLAIN ? "Sofia Sans" : font);
+export const fontLabel = (font: string) => (font === PLAIN ? "Inter" : font);
 /** These come in one weight only, and a made-up bold one looks bad. */
 export const hasWeights = (font: string) => !(font in OWN) && font !== "Impact" && font !== "Arial Black";

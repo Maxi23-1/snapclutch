@@ -42,6 +42,7 @@
     }
   });
 
+  const chosen = $derived(presets.find((preset) => preset.mb === mb));
   const word = (quality: number) => t(quality >= 80 ? "quality.excellent" : quality >= 62 ? "quality.good" : quality >= app.settings.export.floor ? "quality.fair" : "quality.poor");
   const needed = $derived(plan && !plan.fits ? Math.ceil(plan.minimumBytes / MB / (1 - app.settings.export.margin)) : 0);
   const larger = $derived(presets.filter((preset) => preset.mb >= needed && preset.mb > mb).sort((a, b) => a.mb - b.mb)[0] ?? null);
@@ -90,7 +91,7 @@
           <span class="plan">{@render expected(preset.mb)}</span>
         </button>
       {/each}
-      <div class={["own", { on: !presets.some((preset) => preset.mb === mb) }]}>
+      <div class={["own", { on: !chosen }]}>
         <strong>{t("share.own")}</strong>
         <Num value={own} min={1} max={10_000} unit="MB" label={t("share.ownValue")} width={104} onchange={(value) => (own = mb = value)} />
         <span class="plan">{@render expected(own)}</span>
@@ -114,7 +115,7 @@
 
   {#snippet footer()}
     {#if mode === "send"}
-      <button class="btn main big" disabled={plan?.fits === false} onclick={() => send()}><Icon name="copy" />{t("editor.copyFor", { size: megabytes(mb) })}</button>
+      <button class="btn main big" disabled={plan?.fits === false} onclick={() => send()}><Icon name="copy" />{chosen ? t("editor.copyFor", { name: presetName(chosen.name) }) : t("editor.copyUpTo", { size: megabytes(mb) })}</button>
     {:else}
       <button class="btn" onclick={() => make({ quality, codec, height, fps })}><Icon name="library" />{t("editor.toLibrary")}</button>
       <button class="btn main" onclick={save}><Icon name="save" />{t("action.saveAs")}</button>
@@ -137,7 +138,7 @@
   .sizes button,
   .own {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 72px 226px;
+    grid-template-columns: minmax(0, 1fr) 104px 216px;
     align-items: center;
     gap: 12px;
     min-height: 44px;
@@ -152,9 +153,6 @@
   .own.on {
     background: var(--raised);
     box-shadow: inset 0 0 0 2px var(--accent-line);
-  }
-  .own {
-    grid-template-columns: minmax(0, 1fr) 104px 194px;
   }
   .size {
     text-align: end;

@@ -11,12 +11,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 14px;
     min-height: 40px;
     font-size: 14px;
   }
   span {
-    flex: 0 1 auto;
+    flex: 1 0 auto;
+    max-width: 55%;
     color: var(--dim);
   }
 </style>

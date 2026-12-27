@@ -143,8 +143,8 @@
       const pen = prepare(node, width, height);
       if (range) {
         const [x0, x1] = [Math.max(-4, xOf(range.from)), Math.min(width + 4, xOf(range.to))];
-        pen.fillStyle = look.text;
-        pen.globalAlpha = 0.16;
+        pen.fillStyle = look.accent;
+        pen.globalAlpha = 0.17;
         if (range.tracks) for (const lane of all) if (range.tracks.has(lane.track.id)) pen.fillRect(x0, yOf(lane), x1 - x0, lane.height);
         if (!range.tracks) pen.fillRect(x0, RULER, x1 - x0, height);
         pen.globalAlpha = 1;
@@ -161,8 +161,8 @@
       for (const marker of project?.markers ?? []) {
         const x = Math.round(xOf(marker.at));
         if (x < -8 || x > width + 8) continue;
-        pen.fillStyle = look.text;
-        pen.globalAlpha = 0.28;
+        pen.fillStyle = look.kinds["--marker"];
+        pen.globalAlpha = 0.4;
         pen.fillRect(x, RULER, 1, height);
         pen.globalAlpha = 1;
         pen.beginPath();
@@ -223,7 +223,7 @@
       }
       pen.restore();
       if (said) {
-        pen.font = `640 12px "Sofia Sans Variable", system-ui, sans-serif`;
+        pen.font = `620 11.5px "Inter Variable", system-ui, sans-serif`;
         pen.textBaseline = "middle";
         pen.textAlign = "center";
         const wide = pen.measureText(said.text).width + 16;

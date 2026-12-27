@@ -5,6 +5,7 @@ import type { Catalog, Id } from "../lib/api";
 import { t } from "../lib/i18n.svelte";
 import { toast } from "../lib/state.svelte";
 import { editor } from "./editor.svelte";
+import { ready } from "./fonts";
 import { forgetPaint, paintSoon } from "./frames";
 import { Renderer, type Pictures } from "./renderer";
 import { mediaOf } from "./scene";
@@ -13,6 +14,9 @@ import { Videos } from "./videos";
 
 /** How much of the full size is drawn while playing, from the best to the fastest. */
 const STEPS = [1, 0.75, 0.5, 0.35];
+/** Milliseconds until a lost picture is tried again with a new canvas, and how often. */
+const PATIENCE = 2500;
+const MOST_TRIES = 6;
 /** Milliseconds between two pictures from which on it does not look smooth any more. */
 const SLOW = 23;
 
@@ -21,6 +25,10 @@ class Player {
   lost = $state(false);
   /** There is no WebGL 2 at all. */
   broken = $state(false);
+  /** Goes up when a new canvas is needed, because the old one stays lost. */
+  attempt = $state(0);
+  /** Goes up when a font has arrived, since texts then have another size. */
+  #fonts = $state(0);
   /** Something on screen cannot be shown yet. */
   missing = $state<string | null>(null);
   #canvas: HTMLCanvasElement | null = null;
@@ -35,6 +43,9 @@ class Player {
   #last = 0;
   #average = 16;
   #painted = 0;
+  #again: ReturnType<typeof setTimeout> | undefined;
+  /** Everything that belongs into the last picture was in it. */
+  #complete = false;
 
   open(canvas: HTMLCanvasElement, catalog: Catalog) {
     this.#canvas = canvas;
@@ -49,9 +60,12 @@ class Player {
     try {
       this.#renderer = new Renderer(this.#canvas!, this.#catalog!);
     } catch {
-      this.broken = true;
+      this.#renderer = null;
+      if (this.attempt >= MOST_TRIES) this.broken = true;
+      else this.#wait();
       return;
     }
+    this.lost = this.broken = false;
     this.#videos.use(this.#renderer);
     this.#titles.use(this.#renderer);
     if (editor.project) this.#renderer.prepare(editor.project);
@@ -61,11 +75,17 @@ class Player {
   #onlost = (event: Event) => {
     // Without this it never comes back.
     event.preventDefault();
-    this.lost = true;
     this.#renderer = null;
+    this.#wait();
   };
+  /** Mostly the browser brings it back. After a crash of the graphics driver it may refuse to. */
+  #wait() {
+    this.lost = true;
+    clearTimeout(this.#again);
+    this.#again = setTimeout(() => this.lost && this.attempt < MOST_TRIES && this.attempt++, PATIENCE * (1 + this.attempt));
+  }
   #onback = () => {
-    this.lost = false;
+    clearTimeout(this.#again);
     this.#start();
   };
 
@@ -78,7 +98,7 @@ class Player {
     this.#titles.close();
     this.#renderer?.close();
     this.#renderer = this.#canvas = this.#catalog = null;
-    this.lost = this.broken = false;
+    clearTimeout(this.#again);
     this.missing = null;
   }
 
@@ -115,13 +135,15 @@ class Player {
     const at = wanted >= last && last > 0 ? last : wanted;
     const { media } = editor;
     let missing: string | null = null;
+    this.#complete = true;
     const pictures: Pictures = (seen) => {
       if (seen.clip.content.type === "text") return this.#titles.picture(seen.clip, seen.at, project.canvas);
       const source = mediaOf(seen.clip, media);
       if (!source) return null;
       const picture = this.#videos.picture(seen, source, runs);
+      this.#complete &&= !!picture;
       if (!picture && this.#videos.isMissing(source.id)) missing = source.name;
-      return picture;
+      return picture ?? this.#videos.rough(seen, source);
     };
     this.#videos.begin();
     renderer.draw(project, at, pictures, editor.typing);
@@ -153,6 +175,7 @@ class Player {
     const canvas = this.#canvas;
     if (!canvas || !this.#renderer || this.lost || editor.empty) return null;
     this.#paint();
+    if (!this.#complete || this.#renderer.behind) return null;
     const small = new OffscreenCanvas(width, Math.round((width * canvas.height) / canvas.width));
     small.getContext("2d")!.drawImage(canvas, 0, 0, small.width, small.height);
     return small.transferToImageBitmap();
@@ -192,6 +215,7 @@ class Player {
   /** Size of the drawn text of a clip as shares of the canvas, for the handles around it. */
   sizeOfText(id: Id): [number, number] | null {
     const clip = editor.project?.pictures.flatMap((track) => track.clips).find((one) => one.id === id);
+    if (clip?.content.type === "text") void (ready(clip.content.font, () => this.#fonts++) || this.#fonts);
     return clip && editor.project ? this.#titles.size(clip, editor.project.canvas) : null;
   }
 }

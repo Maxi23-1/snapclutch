@@ -8,7 +8,7 @@ import { app, attempt, describe, toast } from "../lib/state.svelte";
 import { pulse, type Beats } from "./beats.svelte";
 import * as edit from "./edit";
 import { animate } from "./frames";
-import { COLORS } from "./palette";
+import { COLOURS, ELSEWHERE, colourFor } from "./palette";
 import { mediaOf } from "./scene";
 import { strips } from "./strips.svelte";
 import { BAR, beatOf, firstBar, firstBeatIn, fitting, nearestLine, type Tempo } from "./tempo";
@@ -454,10 +454,11 @@ class Editor {
 
   // Tracks ---------------------------------------------------------------------------------------------
 
-  makeSoundTrack = (): SoundTrack => {
-    const used = new Set(this.project?.sounds.map((track) => track.color));
-    const free = COLORS.findIndex((_, color) => !used.has(color));
-    return edit.newSoundTrack(free >= 0 ? free : (this.project?.sounds.length ?? 0) % COLORS.length);
+  /** In a colour that no other track has, the ones for sounds from elsewhere first. */
+  makeSoundTrack = (project = this.project): SoundTrack => {
+    const used = new Set(project?.sounds.map((track) => track.color));
+    const order = COLOURS.map((_, at) => (at + ELSEWHERE) % COLOURS.length);
+    return edit.newSoundTrack(order.find((colour) => !used.has(colour)) ?? order[(project?.sounds.length ?? 0) % order.length]);
   };
 
   addTrack(side: edit.Side) {
@@ -781,17 +782,18 @@ class Editor {
   }
 
   /** On the track that has sounds of this name already, on the wanted one, or on one with room. */
-  #withSound(project: Project, clip: SoundClip, name: string, track: Id | null | undefined): Project {
+  #withSound(project: Project, clip: SoundClip, name: string, track: Id | null | undefined, recorded = name !== ""): Project {
     const isFree = (one: SoundTrack) => edit.isFree(one.clips, clip.start, edit.endOf(clip));
     const at = track
       ? project.sounds.findIndex((one) => one.id === track)
       : track === null && !name
         ? -1
         : project.sounds.findIndex((one) => isFree(one) && one.name === name && (name !== "" || !one.clips.some((other) => other.link)));
-    if (at < 0) {
-      const used = new Set(project.sounds.map((one) => one.color));
-      const color = COLORS.findIndex((_, index) => !used.has(index));
-      return { ...project, sounds: [...project.sounds, { ...edit.newSoundTrack(color >= 0 ? color : project.sounds.length % COLORS.length, [clip]), name }] };
+    // Where something else is heard it gets a track of its own, right below. A long fade from one to the other
+    // is nothing that anybody asked for.
+    if (at < 0 || (track && !isFree(project.sounds[at]))) {
+      const made = this.makeSoundTrack(project);
+      return { ...project, sounds: project.sounds.toSpliced(at < 0 ? project.sounds.length : at + 1, 0, { ...made, color: recorded ? colourFor(name) : made.color, name, clips: [clip] }) };
     }
     const next = { ...project, sounds: project.sounds.with(at, { ...project.sounds[at], clips: [...project.sounds[at].clips, clip] }) };
     return edit.settle(next, new Set([clip.id]), this.makeSoundTrack);

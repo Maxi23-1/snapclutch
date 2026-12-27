@@ -9,7 +9,7 @@
   import { keysOf } from "../commands";
   import * as edit from "../edit";
   import { editor, type SoundTool } from "../editor.svelte";
-  import { colorOf } from "../palette";
+  import { colourName, colourOf, roleOf } from "../palette";
   import Amount from "./Amount.svelte";
   import Chain from "./Chain.svelte";
   import Line from "./Line.svelte";
@@ -19,7 +19,11 @@
   let strength = $state(0.8);
   const clip = $derived(editor.tuned[0] as SoundClip | undefined);
   const trackOf = (clip: SoundClip) => editor.project!.sounds.find((track) => track.clips.includes(clip));
-  const nameOf = (clip: SoundClip) => trackOf(clip)?.name || clip.name || t("editor.sound");
+  const nameOf = (clip: SoundClip) => {
+    const name = trackOf(clip)?.name ?? "";
+    const role = roleOf(name);
+    return (role ? t(`track.${role}`) : name) || clip.name || t("editor.sound");
+  };
   /** The sounds of one recording, which can be changed alone or together. */
   const several = $derived(editor.sounds.length > 1 ? editor.sounds.slice(0, 8) : []);
   const set = (change: Partial<SoundClip>, done: boolean) => editor.changeSounds((one) => ({ ...one, ...change }), done);
@@ -36,13 +40,13 @@
   <div class="which" role="group" aria-label={t("editor.whichSound")}>
     <button aria-pressed={!editor.sound} onclick={() => (editor.sound = null)}>{t("editor.allSounds")}</button>
     {#each several as one (one.id)}
-      <button aria-pressed={editor.sound === one.id} onclick={() => (editor.sound = one.id)}><i style:background={colorOf(trackOf(one)?.color ?? 0)}></i><span class="cut">{nameOf(one)}</span></button>
+      <button aria-pressed={editor.sound === one.id} onclick={() => (editor.sound = one.id)}><i style:background={colourOf(trackOf(one)?.color ?? 0)}></i><span class="cut">{nameOf(one)}</span></button>
     {/each}
   </div>
 {/if}
 {#if clip}
   <Part id="level" title={t("editor.volume")}>
-    <Amount label={t("editor.volume")} value={clip.gain} min={0} max={4} step={0.01} times={100} unit="%" reset={1} oninput={(gain, done) => set({ gain }, done)} />
+    <Amount label={t("editor.volume")} value={clip.gain} min={0} max={4} step={0.01} times={100} unit="%" reset={1} colour={colourName(trackOf(clip)?.color ?? 0)} oninput={(gain, done) => set({ gain }, done)} />
     <div class="two">
       <Amount label={t("editor.fadeIn")} value={Math.min(clip.fadeIn, longest)} min={0} max={longest} step={0.01} unit="s" reset={0} oninput={(value, done) => editor.changeSounds((one) => ({ ...one, fadeIn: edit.whole(Math.min(value, one.length - one.fadeOut)) }), done)} />
       <Amount label={t("editor.fadeOut")} value={Math.min(clip.fadeOut, longest)} min={0} max={longest} step={0.01} unit="s" reset={0} oninput={(value, done) => editor.changeSounds((one) => ({ ...one, fadeOut: edit.whole(Math.min(value, one.length - one.fadeIn)) }), done)} />
@@ -113,8 +117,8 @@
     color: var(--text);
   }
   .which button[aria-pressed="true"] {
-    background: var(--hover);
-    color: var(--text);
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .which i {
     flex: none;

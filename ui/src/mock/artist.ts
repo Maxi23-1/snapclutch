@@ -47,7 +47,7 @@ async function video(scene: SceneName, seed: number, duration: number): Promise<
 
 function sound(seed: number, duration: number, role: string): Blob {
   const rate = 8000;
-  const count = Math.min(duration, 90) * rate;
+  const count = Math.floor(Math.min(duration, 90) * rate);
   const view = new DataView(new ArrayBuffer(44 + count * 2));
   const word = (at: number, text: string) => [...text].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
   word(0, "RIFF");

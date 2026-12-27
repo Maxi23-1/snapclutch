@@ -4,6 +4,7 @@
   import { t, type Key } from "../lib/i18n.svelte";
   import { commandName } from "../lib/keys";
   import { sheets } from "../lib/sheets.svelte";
+  import { app } from "../lib/state.svelte";
   import AddGame from "./AddGame.svelte";
   import FitSheet from "../share/FitSheet.svelte";
 
@@ -16,6 +17,9 @@
   });
 
   const command = commandName();
+  /** What the open page can do, which it knows best itself. */
+  const commands = app.commands?.().filter((one) => one.keys) ?? [];
+  const own = [...new Set(commands.map((one) => one.group))].map((group) => [group, commands.filter((one) => one.group === group)] as const);
   const KEYS: [Key, [string, Key][]][] = [
     ["keys.everywhere", [[`${command}+KeyK`, "shell.find"], [`${command}+Digit1`, "keys.pages"], ["Alt+ArrowLeft", "shell.back"], ["?", "keys.title"]]],
     ["page.library", [["Enter", "action.open"], ["Space", "keys.choose"], [`${command}+KeyA`, "keys.chooseAll"], ["Shift+ArrowRight", "keys.reach"], ["KeyC", "keys.copyFit"], [`${command}+Shift+KeyC`, "clip.copyFile"], ["KeyF", "clip.favorite"], ["KeyE", "clip.edit"], ["F2", "clip.rename"], ["Delete", "clip.trash"], [`${command}+KeyF`, "library.search"]]],
@@ -52,7 +56,15 @@
 {:else}
   <Modal title={t("keys.title")} width={760} onclose={close}>
     <div class="columns">
-      {#each KEYS as [title, keys] (title)}
+      {#each own as [title, commands] (title)}
+        <section>
+          <h3 class="label">{title}</h3>
+          <dl>
+            {#each commands as command (command.id)}<div><dt>{command.label}</dt><dd><Keys keys={command.keys} small /></dd></div>{/each}
+          </dl>
+        </section>
+      {/each}
+      {#each own.length ? KEYS.slice(0, 1) : KEYS as [title, keys] (title)}
         <section>
           <h3 class="label">{t(title)}</h3>
           <dl>

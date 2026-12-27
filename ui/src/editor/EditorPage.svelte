@@ -196,6 +196,15 @@
 {#if ui.camera}<Camera />{/if}
 
 <style>
+  /* Texts and layers of effects, which nothing outside of the editor has. */
+  :global(:root) {
+    --title: #f4a261;
+    --layer: #93a4c3;
+  }
+  :global(:root[data-theme="light"]) {
+    --title: #b8590f;
+    --layer: #54678c;
+  }
   .editor {
     flex: 1;
     display: flex;

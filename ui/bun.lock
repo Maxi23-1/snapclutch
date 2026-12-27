@@ -6,6 +6,16 @@
       "name": "snapclutch-ui",
       "devDependencies": {
         "@fontsource-variable/inter": "^6.0.1",
+        "@fontsource/anton": "^6.0.1",
+        "@fontsource/archivo-black": "^6.0.0",
+        "@fontsource/bangers": "^6.0.1",
+        "@fontsource/bebas-neue": "^6.0.0",
+        "@fontsource/luckiest-guy": "^6.0.0",
+        "@fontsource/pacifico": "^6.0.1",
+        "@fontsource/permanent-marker": "^6.0.0",
+        "@fontsource/press-start-2p": "^6.0.0",
+        "@fontsource/rubik-mono-one": "^6.0.0",
+        "@fontsource/titan-one": "^6.0.0",
         "@sveltejs/vite-plugin-svelte": "^7.4.0",
         "@tauri-apps/api": "~2.13.0",
         "@tauri-apps/plugin-dialog": "~2.9.0",
@@ -19,6 +29,26 @@
   },
   "packages": {
     "@fontsource-variable/inter": ["@fontsource-variable/inter@6.0.1", "", {}, "sha512-VFakf7imBMTVCdtuReS2pq/Bg7oD+aN6iEl50LgA9Xtw8+IiI94JDRfTNhzbtSrOB5a30GddSB0xLOxqvaa8Hw=="],
+
+    "@fontsource/anton": ["@fontsource/anton@6.0.1", "", {}, "sha512-Q4ARCWar+8SAZU9pR9jDArUT/jvcDAvuZdZc9BcHxGLscmwXAFpMdpivMuQ9eA/sFTdXKPLs6mbZA3HGMhDrcA=="],
+
+    "@fontsource/archivo-black": ["@fontsource/archivo-black@6.0.0", "", {}, "sha512-cdJsNTgvP6RExNDE3mAhrbZ4sGH6a4ohMViL/AOSGJZdeph7xAAyjRkNthtAR2NRvAhhxnPDa8Mv9hJZe6UxTA=="],
+
+    "@fontsource/bangers": ["@fontsource/bangers@6.0.1", "", {}, "sha512-+QbakGst2q6I7Ko8DiSBINAulxuqDW+qZYjbcwINKTP+f4BHKTRAaX2hBKyyMiMWuQ/S9L/zYze3lGmv2gbAqg=="],
+
+    "@fontsource/bebas-neue": ["@fontsource/bebas-neue@6.0.0", "", {}, "sha512-5oVH+B/TkhUeZuMNdHbdZU4Zf1zGwpe7HoIFjs6Qw515Yj/j/PsX0jjvHhq3UI9RCfgZKhw+L43660V5vd+d3g=="],
+
+    "@fontsource/luckiest-guy": ["@fontsource/luckiest-guy@6.0.0", "", {}, "sha512-olh0rI9a3a8wj31EuFEUEKYKzq8alD4mmkUGGM4XDUX4ezcDlymMu0Eg2nYlQtFZI1+Ur2RmwnwJlkBC8p35Hw=="],
+
+    "@fontsource/pacifico": ["@fontsource/pacifico@6.0.1", "", {}, "sha512-mZqtyGDYkgXwrQvL4iopLuvKioNXyruQQIg/4Bv+O48MNMcarWXTK5FtiNpcI5KN6mtBFaJ8Zno3/3PZ+XP82g=="],
+
+    "@fontsource/permanent-marker": ["@fontsource/permanent-marker@6.0.0", "", {}, "sha512-2meK1nC2V1ibe1adZoaxQMtqJkQbJ/QdUjUEyq+l2vRwbm7jKfNUWmhqfjuiWgS0JPsiqZ7lZvdHG0aQPwQdFQ=="],
+
+    "@fontsource/press-start-2p": ["@fontsource/press-start-2p@6.0.0", "", {}, "sha512-4xZ+lrIyzPSVJQgDDFPBzlDjkdw97XZfw/lEYdX3CXbNYcntlcApcTdNbGLvWa6FPP5EywfxIKR5SxoD40KV+w=="],
+
+    "@fontsource/rubik-mono-one": ["@fontsource/rubik-mono-one@6.0.0", "", {}, "sha512-lwmgnLw7Mln+flESWtQoDAojQi7yohOF4NmiYLkIX/miNMansJ2CFa7N9xHNNW1nXG0QuqF8VnIQBfdlosklcA=="],
+
+    "@fontsource/titan-one": ["@fontsource/titan-one@6.0.0", "", {}, "sha512-tzoF1DjHuu8H+Gt4SNEk7HlYPjfqxv63Ot+dj6lTebNhmKILOZipOw8mKjEasnC+3eMlG7DuN7aD7ghREOExaw=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 

@@ -2,7 +2,7 @@
   // A colour field with the colours that people use for videos.
   import type { Snippet } from "svelte";
   let { label, value, onchange, end }: { label: string; value: string; onchange: (color: string, done: boolean) => void; end?: Snippet } = $props();
-  const USUAL = ["#ffffff", "#101113", "#ffc533", "#ff3b30", "#3fd07a", "#3d9bff", "#e0457b"];
+  const USUAL = ["#ffffff", "#101113", "#ffc533", "#ff3b30", "#3d9bff"];
 </script>
 
 <div class="colour">

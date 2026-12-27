@@ -5,7 +5,7 @@
   import { drawOverview, prepare, readTheme } from "./draw";
   import { editor } from "./editor.svelte";
   import { forgetPaint, paintSoon } from "./frames";
-  import { ADJUST, colorOf } from "./palette";
+  import { colourName } from "./palette";
 
   let { onwheel }: { onwheel: (event: WheelEvent) => void } = $props();
 
@@ -23,7 +23,7 @@
   $effect(() => {
     const [node, project, w, length] = [canvas, editor.project, width, whole];
     if (!node || !project) return;
-    const rows = [...project.pictures.map((track) => ({ clips: track.clips, color: ADJUST })).reverse(), ...project.sounds.map((track) => ({ clips: track.clips, color: colorOf(track.color) }))];
+    const rows = [...project.pictures.map((track) => ({ clips: track.clips, color: "--layer" })).reverse(), ...project.sounds.map((track) => ({ clips: track.clips, color: colourName(track.color) }))];
     paintSoon(picture, () => drawOverview(prepare(node, w, HEIGHT), readTheme(), rows, length, w, HEIGHT));
   });
   onDestroy(() => forgetPaint(picture));

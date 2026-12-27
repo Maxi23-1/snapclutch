@@ -42,7 +42,7 @@
   .tabs {
     flex: none;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(5, auto);
     padding: 6px 8px 0;
   }
   .tabs button {
@@ -50,7 +50,7 @@
     justify-items: center;
     gap: 3px;
     min-width: 0;
-    padding: 7px 2px 6px;
+    padding: 7px 5px 6px;
     border-radius: var(--r1);
     color: var(--faint);
     transition: color var(--quick);
@@ -59,12 +59,12 @@
     color: var(--text);
   }
   .tabs button[aria-selected="true"] {
-    color: var(--text);
-    background: var(--raised);
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .tabs span {
     max-width: 100%;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 11.5px;
+    font-weight: 560;
   }
 </style>

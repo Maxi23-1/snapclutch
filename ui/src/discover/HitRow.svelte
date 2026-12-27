@@ -31,6 +31,7 @@
     const media = await attempt(call("project_add", { from: { type: "hit", hit, video } }));
     adding = false;
     if (!media) return;
+    app.arrivals.push(media);
     inProject = true;
     toast(t("discover.addedProject"), { tone: "good" });
   }

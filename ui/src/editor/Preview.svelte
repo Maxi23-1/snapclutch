@@ -71,10 +71,12 @@
 
 <section bind:this={stage} class={{ full }} data-tour="preview">
   <div class="room" {@attach measure}>
-    <canvas {@attach draw} aria-label={t("editor.preview")} style:width="{size.width}px" style:height="{size.height}px"></canvas>
+    {#key player.attempt}<canvas {@attach draw} aria-label={t("editor.preview")} style:width="{size.width}px" style:height="{size.height}px" class={{ gone: player.lost || player.broken }}></canvas>{/key}
     <Handles width={size.width} height={size.height} safe={safe && isTall} />
     {#if player.broken}
       <p class="over">{t("editor.noGraphics")}</p>
+    {:else if player.lost}
+      <p class="over"><span class="spin"><Icon name="reset" size={15} /></span>{t("editor.lostGraphics")}</p>
     {:else if player.missing}
       <p class="over"><span class="spin"><Icon name="reset" size={15} /></span>{t("editor.notReady", { name: player.missing })}</p>
     {/if}
@@ -114,6 +116,9 @@
     place-items: center;
     min-height: 0;
     margin: 14px 16px 4px;
+    /* A picture larger than the video has its handles far outside. */
+    overflow: clip;
+    overflow-clip-margin: 13px;
   }
   .full .room {
     margin: 0;
@@ -121,6 +126,10 @@
   canvas {
     display: block;
     background: #000;
+  }
+  /* The browser would draw a sad face. */
+  .gone {
+    visibility: hidden;
   }
   .bar {
     display: grid;
@@ -166,9 +175,9 @@
     opacity: 0.45;
     pointer-events: none;
   }
-  .on {
-    color: var(--text);
-    background: var(--hover);
+  .right .on {
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .shape {
     display: flex;

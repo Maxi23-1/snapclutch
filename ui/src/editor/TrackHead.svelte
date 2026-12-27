@@ -6,7 +6,7 @@
   import { tip } from "../lib/tip.svelte";
   import { editor } from "./editor.svelte";
   import type { Lane } from "./lanes";
-  import { COLORS, colorOf } from "./palette";
+  import { COLOURS, colourOf, iconFor, roleOf } from "./palette";
 
   let { lane }: { lane: Lane } = $props();
 
@@ -15,7 +15,7 @@
   const { track, side, index } = $derived(lane);
   const picture = $derived(side === "pictures" ? (track as PictureTrack) : null);
   const sound = $derived(side === "sounds" ? (track as SoundTrack) : null);
-  const name = $derived(track.name || (picture ? (index ? t("editor.layer", { n: index + 1 }) : t("editor.mainTrack")) : t("editor.soundTrack", { n: index + 1 })));
+  const name = $derived((sound && roleOf(sound.name) ? t(`track.${roleOf(sound.name)!}`) : track.name) || (picture ? (index ? t("editor.layer", { n: index + 1 }) : t("editor.mainTrack")) : t("editor.soundTrack", { n: index + 1 })));
   const count = $derived((picture ? editor.project?.pictures.length : editor.project?.sounds.length) ?? 0);
   const effects = $derived(sound?.effects.some((effect) => effect.enabled) ?? false);
 
@@ -34,14 +34,14 @@
       { label: t("editor.rename"), icon: "pencil", run: () => (naming = true) },
       { label: t("editor.duplicateTrack"), icon: "copy", run: () => editor.duplicateTrack(track.id) },
       ...(sound
-        ? [{ label: t("editor.colour"), icon: "palette" as const, items: COLORS.map((color, at) => ({ label: t("editor.colourNumber", { n: at + 1 }), checked: sound.color === at, image: swatch(color), run: () => editor.patchTrack(track.id, { color: at }) })) }]
+        ? [{ label: t("editor.colour"), icon: "palette" as const, items: COLOURS.map((colour, at) => ({ label: t(`editor.tint.${at}` as "editor.tint.0"), checked: sound.color === at, image: swatch(colour), run: () => editor.patchTrack(track.id, { color: at }) })) }]
         : []),
       { label: t("editor.moveUp"), icon: "up", divided: true, disabled: up < 0 || up >= count, run: () => editor.moveTrack(track.id, up) },
       { label: t("editor.moveDown"), icon: "down", disabled: down < 0 || down >= count, run: () => editor.moveTrack(track.id, down) },
       { label: t("editor.removeTrack"), icon: "trash", danger: true, divided: true, run: () => editor.removeTrack(track.id) },
     ];
   };
-  const swatch = (color: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${color}"/></svg>`)}`;
+  const swatch = (colour: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${getComputedStyle(document.documentElement).getPropertyValue(colour).trim()}"/></svg>`)}`;
 
   function rename(event: Event) {
     const value = (event.currentTarget as HTMLInputElement).value.trim();
@@ -77,12 +77,12 @@
   <button class={["tool", { on, bad: on && bad }]} aria-pressed={on} aria-label="{label}: {name}" {@attach tip(label)} onclick={(event) => (event.currentTarget.blur(), run())}><Icon name={icon} size={15} /></button>
 {/snippet}
 
-<div class={["head", { dragged, tall: lane.height > 66 }]} style:height="{lane.height}px" style:transform="translateY({lane.y}px)" style:--color={sound ? colorOf(sound.color) : "transparent"} role="group" aria-label={name} oncontextmenu={(event) => openContextMenu(event, items)}>
+<div class={["head", { dragged, tall: lane.height > 66 }]} style:height="{lane.height}px" style:transform="translateY({lane.y}px)" style:--color={sound ? colourOf(sound.color) : "var(--faint)"} role="group" aria-label={name} oncontextmenu={(event) => openContextMenu(event, items)}>
   {#if naming}
     <!-- svelte-ignore a11y_autofocus -->
     <input value={track.name} placeholder={name} aria-label={t("editor.rename")} autofocus onblur={rename} onkeydown={(event) => (event.key === "Enter" ? event.currentTarget.blur() : event.key === "Escape" && (naming = false))} />
   {:else}
-    <button class="name" onpointerdown={carry} ondblclick={() => (naming = true)} onclick={() => !dragged && sound && settings()} dir="auto">{#if sound}<i></i>{/if}<span class="cut">{name}</span></button>
+    <button class="name" onpointerdown={carry} ondblclick={() => (naming = true)} onclick={() => !dragged && sound && settings()} dir="auto"><i><Icon name={sound ? iconFor(sound.name, sound.color) : index ? "layer" : "recording"} size={15} /></i><span class="cut">{name}</span></button>
   {/if}
   <div class="tools">
     {#if picture}
@@ -118,8 +118,8 @@
     gap: 7px;
     min-width: 0;
     height: 20px;
-    font-size: 13px;
-    font-weight: 600;
+    font-size: 12.5px;
+    font-weight: 580;
     color: var(--dim);
   }
   .name:hover {
@@ -127,10 +127,9 @@
   }
   i {
     flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 2px;
-    background: var(--color);
+    display: grid;
+    margin-inline-start: -2px;
+    color: var(--color);
   }
   input {
     width: 100%;
@@ -162,12 +161,12 @@
     background: var(--raised);
   }
   .on {
-    color: var(--text);
-    background: var(--hover);
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .level {
     margin-inline-start: 4px;
-    font-size: 11.5px;
+    font-size: 11px;
     white-space: nowrap;
   }
   .more {

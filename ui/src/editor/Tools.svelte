@@ -72,12 +72,9 @@
     padding: 0 11px 0 9px;
     gap: 7px;
   }
-  .on {
-    color: var(--text);
-    background: var(--raised);
-  }
-  .on:hover {
-    background: var(--hover);
+  .tools .on {
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .range {
     display: flex;

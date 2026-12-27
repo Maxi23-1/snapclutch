@@ -48,7 +48,7 @@
   .list :global(h3) {
     margin: 14px 0 7px;
     color: var(--dim);
-    font-size: 13.5px;
+    font-size: 12.5px;
   }
   .list :global(h3:first-child) {
     margin-top: 4px;
@@ -64,9 +64,12 @@
     width: 100%;
     min-width: 0;
     border-radius: var(--r1);
-    font-size: 13px;
-    font-weight: 560;
+    font-size: 12.5px;
+    font-weight: 530;
     touch-action: none;
+  }
+  .list :global(.card > .cut) {
+    display: block;
   }
   .list :global(.card .shot) {
     position: relative;

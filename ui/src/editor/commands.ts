@@ -7,6 +7,7 @@ import { t, type Key } from "../lib/i18n.svelte";
 import { commandName, fromKeyboard, keyParts } from "../lib/keys";
 import type { MenuItem } from "../lib/menu.svelte";
 import { sheets } from "../lib/sheets.svelte";
+import type { Command } from "../lib/state.svelte";
 import * as edit from "./edit";
 import { editor } from "./editor.svelte";
 import { player } from "./player.svelte";
@@ -118,10 +119,11 @@ const REPEATS = new Set<CommandId>(["frameBack", "frameNext", "secondBack", "sec
 export const repeats = (id: CommandId) => REPEATS.has(id);
 
 /** For the palette and the list of keys, which belong to everybody. */
-export const listed = () =>
-  (Object.keys(COMMANDS) as CommandId[]).map((id) => {
+export const listed = (): Command[] =>
+  // The key for the list itself is in every list already.
+  (Object.keys(COMMANDS) as CommandId[]).filter((id) => id !== "keys").map((id) => {
     const { label, icon, group } = commandOf(id);
-    return { id, label: t(label), group: t(`editor.group.${group}`), icon, keys: keysOf(id), can: canRun(id), run: () => void run(id) };
+    return { id, label: t(label), group: t(`editor.group.${group}`), icon, keys: keysOf(id), run: canRun(id) ? () => void run(id) : undefined };
   });
 
 export const item = (id: CommandId, more: Partial<MenuItem> = {}): MenuItem => ({ label: t(COMMANDS[id].label), icon: commandOf(id).icon, note: keyParts(keysOf(id)).join(" "), disabled: !canRun(id), run: () => void run(id), ...more });

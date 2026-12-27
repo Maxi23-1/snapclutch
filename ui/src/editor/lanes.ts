@@ -20,7 +20,7 @@ export const HEAD = 12;
 /** The same under the last one, with room for the buttons. */
 export const FOOT = 44;
 
-const HEIGHTS = { ground: 60, picture: 44, sound: 46, lines: 84 };
+const HEIGHTS = { ground: 60, picture: 44, sound: 46, lines: 66 };
 
 /** `room` is what the lanes may take up before somebody has to scroll. They grow a little to use it. */
 export function layLanes(project: Pick<Project, "pictures" | "sounds"> | null, room: number, lines: boolean): { lanes: Lane[]; height: number } {
@@ -31,7 +31,7 @@ export function layLanes(project: Pick<Project, "pictures" | "sounds"> | null, r
   ];
   const gaps = GAP * Math.max(0, rows.length - 1) + (project.pictures.length && project.sounds.length ? BREAK - GAP : 0) + HEAD + FOOT;
   const plain = rows.reduce((sum, row) => sum + row.height, 0);
-  const grow = plain ? Math.min(1.45, Math.max(1, (room - gaps) / plain)) : 1;
+  const grow = plain ? Math.min(1.45, Math.max(0.84, (room - gaps) / plain)) : 1;
   let y = HEAD;
   const lanes = rows.map((row, at): Lane => {
     if (at) y += rows[at - 1].side === row.side ? GAP : BREAK;

@@ -80,8 +80,8 @@
     background: var(--raised);
   }
   .shapes button[aria-checked="true"] {
-    background: var(--hover);
-    color: var(--text);
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .shapes i {
     display: block;

@@ -16,6 +16,7 @@
     digits,
     reset,
     disabled = false,
+    colour,
     oninput,
     end,
   }: {
@@ -32,6 +33,8 @@
     digits?: number;
     reset?: number;
     disabled?: boolean;
+    /** Name of a colour in app.css, for the volume of a sound. */
+    colour?: string;
     /** `done` is false while the slider moves. */
     oninput: (value: number, done: boolean) => void;
     /** Stands behind the number. */
@@ -58,7 +61,7 @@
     <input inputmode="decimal" size={Math.max(2, shown.length)} value={shown} {disabled} aria-label={label} onfocus={(event) => event.currentTarget.select()} onchange={(event) => typed(event.currentTarget)} onkeydown={(event) => (event.key === "Enter" || event.key === "Escape") && event.currentTarget.blur()} />{#if unit}<span>{unit}</span>{/if}
   </label>
   {@render end?.()}
-  <span class="slide"><Slider value={place(value)} min={log ? 0 : min} max={log ? 1 : max} step={log ? 0.001 : step} label={label} text="{shown} {unit}" reset={reset === undefined ? undefined : place(reset)} {disabled} oninput={(at) => oninput(back(at), false)} onchange={(at) => oninput(back(at), true)} /></span>
+  <span class="slide"><Slider value={place(value)} min={log ? 0 : min} max={log ? 1 : max} step={log ? 0.001 : step} label={label} text="{shown} {unit}" reset={reset === undefined ? undefined : place(reset)} {disabled} {colour} oninput={(at) => oninput(back(at), false)} onchange={(at) => oninput(back(at), true)} /></span>
 </div>
 
 <style>

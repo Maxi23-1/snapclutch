@@ -59,6 +59,9 @@
     ];
   });
 
+  /** What the open page can do. Too many to show them before somebody looks for one. */
+  const own = $derived((app.commands?.() ?? []).flatMap(({ run, ...one }): Hit[] => (run ? [{ ...one, key: `own ${one.id}`, group: t("palette.here"), run }] : [])));
+
   const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
   const hits = $derived.by((): Hit[] => {
@@ -70,6 +73,7 @@
     const has = (label: string) => plain(label).includes(text);
     const clips = find(app.clips.filter((clip) => clip.trashed === null), { ...NO_FILTER, text }, (id) => app.gameById.get(id)?.name ?? "");
     return [
+      ...own.filter((hit) => has(hit.label)).slice(0, 7),
       ...actions.filter((hit) => has(hit.label)).slice(0, 5),
       ...clips.slice(0, 6).map((clip) => clipHit(clip, t("palette.clips"))),
       ...app.games.filter((game) => has(game.name)).slice(0, 4).map((game) => ({ key: `game ${game.id}`, group: t("page.games"), label: game.name, game: game.id, run: () => nav.go({ page: "games", game: game.id }) })),

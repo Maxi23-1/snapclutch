@@ -91,8 +91,8 @@
     gap: 4px;
   }
   .on {
-    background: var(--hover);
-    box-shadow: inset 0 0 0 1.5px var(--dim);
+    color: var(--accent-text);
+    background: var(--accent-soft);
   }
   .two {
     display: grid;

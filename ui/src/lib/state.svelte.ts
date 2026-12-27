@@ -1,10 +1,23 @@
 // What the window knows. The Rust side is the owner: it sends what changed, and this mirrors it.
 
-import type { Album, AppError, AudioRole, GameInfo, GameProfile, Id, Job, LibraryClip, Recording, RecordSettings, Settings, Start } from "./api";
-import { call, listen } from "./bridge";
+import type { IconName } from "../components/Icon.svelte";
+import type { Album, AppError, AudioRole, Events, GameInfo, GameProfile, Id, Job, LibraryClip, Media, Recording, RecordSettings, Settings, Start } from "./api";
+import { call, listen, type FileDrop } from "./bridge";
 import { setLanguage, t, type Key } from "./i18n.svelte";
 import { applyLook } from "./look";
 import { mark } from "./timing";
+
+/** Something that the open page can do, for the list of shortcuts and for the command palette. */
+export interface Command {
+  id: string;
+  label: string;
+  /** Heading in the list of shortcuts. */
+  group: string;
+  icon?: IconName;
+  keys: string;
+  /** Can be found in the palette. */
+  run?: () => void;
+}
 
 /** Lists come and go whole, so they are kept out of deep reactivity. */
 class App {
@@ -30,6 +43,12 @@ class App {
   finding = $state(false);
   /** The project that is open in the editor, so that other pages can add to it. */
   project = $state.raw<{ id: Id; name: string } | null>(null);
+  /** Added to the project from other pages. The editor puts them on the timeline once it is back. */
+  arrivals: Media[] = [];
+  /** What the open page can do. */
+  commands = $state.raw<(() => Command[]) | null>(null);
+  /** Takes files that are dropped on the window, instead of the library. */
+  dropper: ((event: FileDrop) => void) | null = null;
 }
 
 export const app = new App();
