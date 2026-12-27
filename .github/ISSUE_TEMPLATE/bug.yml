@@ -1,0 +1,32 @@
+name: Something does not work
+description: A crash, a clip that looks or sounds wrong, a game that is not found
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+  - type: input
+    id: version
+    attributes:
+      label: Version of Snapclutch
+      description: Settings, About
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System, graphics card and driver
+      placeholder: Windows 11 24H2, RTX 3070, 610.88
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game, and whether it runs in a window, borderless or in full screen

@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "targets": ["app", "dmg"],
+    "macOS": { "signingIdentity": "-", "entitlements": "../packaging/macos/entitlements.plist" }
+  }
+}
