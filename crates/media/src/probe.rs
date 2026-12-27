@@ -4,7 +4,9 @@ use crate::run::{self, Args, Process};
 use crate::{Cancel, Ffmpeg, MediaError, Result};
 use serde::{Deserialize, Serialize};
 use snapclutch_core::Codec;
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -42,6 +44,9 @@ pub struct VideoInfo {
     pub pixel_format: String,
     pub bits: u32,
     pub hdr: bool,
+    /// The file does not say how its colors are meant, but its size says that it is BT.709. Everybody shows it
+    /// like that, while FFmpeg would take it for BT.601.
+    pub guess_bt709: bool,
     /// Kilobits per second, if the file says it.
     pub bitrate: Option<u32>,
 }
@@ -86,10 +91,42 @@ pub fn probe(ffmpeg: &Ffmpeg, path: &Path) -> Result<Info> {
     let log = process.take_log();
     let mut info = parse(&log).ok_or_else(|| run::explain(&log))?;
     info.bytes = bytes;
+    remember(
+        path,
+        bytes,
+        info.video.as_ref().is_some_and(|video| video.guess_bt709),
+    );
     if info.duration <= 0.0 && !info.still {
         info.duration = measure(ffmpeg, path)?;
     }
     Ok(info)
+}
+
+type Guesses = HashMap<(PathBuf, u64), bool>;
+
+/// [`VideoInfo::guess_bt709`] of the files that were looked at. The renderer opens the same file many times, and
+/// always after it was probed.
+static GUESSES: Mutex<Option<Guesses>> = Mutex::new(None);
+
+fn remember(path: &Path, bytes: u64, guess: bool) {
+    let mut guesses = GUESSES.lock().unwrap_or_else(PoisonError::into_inner);
+    let guesses = guesses.get_or_insert_with(HashMap::new);
+    if guesses.len() > 1000 {
+        guesses.clear();
+    }
+    guesses.insert((path.to_owned(), bytes), guess);
+}
+
+pub(crate) fn guesses_bt709(ffmpeg: &Ffmpeg, path: &Path) -> bool {
+    let known = || {
+        let key = (path.to_owned(), std::fs::metadata(path).ok()?.len());
+        let guesses = GUESSES.lock().unwrap_or_else(PoisonError::into_inner);
+        guesses.as_ref()?.get(&key).copied()
+    };
+    known().unwrap_or_else(|| {
+        let info = probe(ffmpeg, path).ok().and_then(|info| info.video);
+        info.is_some_and(|video| video.guess_bt709)
+    })
 }
 
 /// Some recorders write files that do not know how long they are. Then only reading all of it helps.
@@ -212,6 +249,7 @@ fn parse_video(text: &str) -> Option<VideoInfo> {
         ..Default::default()
     };
     let (mut fps, mut base) = (None, None);
+    let mut matrix = None;
     for field in &fields[1..] {
         if let Some((width, height)) = size(field) {
             if video.width == 0 {
@@ -220,6 +258,7 @@ fn parse_video(text: &str) -> Option<VideoInfo> {
         } else if video.pixel_format.is_empty() && video.width == 0 {
             video.pixel_format = first_word(field);
             video.bits = depth(&video.pixel_format);
+            matrix = matrix_of(field);
             video.hdr = field.contains("smpte2084") || field.contains("arib-std-b67");
         }
         if let Some((_, shape)) = field.split_once("SAR ") {
@@ -236,6 +275,11 @@ fn parse_video(text: &str) -> Option<VideoInfo> {
         fps = fps.or(number_before::<f64>(field, "fps"));
         base = base.or(number_before::<f64>(field, "tbr"));
     }
+    let plain = ["yuv", "nv12", "p010"]
+        .iter()
+        .any(|name| video.pixel_format.starts_with(name));
+    let large = video.width.min(video.height) >= 720 || video.width.max(video.height) >= 1280;
+    video.guess_bt709 = plain && large && matrix.is_none();
     let shown = fps.or(base).filter(|fps| *fps > 0.0).unwrap_or(30.0);
     video.rate = exact_rate(shown);
     video.fps = f64::from(video.rate.0) / f64::from(video.rate.1);
@@ -244,6 +288,20 @@ fn parse_video(text: &str) -> Option<VideoInfo> {
         _ => false,
     };
     (video.width > 0).then_some(video)
+}
+
+/// `yuv420p(tv, bt709, progressive)`, or `yuv420p(tv, unknown/bt709/bt709)` if the three parts differ. The first one
+/// is the matrix.
+fn matrix_of(field: &str) -> Option<&str> {
+    let (_, inside) = field.trim_end_matches(')').split_once('(')?;
+    let mut parts = inside
+        .split(',')
+        .map(|part| part.trim().split('/').next().unwrap_or_default());
+    parts.find(|part| {
+        part.starts_with("bt")
+            || part.starts_with("smpte")
+            || matches!(*part, "gbr" | "fcc" | "ycgco")
+    })
 }
 
 /// `1920x1080 [SAR 1:1 DAR 16:9]`
@@ -426,6 +484,27 @@ At least one output file must be specified",
         assert_eq!(depth("p010le"), 10);
         assert_eq!(depth("yuv444p12be"), 12);
         assert_eq!(depth("gbrp"), 8);
+    }
+
+    #[test]
+    fn colors_without_a_name_are_noticed() {
+        let guess = |pixels: &str, size: &str| {
+            parse_video(&format!("h264, {pixels}, {size}, 60 fps"))
+                .unwrap()
+                .guess_bt709
+        };
+        assert!(guess("yuv420p(progressive)", "1920x1080"));
+        assert!(guess(
+            "yuv420p(tv, unknown/bt709/bt709, progressive)",
+            "1280x720"
+        ));
+        assert!(!guess("yuv420p(tv, bt709, progressive)", "1920x1080"));
+        assert!(!guess(
+            "yuv420p(tv, smpte170m/unknown/unknown)",
+            "1920x1080"
+        ));
+        assert!(!guess("yuv420p", "640x360"));
+        assert!(!guess("rgba(pc)", "1920x1080"));
     }
 
     #[test]

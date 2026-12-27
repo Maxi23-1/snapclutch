@@ -22,7 +22,7 @@ pub use frames::{Encode, EncodeSettings, Frames, FramesSettings, Pixels, Rate, S
 pub use pictures::{convert_picture, save_picture, strip, thumbnail};
 pub use preview::{needs_preview_copy, preview_copy};
 pub use probe::{probe, Info, SoundInfo, VideoInfo};
-pub use sound::extract_sound;
+pub use sound::{extract_sound, separate_sound};
 pub use trim::{trim, Cut, Done, Mix};
 
 use std::fmt;

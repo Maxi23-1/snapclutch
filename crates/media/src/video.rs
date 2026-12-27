@@ -1,4 +1,9 @@
-//! From one video to another: decoding, scaling and encoding in one process, on the graphics card if it can.
+//! From one video to another in one process.
+//!
+//! The graphics card decodes and encodes. If the size stays, the pictures never leave it. If the size changes,
+//! they do, because the scalers of the cards are poor: on recordings of games they cost 3 to 13 points of VMAF
+//! compared with Lanczos on the processor, and since the encoder is what takes the time, the result is not even
+//! ready earlier.
 
 use crate::encoders::{self, Control, Encoder};
 use crate::run::{self, Args, Progress};
@@ -19,6 +24,16 @@ pub(crate) enum Route {
 pub(crate) struct Way {
     pub encoder: Encoder,
     pub route: Route,
+    /// The card that decodes. FFmpeg does without it by itself if it cannot.
+    decoder: Option<EncoderKind>,
+}
+
+/// What matters when the size changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scaling {
+    /// The processor stays free.
+    Light,
+    Sharp,
 }
 
 /// What the pictures should be like.
@@ -95,7 +110,13 @@ fn card_failed(way: Way, video: &VideoInfo, now: bool) -> bool {
 }
 
 /// All ways to encode this video, best first. The last one always exists.
-pub(crate) fn ways(ffmpeg: &Ffmpeg, codec: Codec, video: &VideoInfo) -> Vec<Way> {
+pub(crate) fn ways(
+    ffmpeg: &Ffmpeg,
+    codec: Codec,
+    video: &VideoInfo,
+    look: &Look,
+    scaling: Scaling,
+) -> Vec<Way> {
     let mut encoders = encoders::working(ffmpeg, codec);
     if encoders.is_empty() {
         // Nothing here makes this codec. H.264 plays everywhere, so it is no loss except in size.
@@ -104,19 +125,23 @@ pub(crate) fn ways(ffmpeg: &Ffmpeg, codec: Codec, video: &VideoInfo) -> Vec<Way>
     if !encoders.contains(&Encoder::X264) {
         encoders.push(Encoder::X264);
     }
+    let decoder = encoders
+        .iter()
+        .map(|encoder| encoder.kind)
+        .find(|kind| *kind != EncoderKind::Software);
+    let same = (look.width, look.height) == (video.width, video.height);
     let mut ways = Vec::new();
     for encoder in encoders {
-        let card = Way {
+        let way = |route| Way {
             encoder,
-            route: Route::Card,
+            route,
+            decoder,
         };
-        if on_card(encoder.kind, video) && !card_failed(card, video, false) {
-            ways.push(card);
+        let stays = on_card(encoder.kind, video) && (same || scaling == Scaling::Light);
+        if stays && !card_failed(way(Route::Card), video, false) {
+            ways.push(way(Route::Card));
         }
-        ways.push(Way {
-            encoder,
-            route: Route::Memory,
-        });
+        ways.push(way(Route::Memory));
     }
     ways
 }
@@ -128,11 +153,26 @@ fn on_card(kind: EncoderKind, video: &VideoInfo) -> bool {
     kind != EncoderKind::Software && decodes && simple && !video.pixel_format.starts_with("yuva")
 }
 
+/// Decodes on the card and brings the pictures to normal memory. FFmpeg does without it by itself if it cannot.
+pub(crate) fn card_decoder(kind: EncoderKind) -> &'static str {
+    match kind {
+        EncoderKind::Nvenc => "-hwaccel cuda",
+        EncoderKind::Amf => "-hwaccel d3d11va",
+        EncoderKind::QuickSync if cfg!(windows) => "-hwaccel d3d11va",
+        EncoderKind::VideoToolbox => "-hwaccel videotoolbox",
+        EncoderKind::QuickSync | EncoderKind::Vaapi => "-hwaccel vaapi",
+        EncoderKind::Software | EncoderKind::Vulkan => "",
+    }
+}
+
 impl Way {
     /// Goes before the input.
     pub fn decoder(self, video: &VideoInfo) -> Args {
         let mut args = self.encoder.device();
         if self.route == Route::Memory {
+            if let Some(kind) = self.decoder {
+                args.add(card_decoder(kind));
+            }
             return args;
         }
         match self.encoder.kind {
@@ -160,6 +200,13 @@ impl Way {
     /// Changes the pictures into what the encoder should get.
     pub fn filters(self, video: &VideoInfo, look: &Look) -> String {
         let mut filters = Vec::new();
+        if video.guess_bt709 {
+            // Said aloud, because players guess differently once the picture is small.
+            let name = "bt709";
+            filters.push(format!(
+                "setparams=colorspace={name}:color_primaries={name}:color_trc={name}"
+            ));
+        }
         if look.rate != video.rate {
             filters.push(format!("fps={}/{}", look.rate.0, look.rate.1));
         }
@@ -168,10 +215,10 @@ impl Way {
         if self.route == Route::Memory {
             if video.hdr {
                 filters.push(format!(
-                    "scale={width}:{height}:flags=bicubic:out_color_matrix=bt709:out_primaries=bt709:out_transfer=bt709:out_range=tv"
+                    "scale={width}:{height}:flags=lanczos:out_color_matrix=bt709:out_primaries=bt709:out_transfer=bt709:out_range=tv"
                 ));
             } else if !same {
-                filters.push(format!("scale={width}:{height}:flags=bicubic"));
+                filters.push(format!("scale={width}:{height}:flags=lanczos"));
             }
             filters.push("setsar=1".into());
             filters.push(format!(
@@ -185,7 +232,7 @@ impl Way {
         if !same || video.bits > 8 {
             filters.push(match self.encoder.kind {
                 EncoderKind::Nvenc => {
-                    format!("scale_cuda={width}:{height}:interp_algo=bicubic:format=nv12")
+                    format!("scale_cuda={width}:{height}:interp_algo=lanczos:format=nv12")
                 }
                 EncoderKind::Amf => format!("scale_d3d11={width}:{height}:format=nv12"),
                 EncoderKind::QuickSync => {

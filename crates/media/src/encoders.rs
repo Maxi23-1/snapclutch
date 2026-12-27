@@ -35,6 +35,8 @@ pub(crate) enum Control {
     Quality(f32),
     /// Kilobits per second on average over the whole file.
     Size(f64),
+    /// The encoder's own scale, if it [`Encoder::has_levels`].
+    Level(f64),
 }
 
 type Key = (EncoderKind, Codec);
@@ -284,6 +286,14 @@ impl Encoder {
         })
     }
 
+    /// To reach a size, this encoder is better told how good every picture should be, and tried again if the size is
+    /// wrong. NVENC spreads bits badly when it follows a rate: with as many bits, the worst tenth of the pictures
+    /// was 4 to 5 points of VMAF worse, and the size moved in steps of more than a tenth. The others were not
+    /// measured, so they follow a rate.
+    pub fn has_levels(self) -> bool {
+        self.kind == EncoderKind::Nvenc && self.codec != Codec::Av1
+    }
+
     pub fn hardware(self) -> bool {
         self.kind != EncoderKind::Software
     }
@@ -345,12 +355,19 @@ impl Encoder {
     }
 
     fn nvenc(self, args: &mut Args, effort: Effort, control: Control) {
-        args.add(match effort {
-            Effort::Fast => "-preset p4 -multipass qres",
-            Effort::Balanced => "-preset p6 -multipass fullres",
-            Effort::Best => "-preset p7 -multipass fullres",
+        // Looking ahead and encoding twice only help to follow a rate. With a level they cost a third of the
+        // speed, and games came out up to 15% larger at the same VMAF.
+        let passes = matches!(control, Control::Size(_));
+        args.add(match (effort, passes) {
+            (Effort::Fast, false) => "-preset p4",
+            (Effort::Balanced, false) => "-preset p5",
+            (Effort::Fast, true) => "-preset p4 -multipass qres -rc-lookahead 32",
+            // Beyond this it takes twice as long for a gain that nobody can see.
+            (Effort::Balanced, true) => "-preset p5 -multipass fullres -rc-lookahead 32",
+            (Effort::Best, _) => "-preset p7 -multipass fullres -rc-lookahead 32",
         });
-        args.add("-tune hq -rc vbr -rc-lookahead 32 -spatial-aq 1");
+        // Spatial AQ is left out. It lost up to a point of VMAF and made files larger than asked.
+        args.add("-tune hq -rc vbr");
         if !self.plain {
             args.add("-temporal-aq 1 -bf 3 -b_ref_mode middle");
         }
@@ -364,6 +381,10 @@ impl Encoder {
                     _ => crf(quality) + 2.0,
                 };
                 args.pair("-cq", format!("{level:.1}")).add("-b:v 0");
+            }
+            Control::Level(level) => {
+                args.pair("-cq", format!("{:.2}", level.clamp(15.0, 51.0)))
+                    .add("-b:v 0");
             }
             Control::Size(_) => Self::rate(args, control),
         }
@@ -393,7 +414,7 @@ impl Encoder {
                     args.pair("-qp_b", &level);
                 }
             }
-            Control::Size(_) => {
+            _ => {
                 args.add("-rc vbr_peak");
                 Self::rate(args, control);
             }
@@ -413,7 +434,7 @@ impl Encoder {
             Control::Quality(quality) => {
                 args.pair("-global_quality", format!("{:.0}", crf(quality)));
             }
-            Control::Size(_) => Self::rate(args, control),
+            _ => Self::rate(args, control),
         }
     }
 
@@ -430,6 +451,7 @@ impl Encoder {
             Control::Size(rate) => {
                 args.pair("-b:v", format!("{rate:.0}k"));
             }
+            Control::Level(_) => {}
         }
     }
 
@@ -443,7 +465,7 @@ impl Encoder {
                 args.add("-rc_mode CQP");
                 args.pair("-global_quality", format!("{:.0}", crf(quality) * scale));
             }
-            Control::Size(_) => {
+            _ => {
                 args.add("-rc_mode VBR");
                 Self::rate(args, control);
             }
@@ -473,7 +495,7 @@ impl Encoder {
             (Control::Size(rate), Codec::Av1) => {
                 args.pair("-b:v", format!("{rate:.0}k"));
             }
-            (Control::Size(_), _) => Self::rate(args, control),
+            _ => Self::rate(args, control),
         }
     }
 }

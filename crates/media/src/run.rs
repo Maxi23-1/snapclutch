@@ -140,7 +140,10 @@ impl Process {
         if status.success() {
             Ok(log)
         } else {
-            Err(explain(&log))
+            Err(match explain(&log) {
+                MediaError::Other(text) => MediaError::Other(format!("{status}: {text}")),
+                error => error,
+            })
         }
     }
 
@@ -340,7 +343,13 @@ pub fn explain(log: &str) -> MediaError {
         return MediaError::Unsupported(line.trim().to_owned());
     }
     let lines: Vec<_> = log.lines().filter(|line| !line.trim().is_empty()).collect();
-    MediaError::Other(lines[lines.len().saturating_sub(6)..].join("\n"))
+    const TROUBLE: [&str; 5] = ["rror", "ailed", "nvalid", "annot", "No such"];
+    let trouble = |line: &&&str| TROUBLE.iter().any(|word| line.contains(word));
+    let mut said: Vec<_> = lines.iter().filter(trouble).copied().take(6).collect();
+    if said.is_empty() {
+        said = lines[lines.len().saturating_sub(6)..].to_vec();
+    }
+    MediaError::Other(said.join("\n"))
 }
 
 #[cfg(test)]

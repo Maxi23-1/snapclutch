@@ -1,8 +1,15 @@
 //! Pictures in and out of FFmpeg, for the renderer of the editor.
 
-use crate::{Cancel, Done, Ffmpeg, Result};
+use crate::encoders::{self, Control, Encoder};
+use crate::probe::{exact_rate, guesses_bt709};
+use crate::run::{self, Args, Process, Unfinished};
+use crate::trim::ending;
+use crate::video::{card_decoder, Look};
+use crate::{Cancel, Done, Ffmpeg, MediaError, Result};
 use snapclutch_core::{Codec, Effort};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{ChildStdin, ChildStdout, Stdio};
 
 /// How a picture lies in memory, without gaps between the lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,24 +44,91 @@ pub struct FramesSettings {
     pub pixels: Pixels,
 }
 
+/// Longer than any picture of a normal video stays, in seconds.
+const SHOWN: f64 = 0.12;
+
 /// Reads a video from one place on. Going back or jumping means opening it again.
-pub struct Frames {}
+pub struct Frames {
+    process: Process,
+    stdout: ChildStdout,
+    bytes: usize,
+    cancel: Cancel,
+}
 
 impl Frames {
+    /// Gives what a player shows at `settings.from`, and then what it shows at the time of every next picture.
     pub fn open(
         ffmpeg: &Ffmpeg,
         path: &Path,
         settings: FramesSettings,
         cancel: &Cancel,
     ) -> Result<Self> {
-        let _ = (ffmpeg, path, settings, cancel);
-        todo!()
+        let FramesSettings {
+            from,
+            width,
+            height,
+            fps,
+            pixels,
+        } = settings;
+        // Seeking leaves out pictures that started before that time, but one of them may still be on screen.
+        let early = SHOWN.min(from);
+        let rate = exact_rate(fps);
+        let mut args = Args::new();
+        // On an RTX 3070 this is a quarter to a third faster, and it leaves the processor to the renderer.
+        args.add(card_decoder(encoders::best_encoder(ffmpeg, Codec::H264)));
+        args.add("-an -sn -dn");
+        args.input(path, from - early, None);
+        // Every picture stays until the next one starts. The extra millisecond forgives rounded times.
+        let mut filters = format!(
+            "setpts=PTS-{:.6}/TB,fps={}/{}:start_time=0:round=up,scale={width}:{height}:flags=bicubic",
+            early + 0.001,
+            rate.0,
+            rate.1
+        );
+        if guesses_bt709(ffmpeg, path) {
+            filters += ":in_color_matrix=bt709";
+        }
+        filters += match pixels {
+            Pixels::Rgba => ",format=rgba",
+            Pixels::Nv12 => ":out_color_matrix=bt709:out_range=tv,format=nv12",
+        };
+        args.pair("-map", "0:v:0").pair("-vf", filters);
+        args.add("-fps_mode passthrough -f rawvideo pipe:1");
+        let mut process = Process::start(ffmpeg, &mut run::command(ffmpeg, &args))?;
+        let stdout = process.child.stdout.take().expect("stdout is piped");
+        Ok(Self {
+            process,
+            stdout,
+            bytes: pixels.bytes(width, height),
+            cancel: cancel.clone(),
+        })
     }
 
     /// Puts the next picture into `picture`, which is made as large as needed. `false` after the last one.
     pub fn next(&mut self, picture: &mut Vec<u8>) -> Result<bool> {
-        let _ = picture;
-        todo!()
+        if self.cancel.is_cancelled() {
+            self.process.kill();
+            return Err(MediaError::Cancelled);
+        }
+        picture.resize(self.bytes, 0);
+        let mut filled = 0;
+        while filled < self.bytes {
+            match self.stdout.read(&mut picture[filled..]) {
+                Ok(0) => break,
+                Ok(read) => filled += read,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if filled == self.bytes {
+            return Ok(true);
+        }
+        let status = self.process.child.wait()?;
+        if status.success() {
+            Ok(false)
+        } else {
+            Err(run::explain(&self.process.take_log()))
+        }
     }
 }
 
@@ -90,8 +164,53 @@ pub enum Sound {
     Stream,
 }
 
+/// An FFmpeg that gets something through its input.
+struct Sink {
+    process: Process,
+    stdin: Option<ChildStdin>,
+}
+
+impl Sink {
+    fn start(ffmpeg: &Ffmpeg, args: &Args) -> Result<Self> {
+        let mut command = run::command(ffmpeg, args);
+        command.stdin(Stdio::piped()).stdout(Stdio::null());
+        let mut process = Process::start(ffmpeg, &mut command)?;
+        let stdin = process.child.stdin.take();
+        Ok(Self { process, stdin })
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        let Some(stdin) = &mut self.stdin else {
+            return Err(MediaError::Other("the encoder has ended".into()));
+        };
+        if stdin.write_all(bytes).is_ok() {
+            return Ok(());
+        }
+        // It ended by itself. Its log knows why.
+        self.stdin = None;
+        let _ = self.process.child.wait();
+        Err(run::explain(&self.process.take_log()))
+    }
+
+    fn finish(mut self) -> Result<()> {
+        self.stdin = None;
+        self.process.finish().map(|_| ())
+    }
+}
+
 /// Makes an MP4 out of pictures and sound. Dropping it before `finish` leaves nothing behind.
-pub struct Encode {}
+pub struct Encode {
+    ffmpeg: Ffmpeg,
+    video: Sink,
+    sound: Option<(Sink, Unfinished)>,
+    file: Unfinished,
+    to: PathBuf,
+    encoder: Encoder,
+    look: Look,
+    bytes: usize,
+    pictures: u64,
+    cancel: Cancel,
+}
 
 impl Encode {
     pub fn start(
@@ -101,23 +220,203 @@ impl Encode {
         to: &Path,
         cancel: &Cancel,
     ) -> Result<Self> {
-        let _ = (ffmpeg, settings, sound, to, cancel);
-        todo!()
+        let look = Look {
+            width: settings.width / 2 * 2,
+            height: settings.height / 2 * 2,
+            rate: exact_rate(settings.fps),
+        };
+        let encoder = choose(ffmpeg, settings.codec, &look);
+        let file = Unfinished::next_to(to)?;
+        let mut args = encoder.device();
+        args.add("-f rawvideo -pixel_format");
+        args.one(match settings.pixels {
+            Pixels::Rgba => "rgba",
+            Pixels::Nv12 => "nv12",
+        });
+        args.pair(
+            "-video_size",
+            format!("{}x{}", settings.width, settings.height),
+        );
+        args.pair("-framerate", format!("{}/{}", look.rate.0, look.rate.1));
+        args.add("-i pipe:0");
+        if let Sound::File(path) = &sound {
+            args.input(path, 0.0, None)
+                .add("-map 0:v -map 1:a? -c:a aac -b:a 192k");
+        }
+        let mut filters = String::new();
+        if (look.width, look.height) != (settings.width, settings.height) {
+            filters += &format!("crop={}:{}:0:0,", look.width, look.height);
+        }
+        if settings.pixels == Pixels::Rgba {
+            filters += "scale=out_color_matrix=bt709:out_range=tv:flags=bicubic,";
+        }
+        filters += &format!(
+            "format={},setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709{}",
+            encoder.memory_format(),
+            encoder.upload()
+        );
+        args.pair("-vf", filters);
+        args.pair("-c:v", encoder.name().unwrap_or("libx264"));
+        let (effort, control) = match settings.rate {
+            Rate::Quality(quality) => (settings.effort, Control::Quality(quality)),
+            Rate::Bitrate(rate) => (settings.effort, Control::Size(rate.into())),
+            Rate::Intermediate => (Effort::Fast, Control::Quality(96.0)),
+        };
+        args.join(encoder.options(effort, control, look.fps()));
+        match sound {
+            // It is only a part of the result, which gets its table at the front when both are joined.
+            Sound::Stream => args.add("-f mp4").path(&file.path),
+            _ => args.join(ending(&file.path)),
+        };
+        let sound = match sound {
+            Sound::Stream => {
+                let file = Unfinished::next_to(to)?;
+                let mut args = Args::new();
+                args.add("-f f32le -ar 48000 -ac 2 -i pipe:0 -c:a aac -b:a 192k -f mp4");
+                args.path(&file.path);
+                Some((Sink::start(ffmpeg, &args)?, file))
+            }
+            _ => None,
+        };
+        Ok(Self {
+            video: Sink::start(ffmpeg, &args)?,
+            ffmpeg: ffmpeg.clone(),
+            sound,
+            file,
+            to: to.to_owned(),
+            encoder,
+            look,
+            bytes: settings.pixels.bytes(settings.width, settings.height),
+            pictures: 0,
+            cancel: cancel.clone(),
+        })
     }
 
-    /// Takes the next picture.
+    /// Takes the next picture. If the encoder of the graphics card gives up in the middle, this fails, and a new
+    /// `Encode` will use another one.
     pub fn frame(&mut self, picture: &[u8]) -> Result<()> {
-        let _ = picture;
-        todo!()
+        self.check()?;
+        if picture.len() != self.bytes {
+            return Err(MediaError::Other("the picture has the wrong size".into()));
+        }
+        self.pictures += 1;
+        blame(self.encoder, self.video.write(picture))
     }
 
     /// Takes the next samples, left and right in turn.
     pub fn sound(&mut self, samples: &[f32]) -> Result<()> {
-        let _ = samples;
-        todo!()
+        self.check()?;
+        let Some((sound, _)) = &mut self.sound else {
+            return Err(MediaError::Other(
+                "this video has no stream of sound".into(),
+            ));
+        };
+        let bytes: Vec<u8> = samples
+            .iter()
+            .flat_map(|sample| sample.to_le_bytes())
+            .collect();
+        sound.write(&bytes)
     }
 
     pub fn finish(self) -> Result<Done> {
-        todo!()
+        self.check()?;
+        let Self {
+            ffmpeg,
+            video,
+            sound,
+            mut file,
+            to,
+            encoder,
+            look,
+            pictures,
+            cancel,
+            ..
+        } = self;
+        blame(encoder, video.finish())?;
+        if let Some((sink, sound)) = sound {
+            sink.finish()?;
+            let joined = Unfinished::next_to(&to)?;
+            join(
+                &ffmpeg,
+                &file.path,
+                Some(&sound.path),
+                &joined.path,
+                &cancel,
+            )?;
+            file = joined;
+        }
+        Ok(Done {
+            bytes: file.finish()?,
+            path: to,
+            duration: pictures as f64 / look.fps(),
+            width: look.width,
+            height: look.height,
+            fps: look.fps(),
+            codec: encoder.codec,
+            encoder: Some(encoder.kind),
+            quality: None,
+        })
+    }
+
+    fn check(&self) -> Result<()> {
+        match self.cancel.is_cancelled() {
+            true => Err(MediaError::Cancelled),
+            false => Ok(()),
+        }
+    }
+}
+
+/// An encoder that worked in the test but fails now is not used again.
+fn blame<T>(encoder: Encoder, result: Result<T>) -> Result<T> {
+    if encoder.hardware()
+        && matches!(
+            result,
+            Err(MediaError::Other(_) | MediaError::Unsupported(_))
+        )
+    {
+        encoders::mark_broken(encoder);
+    }
+    result
+}
+
+/// The best encoder that takes pictures of this size.
+fn choose(ffmpeg: &Ffmpeg, codec: Codec, look: &Look) -> Encoder {
+    let usual = (256..=4096).contains(&look.width) && (256..=4096).contains(&look.height);
+    let mut all = encoders::working(ffmpeg, codec);
+    all.extend(encoders::working(ffmpeg, Codec::H264));
+    all.into_iter()
+        .find(|&encoder| {
+            let sure = usual || !encoder.hardware();
+            sure || encoders::test(ffmpeg, encoder, look.width, look.height)
+        })
+        .unwrap_or(Encoder::X264)
+}
+
+/// Puts pictures and sound that are ready into one file.
+pub(crate) fn join(
+    ffmpeg: &Ffmpeg,
+    video: &Path,
+    sound: Option<&Path>,
+    to: &Path,
+    cancel: &Cancel,
+) -> Result<()> {
+    let mut args = Args::new();
+    args.input(video, 0.0, None);
+    if let Some(sound) = sound {
+        args.input(sound, 0.0, None).add("-map 0:v -map 1:a");
+    }
+    args.add("-c copy").join(ending(to));
+    run::output(ffmpeg, &args, cancel).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_have_the_right_number_of_bytes() {
+        assert_eq!(Pixels::Rgba.bytes(4, 2), 32);
+        assert_eq!(Pixels::Nv12.bytes(4, 2), 12);
+        assert_eq!(Pixels::Nv12.bytes(3, 3), 9 + 8);
     }
 }
