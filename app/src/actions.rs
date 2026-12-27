@@ -1,6 +1,6 @@
 //! What a key, a phrase, the tray or the command line can set off.
 
-use crate::{app::App, notice::Notice, record::Why};
+use crate::{app::App, error::Kind, notice::Notice, record::Why};
 use snapclutch_core::Action;
 
 impl App {
@@ -13,6 +13,11 @@ impl App {
             Action::ToggleRecording => self.toggle_full_recording().inspect_err(|_| {
                 self.give_notice(Notice::Failed);
             }),
+            // Until they are built, these say that they failed instead of doing nothing.
+            Action::PauseRecording | Action::Snip => {
+                self.give_notice(Notice::Failed);
+                Err(Kind::Unsupported.into())
+            }
             Action::Bookmark => {
                 let result = self.mark_moment("");
                 self.give_notice(match result {

@@ -101,9 +101,13 @@ pub enum Action {
     #[default]
     Clip,
     ToggleRecording,
+    /// Let the running recording wait, or go on.
+    PauseRecording,
     /// Mark this moment in the running recording, or in the next clip.
     Bookmark,
     Screenshot,
+    /// Choose a part of the frozen screen.
+    Snip,
     ToggleReplay,
     ToggleMic,
     OpenWindow,
@@ -124,11 +128,57 @@ pub enum Gesture {
 #[serde(rename_all = "camelCase", default)]
 pub struct Hotkey {
     pub action: Action,
-    /// Such as `Alt+F7`. Empty means not set.
+    /// Such as `Alt+F7`, or several normal keys at once as in `KeyQ+KeyE`. At most 4 besides the modifiers. Empty
+    /// means not set.
     pub keys: String,
     pub gesture: Gesture,
     /// For [`Action::Clip`]. `None` saves the whole replay.
     pub seconds: Option<u32>,
+}
+
+/// What happens after a screenshot or a snip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AfterScreenshot {
+    Nothing,
+    /// A small preview in the corner that opens the image editor.
+    #[default]
+    Preview,
+    Editor,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PictureFormat {
+    #[default]
+    Png,
+    Jpg,
+    Webp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScreenshotSettings {
+    /// Put every screenshot and snip on the clipboard as a picture.
+    pub copy: bool,
+    /// Keep them in the library too.
+    pub save: bool,
+    pub after: AfterScreenshot,
+    pub format: PictureFormat,
+    /// The snipping tool shows a magnifier with the colour under the pointer.
+    pub magnifier: bool,
+}
+
+impl Default for ScreenshotSettings {
+    fn default() -> Self {
+        Self {
+            copy: true,
+            save: true,
+            after: AfterScreenshot::Preview,
+            format: PictureFormat::Png,
+            magnifier: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -234,6 +284,7 @@ pub struct Settings {
     pub sound_volume: f32,
     /// Show a small notice over the game.
     pub notice: bool,
+    pub screenshots: ScreenshotSettings,
     pub voice: VoiceSettings,
 
     pub export: ExportSettings,
@@ -310,10 +361,13 @@ impl Default for Settings {
                 key(Action::ToggleRecording, "Alt+F7", None),
                 key(Action::Screenshot, "F7", None),
                 key(Action::Bookmark, "Alt+F8", None),
+                key(Action::Snip, "Shift+Alt+KeyS", None),
+                key(Action::PauseRecording, "", None),
             ],
             sound: true,
             sound_volume: 0.6,
             notice: true,
+            screenshots: ScreenshotSettings::default(),
             voice: VoiceSettings::default(),
             export: ExportSettings::default(),
             seen: Vec::new(),
@@ -334,6 +388,7 @@ mod tests {
         assert_eq!(settings.record.fps, 30);
         assert_eq!(settings.record.height, 1080);
         assert_eq!(settings.hotkeys[0].keys, "F8");
+        assert_eq!(settings.screenshots, ScreenshotSettings::default());
     }
 
     #[test]

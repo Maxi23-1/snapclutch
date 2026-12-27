@@ -158,4 +158,6 @@ pub struct CaptureStats {
     pub disk_bytes: u64,
     /// A full recording is running, for this many seconds.
     pub recording: Option<f32>,
+    /// The recording waits. `recording` does not count this time.
+    pub paused: bool,
 }
