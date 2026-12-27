@@ -14,7 +14,8 @@ fn main() {
     };
     let folder = Path::new(folder);
     std::fs::create_dir_all(folder).unwrap();
-    let is_wanted = |name: &str| wanted.is_empty() || wanted.iter().any(|it| name.contains(it.as_str()));
+    let is_wanted =
+        |name: &str| wanted.is_empty() || wanted.iter().any(|it| name.contains(it.as_str()));
     let gpu = Arc::new(Gpu::open().unwrap());
     println!("{}", gpu.name);
     let read = |path: &str| {
@@ -41,26 +42,39 @@ fn main() {
             }
             _ => None,
         };
-        let frame = renderer.picture(project, at, Format::Rgba, &mut pictures).unwrap();
+        let frame = renderer
+            .picture(project, at, Format::Rgba, &mut pictures)
+            .unwrap();
         println!("{name}: {:.0} ms to compile", made.as_secs_f64() * 1000.0);
         save(&folder.join(name + ".png"), &frame);
     };
 
     let clip = |media: &str, start: f64, length: f64| PictureClip {
         id: format!("{media}{start}"),
-        content: Content::Media { media: media.into() },
+        content: Content::Media {
+            media: media.into(),
+        },
         start,
         length,
         ..Default::default()
     };
     let project = |clips: Vec<PictureClip>| Project {
-        canvas: Canvas { width: SIZE.0, height: SIZE.1, ..Default::default() },
-        pictures: vec![PictureTrack { clips, ..Default::default() }],
+        canvas: Canvas {
+            width: SIZE.0,
+            height: SIZE.1,
+            ..Default::default()
+        },
+        pictures: vec![PictureTrack {
+            clips,
+            ..Default::default()
+        }],
         ..Default::default()
     };
     let with = |media: &str, effects: Vec<PictureEffect>| {
         let mut shown = clip(media, 0.0, 10.0);
-        let small = effects.iter().any(|it| ["border", "shadow", "feather"].contains(&it.kind.as_str()));
+        let small = effects
+            .iter()
+            .any(|it| ["border", "shadow", "feather"].contains(&it.kind.as_str()));
         if small {
             shown.scale = Animated::still(0.7);
             shown.corners = 0.12;
@@ -68,7 +82,10 @@ fn main() {
         shown.effects = effects;
         let mut project = project(vec![shown]);
         if small || media == "g" {
-            let behind = PictureTrack { clips: vec![clip("b", 0.0, 10.0)], ..Default::default() };
+            let behind = PictureTrack {
+                clips: vec![clip("b", 0.0, 10.0)],
+                ..Default::default()
+            };
             project.pictures.insert(0, behind);
         }
         project
@@ -81,8 +98,16 @@ fn main() {
                 "glow" | "streaks" | "neon" | "outlines" | "lumakey" => "b",
                 _ => "a",
             };
-            let effect = PictureEffect { kind: spec.kind.into(), enabled: true, params: Default::default() };
-            let at = if ["flash", "zoompunch"].contains(&spec.kind) { 0.08 } else { 1.37 };
+            let effect = PictureEffect {
+                kind: spec.kind.into(),
+                enabled: true,
+                params: Default::default(),
+            };
+            let at = if ["flash", "zoompunch"].contains(&spec.kind) {
+                0.08
+            } else {
+                1.37
+            };
             draw(name, &with(media, vec![effect]), at);
         }
     }
@@ -90,7 +115,11 @@ fn main() {
         let name = format!("preset-{}", preset.id);
         if is_wanted(&name) {
             let at = if preset.id == "impact" { 0.12 } else { 1.55 };
-            draw(name, &with(if preset.id == "neon" { "b" } else { "a" }, preset.effects), at);
+            draw(
+                name,
+                &with(if preset.id == "neon" { "b" } else { "a" }, preset.effects),
+                at,
+            );
         }
     }
     for spec in transition_catalog() {
@@ -104,7 +133,11 @@ fn main() {
                     ease: Ease::Linear,
                     params: Default::default(),
                 });
-                draw(name, &project(vec![clip("a", 0.0, 1.0), second]), 1.0 + step as f64 / 100.0);
+                draw(
+                    name,
+                    &project(vec![clip("a", 0.0, 1.0), second]),
+                    1.0 + step as f64 / 100.0,
+                );
             }
         }
     }
@@ -116,5 +149,9 @@ fn save(path: &Path, rgba: &[u8]) {
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);
-    encoder.write_header().unwrap().write_image_data(rgba).unwrap();
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(rgba)
+        .unwrap();
 }

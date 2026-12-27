@@ -16,7 +16,11 @@ fn scene(second: bool) -> Raster {
         for x in 0..WIDTH {
             let (u, v) = (x as f32 / WIDTH as f32, y as f32 / HEIGHT as f32);
             let ring = ((u - 0.6) * 1.78).hypot(v - 0.4);
-            let mut color = if second { [0.1 + 0.3 * v, 0.1, 0.35 + 0.4 * u] } else { [0.9 * v, 0.5, 1.0 - 0.8 * v] };
+            let mut color = if second {
+                [0.1 + 0.3 * v, 0.1, 0.35 + 0.4 * u]
+            } else {
+                [0.9 * v, 0.5, 1.0 - 0.8 * v]
+            };
             if ring < 0.18 {
                 color = [1.0, 0.95, 0.7];
             }
@@ -27,7 +31,12 @@ fn scene(second: bool) -> Raster {
             rgba.push(255);
         }
     }
-    Raster { width: WIDTH, height: HEIGHT, density: 1.0, rgba }
+    Raster {
+        width: WIDTH,
+        height: HEIGHT,
+        density: 1.0,
+        rgba,
+    }
 }
 
 fn browser() -> PathBuf {
@@ -39,14 +48,19 @@ fn browser() -> PathBuf {
         "/usr/bin/google-chrome".into(),
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".into(),
     ];
-    known.into_iter().map(PathBuf::from).find(|path| path.is_file()).expect("a Chromium browser")
+    known
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+        .expect("a Chromium browser")
 }
 
 fn encoded(bytes: &[u8]) -> String {
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::new();
     for part in bytes.chunks(3) {
-        let whole = part.iter().fold(0u32, |sum, &byte| sum << 8 | byte as u32) << (8 * (3 - part.len()));
+        let whole =
+            part.iter().fold(0u32, |sum, &byte| sum << 8 | byte as u32) << (8 * (3 - part.len()));
         for at in 0..4 {
             let letter = LETTERS[(whole >> (18 - 6 * at)) as usize & 63] as char;
             text.push(if at <= part.len() { letter } else { '=' });
@@ -65,7 +79,10 @@ fn decoded(text: &str) -> Vec<u8> {
     };
     let mut bytes = Vec::new();
     for part in text.trim_end_matches('=').as_bytes().chunks(4) {
-        let whole = part.iter().fold(0u32, |sum, &letter| sum << 6 | value(letter) as u32) << (6 * (4 - part.len()));
+        let whole = part
+            .iter()
+            .fold(0u32, |sum, &letter| sum << 6 | value(letter) as u32)
+            << (6 * (4 - part.len()));
         bytes.extend_from_slice(&whole.to_be_bytes()[1..part.len()]);
     }
     bytes
@@ -74,7 +91,9 @@ fn decoded(text: &str) -> Vec<u8> {
 fn clip(media: &str, start: f64, length: f64) -> PictureClip {
     PictureClip {
         id: media.into(),
-        content: Content::Media { media: media.into() },
+        content: Content::Media {
+            media: media.into(),
+        },
         start,
         length,
         ..Default::default()
@@ -83,8 +102,18 @@ fn clip(media: &str, start: f64, length: f64) -> PictureClip {
 
 fn project(tracks: Vec<Vec<PictureClip>>) -> Project {
     Project {
-        canvas: Canvas { width: WIDTH, height: HEIGHT, ..Default::default() },
-        pictures: tracks.into_iter().map(|clips| PictureTrack { clips, ..Default::default() }).collect(),
+        canvas: Canvas {
+            width: WIDTH,
+            height: HEIGHT,
+            ..Default::default()
+        },
+        pictures: tracks
+            .into_iter()
+            .map(|clips| PictureTrack {
+                clips,
+                ..Default::default()
+            })
+            .collect(),
         ..Default::default()
     }
 }
@@ -103,14 +132,25 @@ fn tests() -> Vec<(String, Project, f64, Value)> {
         tests.push((name, project, at, test));
     };
     let page_place = |clip: &PictureClip| {
-        let place = clip.place(time, Natural::Pixels(WIDTH as f64, HEIGHT as f64), (WIDTH, HEIGHT));
-        (json!([place.x, place.y, place.width, place.height]), place.turn)
+        let place = clip.place(
+            time,
+            Natural::Pixels(WIDTH as f64, HEIGHT as f64),
+            (WIDTH, HEIGHT),
+        );
+        (
+            json!([place.x, place.y, place.width, place.height]),
+            place.turn,
+        )
     };
     for spec in picture_catalog() {
         // Once over everything, and once on a small turned clip.
         for is_small in [false, true] {
             let mut shown = clip("a", 0.0, 4.0);
-            let effect = PictureEffect { kind: spec.kind.into(), enabled: true, params: Default::default() };
+            let effect = PictureEffect {
+                kind: spec.kind.into(),
+                enabled: true,
+                params: Default::default(),
+            };
             let values = effect.values(time).unwrap().1;
             shown.effects = vec![effect];
             if is_small {
@@ -120,27 +160,52 @@ fn tests() -> Vec<(String, Project, f64, Value)> {
             }
             let (place, turn) = page_place(&shown);
             let name = format!("{}{}", spec.kind, if is_small { " small" } else { "" });
-            add(name, project(vec![vec![shown]]), time, json!({
-                "is": "effect", "shader": spec.shader, "passes": spec.passes, "blur": spec.blur, "values": values,
-                "time": time, "length": 4.0, "place": place, "turn": turn,
-            }));
+            add(
+                name,
+                project(vec![vec![shown]]),
+                time,
+                json!({
+                    "is": "effect", "shader": spec.shader, "passes": spec.passes, "blur": spec.blur, "values": values,
+                    "time": time, "length": 4.0, "place": place, "turn": turn,
+                }),
+            );
         }
     }
     for spec in transition_catalog() {
         for progress in [0.0, 0.3, 0.7] {
-            let by = Transition { kind: spec.kind.into(), length: 1.0, ease: Ease::Linear, params: Default::default() };
+            let by = Transition {
+                kind: spec.kind.into(),
+                length: 1.0,
+                ease: Ease::Linear,
+                params: Default::default(),
+            };
             let values = by.values().1;
-            let second = PictureClip { enter: Some(by), ..clip("b", 1.0, 2.0) };
+            let second = PictureClip {
+                enter: Some(by),
+                ..clip("b", 1.0, 2.0)
+            };
             let name = format!("to {} {progress}", spec.kind);
-            add(name, project(vec![vec![clip("a", 0.0, 1.0), second]]), 1.0 + progress, json!({
-                "is": "transition", "shader": spec.shader, "blur": spec.blur, "values": values, "time": progress,
-                "length": 1.0, "progress": progress,
-            }));
+            add(
+                name,
+                project(vec![vec![clip("a", 0.0, 1.0), second]]),
+                1.0 + progress,
+                json!({
+                    "is": "transition", "shader": spec.shader, "blur": spec.blur, "values": values, "time": progress,
+                    "length": 1.0, "progress": progress,
+                }),
+            );
         }
     }
     let modes = [
-        Blend::Normal, Blend::Add, Blend::Multiply, Blend::Screen, Blend::Overlay, Blend::SoftLight,
-        Blend::Lighten, Blend::Darken, Blend::Difference,
+        Blend::Normal,
+        Blend::Add,
+        Blend::Multiply,
+        Blend::Screen,
+        Blend::Overlay,
+        Blend::SoftLight,
+        Blend::Lighten,
+        Blend::Darken,
+        Blend::Difference,
     ];
     for (mode, blend) in modes.into_iter().enumerate() {
         let mut top = clip("a", 0.0, 4.0);
@@ -152,8 +217,12 @@ fn tests() -> Vec<(String, Project, f64, Value)> {
         top.flip_x = true;
         let (place, turn) = page_place(&top);
         let cut = [0.1, 0.0, 0.2, 0.3, 1.0, 0.0, 0.4];
-        add(format!("blend {mode}"), project(vec![vec![clip("b", 0.0, 4.0)], vec![top]]), time,
-            json!({ "is": "blend", "mode": mode, "place": place, "turn": turn, "cut": cut }));
+        add(
+            format!("blend {mode}"),
+            project(vec![vec![clip("b", 0.0, 4.0)], vec![top]]),
+            time,
+            json!({ "is": "blend", "mode": mode, "place": place, "turn": turn, "cut": cut }),
+        );
     }
     tests
 }
@@ -163,7 +232,8 @@ fn tests() -> Vec<(String, Project, f64, Value)> {
 fn the_window_and_the_export_draw_the_same() {
     let tests = tests();
     let sources = [scene(false), scene(true)];
-    let picture = |it: &Raster| json!({ "width": it.width, "height": it.height, "rgba": encoded(&it.rgba) });
+    let picture =
+        |it: &Raster| json!({ "width": it.width, "height": it.height, "rgba": encoded(&it.rgba) });
     let input = json!({
         "width": WIDTH, "height": HEIGHT, "prelude": prelude(), "vertex": vertex(), "stages": stages(),
         "pictures": sources.iter().map(picture).collect::<Vec<_>>(),
@@ -172,19 +242,46 @@ fn the_window_and_the_export_draw_the_same() {
     let folder = std::env::temp_dir().join(format!("snapclutch-webgl-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let page = folder.join("page.html");
-    std::fs::write(&page, include_str!("webgl.html").replace("/*INPUT*/ null", &input.to_string())).unwrap();
+    std::fs::write(
+        &page,
+        include_str!("webgl.html").replace("/*INPUT*/ null", &input.to_string()),
+    )
+    .unwrap();
     let output = Command::new(browser())
-        .args(["--headless=new", "--no-first-run", "--disable-extensions", "--virtual-time-budget=60000"])
-        .arg(format!("--user-data-dir={}", folder.join("profile").display()))
+        .args([
+            "--headless=new",
+            "--no-first-run",
+            "--disable-extensions",
+            "--virtual-time-budget=60000",
+        ])
+        .arg(format!(
+            "--user-data-dir={}",
+            folder.join("profile").display()
+        ))
         .arg("--dump-dom")
-        .arg(format!("file:///{}", page.display().to_string().replace('\\', "/")))
+        .arg(format!(
+            "file:///{}",
+            page.display().to_string().replace('\\', "/")
+        ))
         .output()
         .unwrap();
-    let _ = std::fs::remove_dir_all(&folder);
+    // The browser holds on to its files for a moment.
+    for _ in 0..20 {
+        if std::fs::remove_dir_all(&folder).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
     let text = String::from_utf8_lossy(&output.stdout);
     let from = text.find("RESULT{").expect("the page says something") + "RESULT".len();
-    let to = text.rfind("END").unwrap();
-    let answer: Value = serde_json::from_str(&text[from..to].replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")).unwrap();
+    let to = from + text[from..].find("}END").unwrap() + 1;
+    let answer: Value = serde_json::from_str(
+        &text[from..to]
+            .replace("&gt;", ">")
+            .replace("&lt;", "<")
+            .replace("&amp;", "&"),
+    )
+    .unwrap();
     let mut problems: Vec<String> = serde_json::from_value(answer["problems"].clone()).unwrap();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 
@@ -196,17 +293,27 @@ fn the_window_and_the_export_draw_the_same() {
     });
     let mut worst = Vec::new();
     for (name, project, at, _) in &tests {
-        let mut pictures = |_: &mut Renderer, seen: &Seen| Some(ready[(seen.clip.id == "b") as usize].clone());
-        let ours = renderer.picture(project, *at, Format::Rgba, &mut pictures).unwrap();
+        let mut pictures =
+            |_: &mut Renderer, seen: &Seen| Some(ready[(seen.clip.id == "b") as usize].clone());
+        let ours = renderer
+            .picture(project, *at, Format::Rgba, &mut pictures)
+            .unwrap();
         let theirs = decoded(answer["results"][name].as_str().unwrap());
         assert_eq!(ours.len(), theirs.len(), "{name}");
-        let apart: Vec<u32> = ours.iter().zip(&theirs).map(|(a, b)| a.abs_diff(*b) as u32).collect();
+        let apart: Vec<u32> = ours
+            .iter()
+            .zip(&theirs)
+            .map(|(a, b)| a.abs_diff(*b) as u32)
+            .collect();
         let average = apart.iter().sum::<u32>() as f64 / apart.len() as f64;
         let far = apart.iter().filter(|&&it| it > 12).count() as f64 / apart.len() as f64;
         worst.push((average, far, name));
         // Single pixels at hard edges may fall to the other side.
         if average > 0.8 || far > 0.01 {
-            problems.push(format!("{name}: {average:.2} on average, {:.1}% far apart", far * 100.0));
+            problems.push(format!(
+                "{name}: {average:.2} on average, {:.1}% far apart",
+                far * 100.0
+            ));
         }
     }
     worst.sort_by(|a, b| b.0.total_cmp(&a.0));

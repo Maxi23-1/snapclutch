@@ -2,9 +2,7 @@
 //! starts a moment before it is needed and ends right after.
 
 use crate::{Content, PictureClip, Project};
-use snapclutch_media::{
-    Cancel, Ffmpeg, Frames, FramesSettings, Info, MediaError, Pixels, Result,
-};
+use snapclutch_media::{Cancel, Ffmpeg, Frames, FramesSettings, Info, MediaError, Pixels, Result};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -36,14 +34,19 @@ pub(super) struct Need {
     pub width: u32,
     pub height: u32,
     pub pixels: Pixels,
-    /// Pictures per second that are read, and the picture that is read first, counted in that rate.
-    fps: f64,
-    start: u64,
     way: Way,
-    /// Seconds of the source for each frame of the export.
-    step: f64,
-    /// Seconds in the source at the first frame.
+    /// Pictures per second that are read.
+    fps: f64,
+    /// Seconds in the source of the picture for the first frame.
     from: f64,
+    /// The pictures of the source for each frame, if every one of them is read. Without it the source is read at
+    /// just the rate that is needed, so each frame has a picture of its own.
+    by_source: Option<PictureClip>,
+    /// Seconds after the start of the clip at the first frame, and between two frames.
+    at: f64,
+    step: f64,
+    /// Pictures there are at most.
+    most: u64,
     duration: f64,
 }
 
@@ -55,26 +58,21 @@ enum Way {
     Still,
 }
 
-/// Rounding never turns a moment into the picture before it.
-const CLOSE: f64 = 1e-3;
-
 impl Need {
     /// The number of the picture, counted from the first one that is read, for a frame of the export.
     pub fn picture(&self, frame: u64) -> u64 {
-        let frame = frame.clamp(self.first, self.last);
-        let time = self.from + (frame - self.first) as f64 * self.step;
-        let last = ((self.duration * self.fps).round() as u64).saturating_sub(1);
-        match self.way {
-            Way::Still => 0,
-            Way::Forwards => {
-                let picture = (time * self.fps + CLOSE).floor().max(0.0) as u64;
-                picture.min(last).saturating_sub(self.start)
+        let since = frame.clamp(self.first, self.last) - self.first;
+        let number = match (&self.by_source, self.way) {
+            (_, Way::Still) => 0,
+            (None, _) => since,
+            (Some(clip), _) => {
+                let of = |frame: u64| {
+                    clip.source_frame(self.at + frame as f64 * self.step, self.duration, self.fps)
+                };
+                of(since).abs_diff(of(0))
             }
-            Way::Backwards => {
-                let picture = ((time * self.fps - CLOSE).ceil() - 1.0).max(0.0) as u64;
-                self.start.saturating_sub(picture.min(last))
-            }
-        }
+        };
+        number.min(self.most - 1)
     }
 
     pub fn is_video(&self) -> bool {
@@ -98,7 +96,10 @@ pub(super) fn needs(
                 Some(crate::Side::Enters(before)) => before,
                 _ => None,
             };
-            for clip in [Some(shown.layer.clip), before.map(|seen| seen.clip)].into_iter().flatten() {
+            for clip in [Some(shown.layer.clip), before.map(|seen| seen.clip)]
+                .into_iter()
+                .flatten()
+            {
                 let entry = seen.entry(&clip.id).or_insert((clip, frame, frame));
                 entry.2 = frame;
             }
@@ -117,17 +118,36 @@ pub(super) fn needs(
         };
         let at = from + first as f64 / fps - clip.start;
         let is_still = info.still || clip.freeze || info.duration <= 0.0;
-        let rate = video.fps.min(fps / clip.speed);
+        // Pictures that the export would skip are not even decoded to memory.
+        let wanted = fps / clip.speed;
+        let is_every = wanted > video.fps * 0.999;
         let time = clip.source_time(at, info.duration);
-        let pictures = ((info.duration * rate).round() as u64).saturating_sub(1);
-        let (way, start) = if is_still {
-            (Way::Still, 0)
-        } else if clip.reverse {
-            (Way::Backwards, (((time * rate - CLOSE).ceil() - 1.0).max(0.0) as u64).min(pictures))
+        let rate = if is_every { video.fps } else { wanted };
+        let start = if info.still {
+            0.0
+        } else if is_every || is_still {
+            clip.source_frame(at, info.duration, video.fps) as f64 / video.fps
         } else {
-            (Way::Forwards, ((time * rate + CLOSE).floor() as u64).min(pictures))
+            // The reader takes the closest picture. This way that is the one which `source_frame` means.
+            (time - if clip.reverse { 0.55 } else { 0.45 } / video.fps).max(0.0)
         };
-        let (width, height) = read_size(project, clip, (video.width, video.height), info.still, height);
+        let way = match (is_still, clip.reverse) {
+            (true, _) => Way::Still,
+            (false, true) => Way::Backwards,
+            (false, false) => Way::Forwards,
+        };
+        let most = match way {
+            Way::Still => 1,
+            Way::Forwards => u64::MAX,
+            Way::Backwards => (start * rate + 0.01).floor() as u64 + 1,
+        };
+        let (width, height) = read_size(
+            project,
+            clip,
+            (video.width, video.height),
+            info.still,
+            height,
+        );
         needs.insert(
             id.to_owned(),
             Need {
@@ -141,11 +161,13 @@ pub(super) fn needs(
                 } else {
                     Pixels::Nv12
                 },
-                fps: if is_still { video.fps } else { rate },
-                start,
                 way,
-                step: clip.speed / fps * if clip.reverse { -1.0 } else { 1.0 },
-                from: if is_still && !info.still { clip.source_time(0.0, info.duration) } else { time },
+                fps: rate,
+                from: start,
+                by_source: is_every.then(|| clip.clone()),
+                at,
+                step: 1.0 / fps,
+                most,
                 duration: info.duration,
             },
         );
@@ -154,9 +176,11 @@ pub(super) fn needs(
 }
 
 fn has_alpha(pixel_format: &str) -> bool {
-    ["yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya8", "ya16", "pal8"]
-        .iter()
-        .any(|name| pixel_format.starts_with(name))
+    [
+        "yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya8", "ya16", "pal8",
+    ]
+    .iter()
+    .any(|name| pixel_format.starts_with(name))
 }
 
 /// The source's own size, or less if it is seen much smaller all the time.
@@ -167,7 +191,12 @@ fn read_size(
     is_still: bool,
     canvas_height: u32,
 ) -> (u32, u32) {
-    let scales = clip.scale.keys.iter().map(|key| key.value).chain([clip.scale.value]);
+    let scales = clip
+        .scale
+        .keys
+        .iter()
+        .map(|key| key.value)
+        .chain([clip.scale.value]);
     let mut largest = clip.clone();
     // Some easings go beyond their keys for a moment.
     largest.scale = crate::Animated::still(scales.fold(0.0, f32::max) * 1.1);
@@ -212,7 +241,11 @@ impl Reader {
                 let _ = sender.send(Err(error));
             }
         });
-        Self { pictures, used, next: 0 }
+        Self {
+            pictures,
+            used,
+            next: 0,
+        }
     }
 
     /// The picture with this number. `None` if the source has ended, or if it was given before.
@@ -238,10 +271,12 @@ impl Reader {
     }
 }
 
+/// Reads from the picture with this number on. Backwards, higher numbers are earlier in the source.
 fn settings(need: &Need, picture: u64) -> FramesSettings {
+    let away = picture as f64 / need.fps;
     let from = match need.way {
-        Way::Still => need.from,
-        _ => picture as f64 / need.fps,
+        Way::Backwards => (need.from - away).max(0.0),
+        _ => need.from + away,
     };
     FramesSettings {
         from,
@@ -260,13 +295,13 @@ fn forwards(
     empty: &Receiver<Vec<u8>>,
 ) -> Result<()> {
     let count = need.picture(need.last) + 1;
-    let mut frames = Frames::open(ffmpeg, &need.path, settings(need, need.start), cancel)?;
+    let mut frames = Frames::open(ffmpeg, &need.path, settings(need, 0), cancel)?;
     for number in 0..count {
         let mut picture = empty.try_recv().unwrap_or_default();
         if !frames.next(&mut picture)? {
             return if number > 0 {
                 Ok(())
-            } else if need.way == Way::Forwards && need.start > 0 {
+            } else if need.from > 0.0 {
                 // The place is behind the last picture, so the last one it has is wanted.
                 last_picture(need, ffmpeg, cancel).map(|picture| drop(sender.send(Ok(picture))))
             } else {
@@ -284,8 +319,12 @@ fn forwards(
 /// The last picture there is before the first one that was asked for.
 fn last_picture(need: &Need, ffmpeg: &Ffmpeg, cancel: &Cancel) -> Result<Vec<u8>> {
     let mut found = None;
-    let start = need.start.saturating_sub((need.fps * 2.0).ceil() as u64);
-    let mut frames = Frames::open(ffmpeg, &need.path, settings(need, start), cancel)?;
+    let from = (need.from - 2.0).max(0.0);
+    let before = FramesSettings {
+        from,
+        ..settings(need, 0)
+    };
+    let mut frames = Frames::open(ffmpeg, &need.path, before, cancel)?;
     let mut picture = Vec::new();
     while frames.next(&mut picture)? {
         found = Some(std::mem::take(&mut picture));
@@ -302,24 +341,27 @@ fn backwards(
 ) -> Result<()> {
     let bytes = need.pixels.bytes(need.width, need.height);
     let portion = (BACKWARDS_BYTES / bytes.max(1)).clamp(4, 60) as u64;
-    let end = need.start + 1;
-    let begin = end - (need.picture(need.last) + 1).min(end);
-    let mut stretches = (0..)
-        .map(|index| end.saturating_sub(index * portion))
-        .take_while(|&stop| stop > begin)
-        .map(|stop| (stop.saturating_sub(portion).max(begin), stop));
-    let read = |(from, to): (u64, u64)| {
+    let count = need.picture(need.last) + 1;
+    let mut stretches = (0..count)
+        .step_by(portion as usize)
+        .map(|first| (first, (first + portion).min(count)));
+    let read = |(first, end): (u64, u64)| {
         let (sender, stretch) = sync_channel(1);
         let (need, ffmpeg, cancel) = (need.clone(), ffmpeg.clone(), cancel.clone());
         thread::spawn(move || {
-            let _ = sender.send(stretch_of(&need, from, to, &ffmpeg, &cancel));
+            let _ = sender.send(stretch_of(&need, first, end, &ffmpeg, &cancel));
         });
         stretch
     };
-    let mut under_way: std::collections::VecDeque<_> =
-        stretches.by_ref().take(BACKWARDS_AT_ONCE).map(read).collect();
+    let mut under_way: std::collections::VecDeque<_> = stretches
+        .by_ref()
+        .take(BACKWARDS_AT_ONCE)
+        .map(read)
+        .collect();
     while let Some(stretch) = under_way.pop_front() {
-        let pictures = stretch.recv().map_err(|_| MediaError::Other("a reader stopped".into()))??;
+        let pictures = stretch
+            .recv()
+            .map_err(|_| MediaError::Other("a reader stopped".into()))??;
         for picture in pictures.into_iter().rev() {
             if sender.send(Ok(picture)).is_err() {
                 return Ok(());
@@ -330,10 +372,18 @@ fn backwards(
     Ok(())
 }
 
-fn stretch_of(need: &Need, from: u64, to: u64, ffmpeg: &Ffmpeg, cancel: &Cancel) -> Result<Vec<Vec<u8>>> {
-    let mut frames = Frames::open(ffmpeg, &need.path, settings(need, from), cancel)?;
-    let mut pictures: Vec<Vec<u8>> = Vec::new();
-    for _ in from..to {
+/// Pictures `first` to `end`, in the order in which they lie in the source.
+fn stretch_of(
+    need: &Need,
+    first: u64,
+    end: u64,
+    ffmpeg: &Ffmpeg,
+    cancel: &Cancel,
+) -> Result<Vec<Vec<u8>>> {
+    let count = (end - first) as usize;
+    let mut frames = Frames::open(ffmpeg, &need.path, settings(need, end - 1), cancel)?;
+    let mut pictures: Vec<Vec<u8>> = Vec::with_capacity(count);
+    while pictures.len() < count {
         let mut picture = Vec::new();
         if !frames.next(&mut picture)? {
             break;
@@ -341,12 +391,12 @@ fn stretch_of(need: &Need, from: u64, to: u64, ffmpeg: &Ffmpeg, cancel: &Cancel)
         pictures.push(picture);
     }
     // At the very end of a file some pictures can be missing. The others must not move because of that.
-    if let Some(last) = pictures.last().cloned() {
-        pictures.resize((to - from) as usize, last);
-        Ok(pictures)
-    } else {
-        Ok(vec![last_picture(need, ffmpeg, cancel)?; (to - from) as usize])
-    }
+    let last = match pictures.last() {
+        Some(last) => last.clone(),
+        None => last_picture(need, ffmpeg, cancel)?,
+    };
+    pictures.resize(count, last);
+    Ok(pictures)
 }
 
 /// All sources of an export.
@@ -359,12 +409,22 @@ pub(super) struct Readers {
 
 impl Readers {
     pub fn new(needs: HashMap<String, Need>, ffmpeg: &Ffmpeg, cancel: &Cancel) -> Self {
-        Self { needs, open: HashMap::new(), ffmpeg: ffmpeg.clone(), cancel: cancel.clone() }
+        Self {
+            needs,
+            open: HashMap::new(),
+            ffmpeg: ffmpeg.clone(),
+            cancel: cancel.clone(),
+        }
     }
 
     /// Opens what is needed soon and closes what is over.
     pub fn go_to(&mut self, frame: u64) {
-        let Self { needs, open, ffmpeg, cancel } = self;
+        let Self {
+            needs,
+            open,
+            ffmpeg,
+            cancel,
+        } = self;
         open.retain(|clip, _| needs[clip].last >= frame);
         for (clip, need) in needs.iter() {
             let is_soon = need.first <= frame + EARLY && need.last >= frame;
@@ -396,7 +456,11 @@ impl Readers {
 /// Looks into every file that is used, all at the same time. A missing file is an error, because the export
 /// would silently lack a part.
 pub(super) fn probe_all(project: &Project, ffmpeg: &Ffmpeg) -> Result<HashMap<String, Info>> {
-    let clips = project.pictures.iter().filter(|track| !track.hidden).flat_map(|track| &track.clips);
+    let clips = project
+        .pictures
+        .iter()
+        .filter(|track| !track.hidden)
+        .flat_map(|track| &track.clips);
     let mut used: Vec<_> = clips
         .filter_map(|clip| match &clip.content {
             Content::Media { media } => project.media(media),
@@ -411,7 +475,10 @@ pub(super) fn probe_all(project: &Project, ffmpeg: &Ffmpeg) -> Result<HashMap<St
             .iter()
             .map(|media| {
                 let ffmpeg = ffmpeg.clone();
-                (&media.id, scope.spawn(move || snapclutch_media::probe(&ffmpeg, &media.path)))
+                (
+                    &media.id,
+                    scope.spawn(move || snapclutch_media::probe(&ffmpeg, &media.path)),
+                )
             })
             .collect();
         probes

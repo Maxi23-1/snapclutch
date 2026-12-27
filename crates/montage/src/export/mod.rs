@@ -72,7 +72,8 @@ impl Clock<'_> {
     fn at(&mut self, share: f32) {
         let share = self.from + (self.to - self.from) * share.clamp(0.0, 1.0);
         let passed = self.begun.elapsed().as_secs_f64();
-        let left = (share > 0.03 && passed > 0.5).then(|| passed * (1.0 - share as f64) / share as f64);
+        let left =
+            (share > 0.03 && passed > 0.5).then(|| passed * (1.0 - share as f64) / share as f64);
         (self.report)(Progress { share, left });
     }
 }
@@ -97,7 +98,11 @@ impl Shape {
     fn of(project: &Project, lines: u32, fps: u32) -> Self {
         let canvas = &project.canvas;
         let short = canvas.width.min(canvas.height);
-        let scale = if lines > 0 { (lines as f64 / short as f64).min(1.0) } else { 1.0 };
+        let scale = if lines > 0 {
+            (lines as f64 / short as f64).min(1.0)
+        } else {
+            1.0
+        };
         let even = |side: u32| ((side as f64 * scale / 2.0).round() as u32 * 2).max(2);
         // Such as 59.94, which a number of 32 bits does not hold exactly.
         let own = (canvas.fps as f64 * 1000.0).round() / 1000.0;
@@ -106,9 +111,17 @@ impl Shape {
             own
         } else {
             let divided = own / (own / wanted).round();
-            if (divided - wanted).abs() < 0.5 { divided } else { wanted }
+            if (divided - wanted).abs() < 0.5 {
+                divided
+            } else {
+                wanted
+            }
         };
-        Self { width: even(canvas.width), height: even(canvas.height), fps: rate }
+        Self {
+            width: even(canvas.width),
+            height: even(canvas.height),
+            fps: rate,
+        }
     }
 }
 
@@ -124,29 +137,64 @@ impl<'a> Export<'a> {
     }
 
     /// Writes the video to `to`. More than one file comes out only if `output.split` allows it.
-    pub fn run(&self, to: &Path, cancel: &Cancel, progress: &mut dyn FnMut(Progress)) -> Result<Vec<Done>> {
+    pub fn run(
+        &self,
+        to: &Path,
+        cancel: &Cancel,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<Vec<Done>> {
         let (from, end) = self.stretch()?;
-        let mut clock = Clock { begun: Instant::now(), report: progress, from: 0.0, to: 1.0 };
+        let mut clock = Clock {
+            begun: Instant::now(),
+            report: progress,
+            from: 0.0,
+            to: 1.0,
+        };
         clock.at(0.0);
         let infos = readers::probe_all(self.project, self.ffmpeg)?;
         if let Some(cut) = plain::as_cut(self.project, from, end, &infos) {
             let mut report = |share: f32| clock.at(share);
             return if self.output.target_mb.is_some() {
-                fit::fit(self.ffmpeg, &cut, self.output, self.settings, to, cancel, &mut report)
+                fit::fit(
+                    self.ffmpeg,
+                    &cut,
+                    self.output,
+                    self.settings,
+                    to,
+                    cancel,
+                    &mut report,
+                )
             } else {
-                let done =
-                    snapclutch_media::trim(self.ffmpeg, &cut, self.output, to, cancel, &mut report)?;
+                let done = snapclutch_media::trim(
+                    self.ffmpeg,
+                    &cut,
+                    self.output,
+                    to,
+                    cancel,
+                    &mut report,
+                )?;
                 Ok(vec![done])
             };
         }
         sound::prepare(self.project, self.store, self.ffmpeg, cancel)?;
         match self.output.target_mb {
-            Some(target) => self.fitted(target, from, end, &infos, to, cancel, &mut clock),
+            Some(_) => self.fitted(from, end, &infos, to, cancel, &mut clock),
             None => {
                 let shape = Shape::of(self.project, self.output.height, self.output.fps);
                 let rate = Rate::Quality(self.output.quality);
-                let work = Work { export: self, infos: &infos, shape, rate, has_sound: true };
-                Ok(vec![work.run(&[(from, end)], to, cancel, &mut |share| clock.at(share))?])
+                let work = Work {
+                    export: self,
+                    infos: &infos,
+                    shape,
+                    rate,
+                    has_sound: true,
+                };
+                Ok(vec![work.run(
+                    &[(from, end)],
+                    to,
+                    cancel,
+                    &mut |share| clock.at(share),
+                )?])
             }
         }
     }
@@ -161,6 +209,15 @@ impl<'a> Export<'a> {
         self.sampled(target_mb, from, to, &infos, cancel, &mut |_| {})
     }
 
+    /// `fit` never keeps more than 60 pictures per second, so drawing more would be for nothing.
+    fn shape_to_fit(&self) -> Shape {
+        let fps = match self.output.fps {
+            0 => 60,
+            fps => fps.min(60),
+        };
+        Shape::of(self.project, self.output.height, fps)
+    }
+
     /// Draws only a few short stretches and lets them stand for all of it.
     fn sampled(
         &self,
@@ -172,22 +229,31 @@ impl<'a> Export<'a> {
         progress: &mut dyn FnMut(f32),
     ) -> Result<FitPlan> {
         let (starts, length) = fit::sample_places(to - from);
-        let shape = Shape::of(self.project, self.output.height, self.output.fps);
-        let places: Vec<_> =
-            starts.iter().map(|start| (from + start, (from + start + length).min(to))).collect();
+        let shape = self.shape_to_fit();
+        let places: Vec<_> = starts
+            .iter()
+            .map(|start| (from + start, (from + start + length).min(to)))
+            .collect();
         let file = Temporary::new("samples");
-        let work = Work { export: self, infos, shape, rate: Rate::Intermediate, has_sound: false };
+        let work = Work {
+            export: self,
+            infos,
+            shape,
+            rate: Rate::Intermediate,
+            has_sound: false,
+        };
         work.run(&places, &file.0, cancel, progress)?;
-        let samples = fit::Samples { path: file.0.clone(), duration: to - from, starts };
-        let sounds = sound::is_heard(self.project, from, to) as u32;
-        fit::plan_samples(self.ffmpeg, &samples, sounds, target_mb, self.settings, cancel)
+        let samples = fit::Samples {
+            path: file.0.clone(),
+            duration: to - from,
+            sound: sound::is_heard(self.project, from, to),
+        };
+        fit::plan_samples(self.ffmpeg, &samples, target_mb, self.settings, cancel)
     }
 
     /// One good intermediate, drawn once, and everything else is up to `fit`, which knows how to spend bits.
-    #[allow(clippy::too_many_arguments)]
     fn fitted(
         &self,
-        _target: f32,
         from: f64,
         end: f64,
         infos: &HashMap<String, snapclutch_media::Info>,
@@ -195,15 +261,31 @@ impl<'a> Export<'a> {
         cancel: &Cancel,
         clock: &mut Clock,
     ) -> Result<Vec<Done>> {
-        let shape = Shape::of(self.project, self.output.height, self.output.fps);
+        let shape = self.shape_to_fit();
         let file = Temporary::new("intermediate");
-        let work = Work { export: self, infos, shape, rate: Rate::Intermediate, has_sound: true };
+        let work = Work {
+            export: self,
+            infos,
+            shape,
+            rate: Rate::Intermediate,
+            has_sound: true,
+        };
         clock.step(0.0, 0.4);
-        work.run(&[(from, end)], &file.0, cancel, &mut |share| clock.at(share))?;
+        work.run(&[(from, end)], &file.0, cancel, &mut |share| {
+            clock.at(share)
+        })?;
         let info = snapclutch_media::probe(self.ffmpeg, &file.0)?;
         let cut = snapclutch_media::Cut::whole(&file.0, &info);
         clock.step(0.4, 1.0);
-        fit::fit(self.ffmpeg, &cut, self.output, self.settings, to, cancel, &mut |share| clock.at(share))
+        fit::fit(
+            self.ffmpeg,
+            &cut,
+            self.output,
+            self.settings,
+            to,
+            cancel,
+            &mut |share| clock.at(share),
+        )
     }
 }
 
@@ -269,7 +351,9 @@ impl Work<'_> {
         let count = |&(from, to): &(f64, f64)| (((to - from) * fps).round() as u64).max(1);
         let total: u64 = places.iter().map(count).sum();
         let heard = self.has_sound
-            && places.iter().any(|&(from, to)| sound::is_heard(export.project, from, to));
+            && places
+                .iter()
+                .any(|&(from, to)| sound::is_heard(export.project, from, to));
         let settings = EncodeSettings {
             width,
             height,
@@ -323,7 +407,9 @@ impl Work<'_> {
             drop(output);
             // If the encoder failed, drawing only noticed that nobody takes its frames. The reason is here.
             let encode = encoder.join().expect("the writer never panics");
-            let mixed = mixer.map_or(Ok(()), |mixer| mixer.join().expect("the mixer never panics"));
+            let mixed = mixer.map_or(Ok(()), |mixer| {
+                mixer.join().expect("the mixer never panics")
+            });
             if cancel.is_cancelled() {
                 return Err(MediaError::Cancelled);
             }
@@ -371,7 +457,12 @@ impl Work<'_> {
                     let mut problem = None;
                     readback.draw(renderer, project, at, frame, &mut |renderer, seen| {
                         let picture = self.picture(
-                            renderer, seen, frame, &mut readers, &mut current, &mut texts,
+                            renderer,
+                            seen,
+                            frame,
+                            &mut readers,
+                            &mut current,
+                            &mut texts,
                         );
                         picture.unwrap_or_else(|error| {
                             problem.get_or_insert(error);
@@ -493,7 +584,8 @@ impl Work<'_> {
     ) -> Result<Option<Picture>> {
         match &seen.clip.content {
             Content::Media { .. } => {
-                let Some(current) = self.read(&seen.clip.id, frame, readers, current, renderer)? else {
+                let Some(current) = self.read(&seen.clip.id, frame, readers, current, renderer)?
+                else {
                     return Ok(None);
                 };
                 if !current.is_on_card {
@@ -518,7 +610,8 @@ impl Work<'_> {
                 if texts.len() > 32 {
                     texts.clear();
                 }
-                let upload = renderer.upload(raster.width, raster.height, false, Some(raster.density));
+                let upload =
+                    renderer.upload(raster.width, raster.height, false, Some(raster.density));
                 let picture = renderer.set(&upload, &raster.rgba);
                 texts.insert(known, picture.clone());
                 Ok(Some(picture))
@@ -540,7 +633,9 @@ impl Outlet {
     }
 
     fn send(&self, packet: Packet) -> Result<()> {
-        self.sender.send(Message::Frame(packet)).map_err(|_| Self::ended())
+        self.sender
+            .send(Message::Frame(packet))
+            .map_err(|_| Self::ended())
     }
 
     fn returned(&self) -> impl Iterator<Item = Slot> + '_ {

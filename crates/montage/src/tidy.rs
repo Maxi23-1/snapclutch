@@ -71,7 +71,8 @@ impl Project {
         self.volume = limit(self.volume, 0.0, 10.0, 1.0);
 
         let mut ids = HashSet::new();
-        self.media.retain(|media| !media.id.is_empty() && ids.insert(media.id.clone()));
+        self.media
+            .retain(|media| !media.id.is_empty() && ids.insert(media.id.clone()));
         for media in &mut self.media {
             media.duration = limit(media.duration, 0.0, f64::MAX, 0.0);
             media.fps = limit(media.fps, 0.0, 1000.0, 0.0);
@@ -102,7 +103,8 @@ impl Project {
                 ids.make_unique(&mut clip.id, "clip");
             }
         }
-        self.markers.retain(|marker| (0.0..=LONGEST).contains(&marker.at));
+        self.markers
+            .retain(|marker| (0.0..=LONGEST).contains(&marker.at));
         self.markers.sort_by(|a, b| a.at.total_cmp(&b.at));
     }
 }
@@ -179,7 +181,8 @@ impl Text {
 impl Animated {
     fn tidy(&mut self, least: f32, most: f32, default: f32) {
         self.value = limit(self.value, least, most, default);
-        self.keys.retain(|key| key.at.is_finite() && key.value.is_finite());
+        self.keys
+            .retain(|key| key.at.is_finite() && key.value.is_finite());
         self.keys.truncate(MOST_KEYS);
         for key in &mut self.keys {
             key.at = key.at.clamp(0.0, LONGEST);
@@ -228,7 +231,11 @@ struct Names(HashSet<String>);
 
 impl Names {
     fn make_unique(&mut self, id: &mut String, kind: &str) {
-        let base = if id.is_empty() { kind.to_owned() } else { id.clone() };
+        let base = if id.is_empty() {
+            kind.to_owned()
+        } else {
+            id.clone()
+        };
         let mut number = 2;
         if id.is_empty() {
             *id = format!("{base}-1");
@@ -269,7 +276,12 @@ fn salvage(project: &mut Value) {
         }
     });
     for (tracks, is_sound) in [("pictures", false), ("sounds", true)] {
-        for track in project.get_mut(tracks).and_then(Value::as_array_mut).into_iter().flatten() {
+        for track in project
+            .get_mut(tracks)
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
             if is_sound {
                 keep::<snapclutch_studio::Clip>(track.get_mut("clips"));
             } else {

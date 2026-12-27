@@ -52,7 +52,9 @@ impl Project {
             .filter(|clip| clip.content != Content::Adjust)
             .map(PictureClip::end);
         let sounds = self.sounds.iter().flat_map(|track| &track.clips);
-        pictures.chain(sounds.map(|clip| clip.end())).fold(0.0, f64::max)
+        pictures
+            .chain(sounds.map(|clip| clip.end()))
+            .fold(0.0, f64::max)
     }
 
     pub fn media(&self, id: &str) -> Option<&Media> {
@@ -71,7 +73,10 @@ impl PictureTrack {
     pub fn shown(&self, at: f64) -> Option<Shown<'_>> {
         let (index, clip) = self.current(self.clips.len(), at)?;
         let local = at - clip.start;
-        let layer = Seen { clip, at: local.max(0.0) };
+        let layer = Seen {
+            clip,
+            at: local.max(0.0),
+        };
         let (enter, leave) = clip.transition_lengths();
         if let Some(by) = clip.enter.as_ref().filter(|_| local < enter - CLOSE) {
             // What was seen right before this clip goes on, even if it was cut there.
@@ -80,12 +85,22 @@ impl PictureTrack {
                 by,
                 progress: by.ease.at(local / enter) as f32,
                 since: local.max(0.0),
-                side: Side::Enters(before.map(|(_, clip)| Seen { clip, at: at - clip.start })),
+                side: Side::Enters(before.map(|(_, clip)| Seen {
+                    clip,
+                    at: at - clip.start,
+                })),
             };
-            return Some(Shown { layer, transition: Some(change) });
+            return Some(Shown {
+                layer,
+                transition: Some(change),
+            });
         }
         let since = local - (clip.length - leave);
-        if let Some(by) = clip.leave.as_ref().filter(|_| leave > 0.0 && since > -CLOSE) {
+        if let Some(by) = clip
+            .leave
+            .as_ref()
+            .filter(|_| leave > 0.0 && since > -CLOSE)
+        {
             if !self.is_followed(index) {
                 let change = Change {
                     by,
@@ -93,10 +108,16 @@ impl PictureTrack {
                     since: since.max(0.0),
                     side: Side::Leaves,
                 };
-                return Some(Shown { layer, transition: Some(change) });
+                return Some(Shown {
+                    layer,
+                    transition: Some(change),
+                });
             }
         }
-        Some(Shown { layer, transition: None })
+        Some(Shown {
+            layer,
+            transition: None,
+        })
     }
 
     /// The clip among the first `count` that began last and is still there.
@@ -145,7 +166,11 @@ impl PictureClip {
     /// The same as the number of a picture in a source with this frame rate.
     pub fn source_frame(&self, at: f64, duration: f64, fps: f64) -> u64 {
         let frame = self.source_time(at, duration) * fps;
-        let last = if duration > 0.0 { (duration * fps - CLOSE * fps).floor().max(0.0) } else { f64::MAX };
+        let last = if duration > 0.0 {
+            (duration * fps - CLOSE * fps).floor().max(0.0)
+        } else {
+            f64::MAX
+        };
         // Times that were rounded on their way still mean the same picture.
         let frame = if self.reverse && !self.freeze {
             (frame - CLOSE * fps).ceil() - 1.0
@@ -164,7 +189,11 @@ impl PictureEffect {
         let mut values = [0.0; MOST_PARAMS];
         for (value, param) in values.iter_mut().zip(spec.params) {
             *value = self.params.get(param.id).map_or(param.default, |animated| {
-                let raw = if param.unit == "color" { animated.color_at(at) } else { animated.at(at) };
+                let raw = if param.unit == "color" {
+                    animated.color_at(at)
+                } else {
+                    animated.at(at)
+                };
                 ShaderSpec::sanitize(param, raw)
             });
         }
@@ -192,30 +221,45 @@ impl Project {
         const MEDIA: &str = "m1";
         const LINK: &str = "l1";
         let is_still = clip.duration <= 0.0;
-        let length = if is_still { STILL_LENGTH } else { clip.duration };
+        let length = if is_still {
+            STILL_LENGTH
+        } else {
+            clip.duration
+        };
         let picture = PictureClip {
             id: "p1".into(),
             link: Some(LINK.into()),
             name: clip.title.clone(),
-            content: Content::Media { media: MEDIA.into() },
+            content: Content::Media {
+                media: MEDIA.into(),
+            },
             length,
             ..Default::default()
         };
-        let sounds = clip.tracks.iter().enumerate().map(|(at, track)| snapclutch_studio::Track {
-            id: format!("ts{}", at + 1),
-            name: track.name.clone(),
-            color: at as u8,
-            clips: vec![snapclutch_studio::Clip {
-                id: format!("s{}", at + 1),
-                link: Some(LINK.into()),
+        let sounds = clip
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(at, track)| snapclutch_studio::Track {
+                id: format!("ts{}", at + 1),
                 name: track.name.clone(),
-                media: format!("{MEDIA}.{}", track.index),
-                length,
+                color: at as u8,
+                clips: vec![snapclutch_studio::Clip {
+                    id: format!("s{}", at + 1),
+                    link: Some(LINK.into()),
+                    name: track.name.clone(),
+                    media: format!("{MEDIA}.{}", track.index),
+                    length,
+                    ..Default::default()
+                }],
                 ..Default::default()
-            }],
-            ..Default::default()
-        });
-        let streams = clip.tracks.iter().map(|track| track.index + 1).max().unwrap_or(0);
+            });
+        let streams = clip
+            .tracks
+            .iter()
+            .map(|track| track.index + 1)
+            .max()
+            .unwrap_or(0);
         let name_of = |stream: u32| {
             let track = clip.tracks.iter().find(|track| track.index == stream);
             track.map_or(String::new(), |track| track.name.clone())
@@ -257,12 +301,16 @@ impl Project {
     /// The side of the project that is heard, for the mixer.
     pub fn sound_project(&self) -> snapclutch_studio::Project {
         let media = self.media.iter().flat_map(|media| {
-            media.sounds.iter().enumerate().map(|(stream, name)| snapclutch_studio::Media {
-                id: format!("{}.{stream}", media.id),
-                name: name.clone(),
-                ext: "pcm".into(),
-                duration: media.duration,
-            })
+            media
+                .sounds
+                .iter()
+                .enumerate()
+                .map(|(stream, name)| snapclutch_studio::Media {
+                    id: format!("{}.{stream}", media.id),
+                    name: name.clone(),
+                    ext: "pcm".into(),
+                    duration: media.duration,
+                })
         });
         let effects: Vec<EffectConfig> = self.effects.clone();
         let mut sound = snapclutch_studio::Project {
@@ -290,7 +338,9 @@ mod tests {
     fn clip(id: &str, start: f64, length: f64) -> PictureClip {
         PictureClip {
             id: id.into(),
-            content: Content::Solid { color: "#ffffff".into() },
+            content: Content::Solid {
+                color: "#ffffff".into(),
+            },
             start,
             length,
             ..Default::default()
@@ -298,18 +348,29 @@ mod tests {
     }
 
     fn fade(length: f64) -> Option<Transition> {
-        Some(Transition { kind: "fade".into(), length, ease: Ease::Linear, params: Default::default() })
+        Some(Transition {
+            kind: "fade".into(),
+            length,
+            ease: Ease::Linear,
+            params: Default::default(),
+        })
     }
 
     fn track(clips: Vec<PictureClip>) -> PictureTrack {
-        PictureTrack { clips, ..Default::default() }
+        PictureTrack {
+            clips,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn the_clip_that_began_last_is_seen() {
         let track = track(vec![clip("a", 0.0, 10.0), clip("b", 2.0, 1.0)]);
         let id = |at| track.shown(at).map(|shown| shown.layer.clip.id.as_str());
-        assert_eq!([id(1.0), id(2.0), id(2.999), id(3.0), id(10.0)], [Some("a"), Some("b"), Some("b"), Some("a"), None]);
+        assert_eq!(
+            [id(1.0), id(2.0), id(2.999), id(3.0), id(10.0)],
+            [Some("a"), Some("b"), Some("b"), Some("a"), None]
+        );
     }
 
     #[test]
@@ -321,7 +382,9 @@ mod tests {
         assert_eq!(shown.layer.clip.id, "b");
         let change = shown.transition.unwrap();
         assert!((change.progress - 0.25).abs() < 1e-6);
-        let Side::Enters(Some(before)) = change.side else { panic!() };
+        let Side::Enters(Some(before)) = change.side else {
+            panic!()
+        };
         assert_eq!((before.clip.id.as_str(), before.at), ("a", 2.25));
         assert_eq!(track.shown(3.0).unwrap().transition, None);
     }
@@ -331,7 +394,13 @@ mod tests {
         let mut first = clip("a", 0.0, 2.0);
         first.leave = fade(0.5);
         let mut second = clip("b", 2.0, 1.0);
-        let leaving = |clips: Vec<PictureClip>| track(clips).shown(1.75).unwrap().transition.map(|it| it.progress);
+        let leaving = |clips: Vec<PictureClip>| {
+            track(clips)
+                .shown(1.75)
+                .unwrap()
+                .transition
+                .map(|it| it.progress)
+        };
         assert_eq!(leaving(vec![first.clone(), second.clone()]), Some(0.5));
         second.enter = fade(0.5);
         assert_eq!(leaving(vec![first, second]), None);
@@ -374,7 +443,11 @@ mod tests {
             height: 1440,
             fps: 60.0,
             tracks: (0..3)
-                .map(|index| snapclutch_core::TrackInfo { index, role: None, name: names[index as usize].into() })
+                .map(|index| snapclutch_core::TrackInfo {
+                    index,
+                    role: None,
+                    name: names[index as usize].into(),
+                })
                 .collect(),
             ..Default::default()
         };
@@ -383,9 +456,16 @@ mod tests {
         assert_eq!(project.pictures[0].clips.len(), 1);
         let link = &project.pictures[0].clips[0].link;
         assert!(link.is_some());
-        let media: Vec<_> = project.sounds.iter().map(|track| track.clips[0].media.as_str()).collect();
+        let media: Vec<_> = project
+            .sounds
+            .iter()
+            .map(|track| track.clips[0].media.as_str())
+            .collect();
         assert_eq!(media, ["m1.0", "m1.1", "m1.2"]);
-        assert!(project.sounds.iter().all(|track| &track.clips[0].link == link));
+        assert!(project
+            .sounds
+            .iter()
+            .all(|track| &track.clips[0].link == link));
         let sound = project.sound_project();
         assert_eq!(sound.media[1].id, "m1.1");
         assert_eq!(sound.length(), 12.0);

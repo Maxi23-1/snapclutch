@@ -79,16 +79,33 @@ const fn both_ways(id: &'static str, name: &'static str, default: f32) -> ParamS
 }
 
 /// Pixels of a picture that is 1080 high.
-const fn pixels(id: &'static str, name: &'static str, range: (f32, f32), default: f32) -> ParamSpec {
+const fn pixels(
+    id: &'static str,
+    name: &'static str,
+    range: (f32, f32),
+    default: f32,
+) -> ParamSpec {
     param(id, name, range, default, 1.0, "px")
 }
 
-const fn degrees(id: &'static str, name: &'static str, range: (f32, f32), default: f32) -> ParamSpec {
+const fn degrees(
+    id: &'static str,
+    name: &'static str,
+    range: (f32, f32),
+    default: f32,
+) -> ParamSpec {
     param(id, name, range, default, 1.0, "°")
 }
 
 const fn color(id: &'static str, name: &'static str, default: u32) -> ParamSpec {
-    param(id, name, (0.0, 0xffffff as f32), default as f32, 1.0, "color")
+    param(
+        id,
+        name,
+        (0.0, 0xffffff as f32),
+        default as f32,
+        1.0,
+        "color",
+    )
 }
 
 const fn choice(
@@ -99,7 +116,14 @@ const fn choice(
 ) -> ParamSpec {
     ParamSpec {
         choices,
-        ..param(id, name, (0.0, choices.len() as f32 - 1.0), default, 1.0, "")
+        ..param(
+            id,
+            name,
+            (0.0, choices.len() as f32 - 1.0),
+            default,
+            1.0,
+            "",
+        )
     }
 }
 
@@ -438,12 +462,20 @@ mod tests {
     #[test]
     fn everything_has_a_name_and_a_sentence() {
         assert!(picture_catalog().len() >= 35, "{}", picture_catalog().len());
-        assert!(transition_catalog().len() >= 20, "{}", transition_catalog().len());
+        assert!(
+            transition_catalog().len() >= 20,
+            "{}",
+            transition_catalog().len()
+        );
         for list in [picture_catalog(), transition_catalog()] {
             let kinds: HashSet<_> = list.iter().map(|spec| spec.kind).collect();
             assert_eq!(kinds.len(), list.len());
             for spec in list {
-                assert!(spec.about.ends_with('.') && spec.about.len() < 90, "{}", spec.kind);
+                assert!(
+                    spec.about.ends_with('.') && spec.about.len() < 90,
+                    "{}",
+                    spec.kind
+                );
                 assert!(spec.params.len() <= MOST_PARAMS);
                 for param in spec.params {
                     assert!(param.min < param.max, "{}.{}", spec.kind, param.id);
@@ -471,8 +503,14 @@ mod tests {
         ]
         .map(|(name, text)| (name.to_owned(), text))
         .into();
-        for (folder, list) in [("effect", picture_catalog()), ("transition", transition_catalog())] {
-            shaders.extend(list.iter().map(|spec| (format!("{folder} {}", spec.kind), spec.shader.clone())));
+        for (folder, list) in [
+            ("effect", picture_catalog()),
+            ("transition", transition_catalog()),
+        ] {
+            shaders.extend(
+                list.iter()
+                    .map(|spec| (format!("{folder} {}", spec.kind), spec.shader.clone())),
+            );
         }
         let mut wrong = Vec::new();
         for (name, text) in shaders {

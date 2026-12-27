@@ -90,7 +90,9 @@ impl Animated {
     }
 
     pub fn is_still(&self) -> bool {
-        self.keys.windows(2).all(|pair| pair[0].value == pair[1].value)
+        self.keys
+            .windows(2)
+            .all(|pair| pair[0].value == pair[1].value)
     }
 }
 

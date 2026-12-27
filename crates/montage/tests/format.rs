@@ -12,8 +12,15 @@ fn rich() -> Project {
             width: 1920,
             height: 1080,
             fps: 59.94,
-            tracks: vec![snapclutch_core::TrackInfo { index: 0, role: None, name: "Game".into() }],
-            markers: vec![snapclutch_core::Marker { at: 3.0, label: "kill".into() }],
+            tracks: vec![snapclutch_core::TrackInfo {
+                index: 0,
+                role: None,
+                name: "Game".into(),
+            }],
+            markers: vec![snapclutch_core::Marker {
+                at: 3.0,
+                label: "kill".into(),
+            }],
             ..Default::default()
         },
         "p1",
@@ -21,7 +28,11 @@ fn rich() -> Project {
     let clip = &mut project.pictures[0].clips[0];
     clip.x = Animated::keyed([(0.0, 0.2, Ease::Back), (1.5, 0.8, Ease::Elastic)]);
     clip.blend = Blend::SoftLight;
-    clip.effects = picture_presets().into_iter().flat_map(|preset| preset.effects).take(20).collect();
+    clip.effects = picture_presets()
+        .into_iter()
+        .flat_map(|preset| preset.effects)
+        .take(20)
+        .collect();
     clip.enter = Some(Transition {
         kind: "slide".into(),
         length: 0.5,
@@ -32,7 +43,11 @@ fn rich() -> Project {
         id: "tt".into(),
         clips: vec![PictureClip {
             id: "text".into(),
-            content: Content::Text(Text { text: "ACE ✨".into(), box_color: Some("#112233".into()), ..Default::default() }),
+            content: Content::Text(Text {
+                text: "ACE ✨".into(),
+                box_color: Some("#112233".into()),
+                ..Default::default()
+            }),
             length: 3.0,
             ..Default::default()
         }],
@@ -101,20 +116,36 @@ fn odd_numbers_are_put_right() {
     clip.length = f64::INFINITY;
     clip.speed = -4.0;
     clip.crop = [0.9, f32::NAN, 0.9, 5.0];
-    clip.scale = Animated::keyed([(2.0, 1.0, Ease::Linear), (f64::NAN, 1.0, Ease::Linear), (1.0, -9.0, Ease::Linear)]);
+    clip.scale = Animated::keyed([
+        (2.0, 1.0, Ease::Linear),
+        (f64::NAN, 1.0, Ease::Linear),
+        (1.0, -9.0, Ease::Linear),
+    ]);
     let clip = clip.clone();
     project.pictures[0].clips.push(clip);
-    project.canvas = Canvas { width: 3, height: 1_000_001, fps: f32::NAN, background: "sky".into() };
+    project.canvas = Canvas {
+        width: 3,
+        height: 1_000_001,
+        fps: f32::NAN,
+        background: "sky".into(),
+    };
     project.tidy();
     assert_eq!((project.canvas.width, project.canvas.height), (16, 8192));
-    assert_eq!((project.canvas.fps, project.canvas.background.as_str()), (60.0, "#000000"));
+    assert_eq!(
+        (project.canvas.fps, project.canvas.background.as_str()),
+        (60.0, "#000000")
+    );
     // A length that is no number is none at all.
     assert!(project.pictures[0].clips.is_empty());
 
     let mut project = rich();
     let clip = &mut project.pictures[0].clips[0];
     clip.crop = [0.9, f32::NAN, 0.9, 5.0];
-    clip.scale = Animated::keyed([(2.0, 1.0, Ease::Linear), (f64::NAN, 1.0, Ease::Linear), (1.0, -9.0, Ease::Linear)]);
+    clip.scale = Animated::keyed([
+        (2.0, 1.0, Ease::Linear),
+        (f64::NAN, 1.0, Ease::Linear),
+        (1.0, -9.0, Ease::Linear),
+    ]);
     let clip = clip.clone();
     project.pictures[0].clips.push(clip);
     project.tidy();
@@ -122,14 +153,25 @@ fn odd_numbers_are_put_right() {
     assert_ne!(clips[0].id, clips[1].id);
     let [left, top, right, bottom] = clips[0].crop;
     assert!(left + right < 1.0 && top == 0.0 && bottom < 1.0);
-    let keys: Vec<_> = clips[0].scale.keys.iter().map(|key| (key.at, key.value)).collect();
+    let keys: Vec<_> = clips[0]
+        .scale
+        .keys
+        .iter()
+        .map(|key| (key.at, key.value))
+        .collect();
     assert_eq!(keys, [(1.0, 0.0), (2.0, 1.0)]);
 }
 
 #[test]
 fn what_is_no_project_is_an_error() {
     for text in ["", "[]", "null", "{", "\"text\""] {
-        assert!(matches!(Project::read(text), Err(ReadError::Broken(_))), "{text}");
+        assert!(
+            matches!(Project::read(text), Err(ReadError::Broken(_))),
+            "{text}"
+        );
     }
-    assert!(matches!(Project::read(r#"{"version":999}"#), Err(ReadError::TooNew(999))));
+    assert!(matches!(
+        Project::read(r#"{"version":999}"#),
+        Err(ReadError::TooNew(999))
+    ));
 }

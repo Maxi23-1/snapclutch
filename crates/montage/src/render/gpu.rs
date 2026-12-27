@@ -68,7 +68,10 @@ pub struct Gpu {
 fn now<T>(future: impl Future<Output = T>) -> T {
     let mut future = pin!(future);
     loop {
-        match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        match future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
             Poll::Ready(value) => return value,
             Poll::Pending => std::thread::yield_now(),
         }
@@ -95,7 +98,10 @@ impl Gpu {
         }))
         .map_err(|error| GpuError::Missing(error.to_string()))?;
         let name = adapter.get_info().name;
-        let largest = adapter.limits().max_texture_dimension_2d.min(crate::tidy::LARGEST);
+        let largest = adapter
+            .limits()
+            .max_texture_dimension_2d
+            .min(crate::tidy::LARGEST);
         let (device, queue) = now(adapter.request_device(&wgpu::DeviceDescriptor {
             required_limits: wgpu::Limits {
                 max_texture_dimension_2d: largest,
@@ -183,7 +189,11 @@ impl Gpu {
         });
         let nothing = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -209,12 +219,22 @@ impl Gpu {
     /// The first thing that went wrong since it was opened. After that nothing it draws can be trusted.
     pub fn check(&self) -> Result<(), GpuError> {
         let failure = self.failure.lock().unwrap_or_else(PoisonError::into_inner);
-        failure.clone().map_or(Ok(()), |detail| Err(GpuError::Failed(detail)))
+        failure
+            .clone()
+            .map_or(Ok(()), |detail| Err(GpuError::Failed(detail)))
     }
 
-    pub(crate) fn pipeline(&self, program: Program, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    pub(crate) fn pipeline(
+        &self,
+        program: Program,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
         let key = (program, format);
-        let known = || self.pipelines.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = || {
+            self.pipelines
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
         if let Some(pipeline) = known().get(&key) {
             return pipeline.clone();
         }
@@ -226,7 +246,8 @@ impl Gpu {
     fn make_pipeline(&self, program: Program, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
         let stages = catalog::stages();
         let own = |body: &str| body.to_owned() + &main("stage");
-        let of = |spec: Option<&ShaderSpec>| spec.expect("kinds come from the catalog").shader.clone();
+        let of =
+            |spec: Option<&ShaderSpec>| spec.expect("kinds come from the catalog").shader.clone();
         let text = match program {
             Program::Place => stages.place,
             Program::Blend => stages.blend,
@@ -238,35 +259,38 @@ impl Gpu {
             Program::Effect(kind) => of(catalog::picture_effect(kind)),
             Program::Transition(kind) => of(catalog::transition(kind)),
         };
-        let fragment = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: None,
-            source: wgpu::ShaderSource::Glsl {
-                shader: (catalog::native_prelude() + &text).into(),
-                stage: wgpu::naga::ShaderStage::Fragment,
-                defines: &[],
-            },
-        });
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None,
-            layout: Some(&self.layout),
-            vertex: wgpu::VertexState {
-                module: &self.vertex,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &fragment,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                targets: &[Some(format.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
+        let fragment = self
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: None,
+                source: wgpu::ShaderSource::Glsl {
+                    shader: (catalog::native_prelude() + &text).into(),
+                    stage: wgpu::naga::ShaderStage::Fragment,
+                    defines: &[],
+                },
+            });
+        self.device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: None,
+                layout: Some(&self.layout),
+                vertex: wgpu::VertexState {
+                    module: &self.vertex,
+                    entry_point: Some("main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &fragment,
+                    entry_point: Some("main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(format.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
     }
 
     /// Makes pipelines at the same time that would otherwise be made one after the other.

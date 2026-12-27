@@ -16,26 +16,40 @@ impl Raster {
     pub fn from_png(png: &[u8], density: f32) -> Result<Self, String> {
         let wrong = |error: png::DecodingError| error.to_string();
         let mut decoder = png::Decoder::new(Cursor::new(png));
-        decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+        decoder.set_transformations(
+            png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+        );
         let mut reader = decoder.read_info().map_err(wrong)?;
         let (width, height) = reader.info().size();
         if width.max(height) > crate::tidy::LARGEST {
             return Err(format!("{width}x{height} is too large"));
         }
-        let mut bytes = vec![0; reader.output_buffer_size().ok_or("the picture is too large")?];
+        let mut bytes = vec![
+            0;
+            reader
+                .output_buffer_size()
+                .ok_or("the picture is too large")?
+        ];
         let frame = reader.next_frame(&mut bytes).map_err(wrong)?;
         bytes.truncate(frame.buffer_size());
         let rgba = match frame.color_type {
             png::ColorType::Rgba => bytes,
-            png::ColorType::GrayscaleAlpha => {
-                bytes.as_chunks::<2>().0.iter().flat_map(|&[grey, alpha]| [grey, grey, grey, alpha]).collect()
-            }
+            png::ColorType::GrayscaleAlpha => bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flat_map(|&[grey, alpha]| [grey, grey, grey, alpha])
+                .collect(),
             other => return Err(format!("{other:?} has no alpha")),
         };
         Ok(Self {
             width,
             height,
-            density: if density.is_finite() { density.clamp(0.05, 20.0) } else { 1.0 },
+            density: if density.is_finite() {
+                density.clamp(0.05, 20.0)
+            } else {
+                1.0
+            },
             rgba,
         })
     }
@@ -80,12 +94,20 @@ mod tests {
 
     #[test]
     fn a_picture_is_shown_until_the_next_one() {
-        let raster = |width| Raster { width, height: 1, density: 1.0, rgba: vec![0; width as usize * 4] };
+        let raster = |width| Raster {
+            width,
+            height: 1,
+            density: 1.0,
+            rgba: vec![0; width as usize * 4],
+        };
         let mut rasters = Rasters::default();
         rasters.set("a", 10, raster(2));
         rasters.set("a", 0, raster(1));
         let width = |frame| rasters.at("a", frame).map(|raster| raster.width);
-        assert_eq!([width(0), width(9), width(10), width(99)], [Some(1), Some(1), Some(2), Some(2)]);
+        assert_eq!(
+            [width(0), width(9), width(10), width(99)],
+            [Some(1), Some(1), Some(2), Some(2)]
+        );
         assert!(rasters.at("b", 0).is_none());
     }
 

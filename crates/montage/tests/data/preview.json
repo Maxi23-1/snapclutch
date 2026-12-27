@@ -1,0 +1,2217 @@
+{
+  "about": "Made by tests/preview.rs. The rules are in PREVIEW.md.",
+  "animated": [
+    {
+      "animated": {
+        "keys": [],
+        "value": 0.75
+      },
+      "kind": "value",
+      "values": [
+        [
+          0.0,
+          0.75
+        ],
+        [
+          0.5,
+          0.75
+        ],
+        [
+          1.0,
+          0.75
+        ],
+        [
+          1.5,
+          0.75
+        ],
+        [
+          2.0,
+          0.75
+        ],
+        [
+          3.0,
+          0.75
+        ],
+        [
+          5.0,
+          0.75
+        ]
+      ]
+    },
+    {
+      "animated": {
+        "keys": [
+          {
+            "at": 1.0,
+            "ease": "linear",
+            "value": 10.0
+          },
+          {
+            "at": 2.0,
+            "ease": "inOut",
+            "value": 20.0
+          },
+          {
+            "at": 4.0,
+            "ease": "linear",
+            "value": 0.0
+          }
+        ],
+        "value": 10.0
+      },
+      "kind": "value",
+      "values": [
+        [
+          0.0,
+          10.0
+        ],
+        [
+          0.5,
+          10.0
+        ],
+        [
+          1.0,
+          10.0
+        ],
+        [
+          1.5,
+          15.0
+        ],
+        [
+          2.0,
+          20.0
+        ],
+        [
+          3.0,
+          10.0
+        ],
+        [
+          5.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "animated": {
+        "keys": [
+          {
+            "at": 0.0,
+            "ease": "back",
+            "value": 0.0
+          },
+          {
+            "at": 1.0,
+            "ease": "linear",
+            "value": 1.0
+          },
+          {
+            "at": 1.0,
+            "ease": "hold",
+            "value": 3.0
+          },
+          {
+            "at": 2.0,
+            "ease": "linear",
+            "value": 5.0
+          }
+        ],
+        "value": 0.0
+      },
+      "kind": "value",
+      "values": [
+        [
+          0.0,
+          -0.0
+        ],
+        [
+          0.5,
+          1.0875
+        ],
+        [
+          1.0,
+          3.0
+        ],
+        [
+          1.5,
+          3.0
+        ],
+        [
+          2.0,
+          5.0
+        ],
+        [
+          3.0,
+          5.0
+        ],
+        [
+          5.0,
+          5.0
+        ]
+      ]
+    },
+    {
+      "animated": {
+        "keys": [
+          {
+            "at": 0.0,
+            "ease": "linear",
+            "value": 16744448.0
+          },
+          {
+            "at": 2.0,
+            "ease": "linear",
+            "value": 16639.0
+          }
+        ],
+        "value": 16744448.0
+      },
+      "kind": "color",
+      "values": [
+        [
+          0.0,
+          16744448.0
+        ],
+        [
+          0.5,
+          12546112.0
+        ],
+        [
+          1.0,
+          8413312.0
+        ],
+        [
+          1.5,
+          4214975.0
+        ],
+        [
+          2.0,
+          16639.0
+        ],
+        [
+          3.0,
+          16639.0
+        ],
+        [
+          5.0,
+          16639.0
+        ]
+      ]
+    }
+  ],
+  "eases": [
+    {
+      "ease": "hold",
+      "values": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.1,
+          0.0
+        ],
+        [
+          0.25,
+          0.0
+        ],
+        [
+          0.4,
+          0.0
+        ],
+        [
+          0.5,
+          0.0
+        ],
+        [
+          0.65,
+          0.0
+        ],
+        [
+          0.8,
+          0.0
+        ],
+        [
+          0.95,
+          0.0
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "ease": "linear",
+      "values": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.1,
+          0.1
+        ],
+        [
+          0.25,
+          0.25
+        ],
+        [
+          0.4,
+          0.4
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          0.65,
+          0.65
+        ],
+        [
+          0.8,
+          0.8
+        ],
+        [
+          0.95,
+          0.95
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "ease": "in",
+      "values": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.1,
+          0.001
+        ],
+        [
+          0.25,
+          0.015625
+        ],
+        [
+          0.4,
+          0.064
+        ],
+        [
+          0.5,
+          0.125
+        ],
+        [
+          0.65,
+          0.274625
+        ],
+        [
+          0.8,
+          0.512
+        ],
+        [
+          0.95,
+          0.857375
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "ease": "out",
+      "values": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.1,
+          0.271
+        ],
+        [
+          0.25,
+          0.578125
+        ],
+        [
+          0.4,
+          0.784
+        ],
+        [
+          0.5,
+          0.875
+        ],
+        [
+          0.65,
+          0.957125
+        ],
+        [
+          0.8,
+          0.992
+        ],
+        [
+          0.95,
+          0.999875
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "ease": "inOut",
+      "values": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.1,
+          0.004
+        ],
+        [
+          0.25,
+          0.0625
+        ],
+        [
+          0.4,
+          0.256
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          0.65,
+          0.8285
+        ],
+        [
+          0.8,
+          0.968
+        ],
+        [
+          0.95,
+          0.9995
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "ease": "back",
+      "values": [
+        [
+          0.0,
+          -0.0
+        ],
+        [
+          0.1,
+          0.4087
+        ],
+        [
+          0.25,
+          0.817187
+        ],
+        [
+          0.4,
+          1.0288
+        ],
+        [
+          0.5,
+          1.0875
+        ],
+        [
+          0.65,
+          1.092488
+        ],
+        [
+          0.8,
+          1.0464
+        ],
+        [
+          0.95,
+          1.003913
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "ease": "bounce",
+      "values": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.1,
+          0.075625
+        ],
+        [
+          0.25,
+          0.472656
+        ],
+        [
+          0.4,
+          0.91
+        ],
+        [
+          0.5,
+          0.765625
+        ],
+        [
+          0.65,
+          0.832656
+        ],
+        [
+          0.8,
+          0.94
+        ],
+        [
+          0.95,
+          0.984531
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    },
+    {
+      "ease": "elastic",
+      "values": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.1,
+          1.25
+        ],
+        [
+          0.25,
+          0.911612
+        ],
+        [
+          0.4,
+          1.03125
+        ],
+        [
+          0.5,
+          1.015625
+        ],
+        [
+          0.65,
+          0.994476
+        ],
+        [
+          0.8,
+          1.001953
+        ],
+        [
+          0.95,
+          0.999309
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    }
+  ],
+  "places": [
+    {
+      "at": 0.0,
+      "canvas": [
+        1920,
+        1080
+      ],
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 0.0,
+        "id": "",
+        "leave": null,
+        "length": 4.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 0.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "place": {
+        "height": 1.0,
+        "turn": 0.0,
+        "width": 1.0,
+        "x": 0.5,
+        "y": 0.5
+      },
+      "source": [
+        1920.0,
+        1080.0
+      ]
+    },
+    {
+      "at": 0.0,
+      "canvas": [
+        1920,
+        1080
+      ],
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 0.0,
+        "id": "",
+        "leave": null,
+        "length": 4.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 0.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "place": {
+        "height": 1.0,
+        "turn": 0.0,
+        "width": 1.0,
+        "x": 0.5,
+        "y": 0.5
+      },
+      "source": [
+        1366.0,
+        768.0
+      ]
+    },
+    {
+      "at": 0.0,
+      "canvas": [
+        1080,
+        1920
+      ],
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 0.0,
+        "id": "",
+        "leave": null,
+        "length": 4.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 0.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "place": {
+        "height": 0.316406,
+        "turn": 0.0,
+        "width": 1.0,
+        "x": 0.5,
+        "y": 0.5
+      },
+      "source": [
+        1920.0,
+        1080.0
+      ]
+    },
+    {
+      "at": 0.0,
+      "canvas": [
+        1080,
+        1920
+      ],
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "cover",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 0.0,
+        "id": "",
+        "leave": null,
+        "length": 4.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 0.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "place": {
+        "height": 1.0,
+        "turn": 0.0,
+        "width": 3.160494,
+        "x": 0.5,
+        "y": 0.5
+      },
+      "source": [
+        1920.0,
+        1080.0
+      ]
+    },
+    {
+      "at": 0.0,
+      "canvas": [
+        1920,
+        1080
+      ],
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "stretch",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 0.0,
+        "id": "",
+        "leave": null,
+        "length": 4.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 0.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "place": {
+        "height": 1.0,
+        "turn": 0.0,
+        "width": 1.0,
+        "x": 0.5,
+        "y": 0.5
+      },
+      "source": [
+        640.0,
+        480.0
+      ]
+    },
+    {
+      "at": 0.0,
+      "canvas": [
+        1920,
+        1080
+      ],
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.10000000149011612,
+          0.20000000298023224,
+          0.30000001192092896,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 0.0,
+        "id": "",
+        "leave": null,
+        "length": 4.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 0.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "place": {
+        "height": 1.0,
+        "turn": 0.0,
+        "width": 0.75,
+        "x": 0.5,
+        "y": 0.5
+      },
+      "source": [
+        2560.0,
+        1440.0
+      ]
+    },
+    {
+      "at": 0.5,
+      "canvas": [
+        1920,
+        1080
+      ],
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 0.0,
+        "id": "",
+        "leave": null,
+        "length": 4.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 90.0
+        },
+        "scale": {
+          "keys": [
+            {
+              "at": 0.0,
+              "ease": "inOut",
+              "value": 1.0
+            },
+            {
+              "at": 2.0,
+              "ease": "linear",
+              "value": 1.5
+            }
+          ],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 0.0,
+        "x": {
+          "keys": [],
+          "value": 0.25
+        },
+        "y": {
+          "keys": [
+            {
+              "at": 0.0,
+              "ease": "linear",
+              "value": 0.0
+            },
+            {
+              "at": 2.0,
+              "ease": "linear",
+              "value": 1.0
+            }
+          ],
+          "value": 0.0
+        }
+      },
+      "place": {
+        "height": 1.03125,
+        "turn": 1.570796,
+        "width": 1.03125,
+        "x": 0.25,
+        "y": 0.25
+      },
+      "source": [
+        1280.0,
+        720.0
+      ]
+    }
+  ],
+  "scene": {
+    "length": 6.0,
+    "moments": [
+      {
+        "at": 0.0,
+        "shown": [
+          {
+            "at": 0.0,
+            "clip": "a",
+            "transition": {
+              "before": null,
+              "kind": "fade",
+              "leaves": false,
+              "progress": 0.0,
+              "since": 0.0
+            }
+          }
+        ]
+      },
+      {
+        "at": 0.25,
+        "shown": [
+          {
+            "at": 0.25,
+            "clip": "a",
+            "transition": {
+              "before": null,
+              "kind": "fade",
+              "leaves": false,
+              "progress": 0.5,
+              "since": 0.25
+            }
+          }
+        ]
+      },
+      {
+        "at": 0.75,
+        "shown": [
+          {
+            "at": 0.75,
+            "clip": "a",
+            "transition": null
+          }
+        ]
+      },
+      {
+        "at": 1.0,
+        "shown": [
+          {
+            "at": 1.0,
+            "clip": "a",
+            "transition": null
+          },
+          {
+            "at": 0.0,
+            "clip": "d",
+            "transition": null
+          }
+        ]
+      },
+      {
+        "at": 1.75,
+        "shown": [
+          {
+            "at": 1.75,
+            "clip": "a",
+            "transition": null
+          },
+          {
+            "at": 0.75,
+            "clip": "d",
+            "transition": {
+              "before": null,
+              "kind": "wipe",
+              "leaves": true,
+              "progress": 0.5,
+              "since": 0.25
+            }
+          }
+        ]
+      },
+      {
+        "at": 2.0,
+        "shown": [
+          {
+            "at": 0.0,
+            "clip": "b",
+            "transition": {
+              "before": {
+                "at": 2.0,
+                "clip": "a"
+              },
+              "kind": "slide",
+              "leaves": false,
+              "progress": 0.0,
+              "since": 0.0
+            }
+          }
+        ]
+      },
+      {
+        "at": 2.5,
+        "shown": [
+          {
+            "at": 0.5,
+            "clip": "b",
+            "transition": {
+              "before": {
+                "at": 2.5,
+                "clip": "a"
+              },
+              "kind": "slide",
+              "leaves": false,
+              "progress": 0.5,
+              "since": 0.5
+            }
+          }
+        ]
+      },
+      {
+        "at": 3.25,
+        "shown": [
+          {
+            "at": 1.25,
+            "clip": "b",
+            "transition": null
+          },
+          {
+            "at": 0.25,
+            "clip": "e",
+            "transition": {
+              "before": null,
+              "kind": "push",
+              "leaves": false,
+              "progress": 0.25,
+              "since": 0.25
+            }
+          }
+        ]
+      },
+      {
+        "at": 3.5,
+        "shown": [
+          {
+            "at": 0.0,
+            "clip": "c",
+            "transition": {
+              "before": {
+                "at": 1.5,
+                "clip": "b"
+              },
+              "kind": "zoom",
+              "leaves": false,
+              "progress": 0.0,
+              "since": 0.0
+            }
+          },
+          {
+            "at": 0.5,
+            "clip": "e",
+            "transition": {
+              "before": null,
+              "kind": "push",
+              "leaves": false,
+              "progress": 0.5,
+              "since": 0.5
+            }
+          }
+        ]
+      },
+      {
+        "at": 3.75,
+        "shown": [
+          {
+            "at": 0.25,
+            "clip": "c",
+            "transition": {
+              "before": {
+                "at": 1.75,
+                "clip": "b"
+              },
+              "kind": "zoom",
+              "leaves": false,
+              "progress": 0.5,
+              "since": 0.25
+            }
+          },
+          {
+            "at": 0.75,
+            "clip": "e",
+            "transition": {
+              "before": null,
+              "kind": "push",
+              "leaves": false,
+              "progress": 0.75,
+              "since": 0.75
+            }
+          }
+        ]
+      },
+      {
+        "at": 4.0,
+        "shown": [
+          {
+            "at": 0.5,
+            "clip": "c",
+            "transition": null
+          }
+        ]
+      },
+      {
+        "at": 5.25,
+        "shown": [
+          {
+            "at": 1.75,
+            "clip": "c",
+            "transition": {
+              "before": null,
+              "kind": "fade",
+              "leaves": true,
+              "progress": 0.578125,
+              "since": 0.25
+            }
+          },
+          {
+            "at": 0.25,
+            "clip": "f",
+            "transition": null
+          }
+        ]
+      },
+      {
+        "at": 5.9,
+        "shown": [
+          {
+            "at": 2.4,
+            "clip": "c",
+            "transition": {
+              "before": null,
+              "kind": "fade",
+              "leaves": true,
+              "progress": 0.999,
+              "since": 0.9
+            }
+          },
+          {
+            "at": 0.9,
+            "clip": "f",
+            "transition": null
+          }
+        ]
+      },
+      {
+        "at": 6.0,
+        "shown": [
+          {
+            "at": 1.0,
+            "clip": "f",
+            "transition": null
+          }
+        ]
+      },
+      {
+        "at": 8.0,
+        "shown": [
+          {
+            "at": 3.0,
+            "clip": "f",
+            "transition": null
+          }
+        ]
+      }
+    ],
+    "project": {
+      "canvas": {
+        "background": "#000000",
+        "fps": 60.0,
+        "height": 1080,
+        "width": 1920
+      },
+      "clip": null,
+      "effects": [],
+      "id": "p",
+      "markers": [],
+      "media": [],
+      "name": "",
+      "pictures": [
+        {
+          "clips": [
+            {
+              "blend": "normal",
+              "content": {
+                "color": "#336699",
+                "type": "solid"
+              },
+              "corners": 0.0,
+              "crop": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "effects": [],
+              "enter": {
+                "ease": "linear",
+                "kind": "fade",
+                "length": 0.5,
+                "params": {}
+              },
+              "fit": "contain",
+              "flipX": false,
+              "flipY": false,
+              "freeze": false,
+              "from": 0.0,
+              "id": "a",
+              "leave": null,
+              "length": 2.0,
+              "link": null,
+              "name": "",
+              "opacity": {
+                "keys": [],
+                "value": 1.0
+              },
+              "reverse": false,
+              "rotation": {
+                "keys": [],
+                "value": 0.0
+              },
+              "scale": {
+                "keys": [],
+                "value": 1.0
+              },
+              "speed": 1.0,
+              "start": 0.0,
+              "x": {
+                "keys": [],
+                "value": 0.5
+              },
+              "y": {
+                "keys": [],
+                "value": 0.5
+              }
+            },
+            {
+              "blend": "normal",
+              "content": {
+                "color": "#336699",
+                "type": "solid"
+              },
+              "corners": 0.0,
+              "crop": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "effects": [],
+              "enter": {
+                "ease": "inOut",
+                "kind": "slide",
+                "length": 1.0,
+                "params": {}
+              },
+              "fit": "contain",
+              "flipX": false,
+              "flipY": false,
+              "freeze": false,
+              "from": 0.0,
+              "id": "b",
+              "leave": null,
+              "length": 2.0,
+              "link": null,
+              "name": "",
+              "opacity": {
+                "keys": [],
+                "value": 1.0
+              },
+              "reverse": false,
+              "rotation": {
+                "keys": [],
+                "value": 0.0
+              },
+              "scale": {
+                "keys": [],
+                "value": 1.0
+              },
+              "speed": 1.0,
+              "start": 2.0,
+              "x": {
+                "keys": [],
+                "value": 0.5
+              },
+              "y": {
+                "keys": [],
+                "value": 0.5
+              }
+            },
+            {
+              "blend": "normal",
+              "content": {
+                "color": "#336699",
+                "type": "solid"
+              },
+              "corners": 0.0,
+              "crop": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "effects": [],
+              "enter": {
+                "ease": "linear",
+                "kind": "zoom",
+                "length": 0.5,
+                "params": {}
+              },
+              "fit": "contain",
+              "flipX": false,
+              "flipY": false,
+              "freeze": false,
+              "from": 0.0,
+              "id": "c",
+              "leave": {
+                "ease": "out",
+                "kind": "fade",
+                "length": 1.0,
+                "params": {}
+              },
+              "length": 2.5,
+              "link": null,
+              "name": "",
+              "opacity": {
+                "keys": [],
+                "value": 1.0
+              },
+              "reverse": false,
+              "rotation": {
+                "keys": [],
+                "value": 0.0
+              },
+              "scale": {
+                "keys": [],
+                "value": 1.0
+              },
+              "speed": 1.0,
+              "start": 3.5,
+              "x": {
+                "keys": [],
+                "value": 0.5
+              },
+              "y": {
+                "keys": [],
+                "value": 0.5
+              }
+            }
+          ],
+          "hidden": false,
+          "id": "t1",
+          "locked": false,
+          "name": ""
+        },
+        {
+          "clips": [
+            {
+              "blend": "normal",
+              "content": {
+                "color": "#336699",
+                "type": "solid"
+              },
+              "corners": 0.0,
+              "crop": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "effects": [],
+              "enter": null,
+              "fit": "contain",
+              "flipX": false,
+              "flipY": false,
+              "freeze": false,
+              "from": 0.0,
+              "id": "d",
+              "leave": {
+                "ease": "linear",
+                "kind": "wipe",
+                "length": 0.5,
+                "params": {}
+              },
+              "length": 1.0,
+              "link": null,
+              "name": "",
+              "opacity": {
+                "keys": [],
+                "value": 1.0
+              },
+              "reverse": false,
+              "rotation": {
+                "keys": [],
+                "value": 0.0
+              },
+              "scale": {
+                "keys": [],
+                "value": 1.0
+              },
+              "speed": 1.0,
+              "start": 1.0,
+              "x": {
+                "keys": [],
+                "value": 0.5
+              },
+              "y": {
+                "keys": [],
+                "value": 0.5
+              }
+            },
+            {
+              "blend": "normal",
+              "content": {
+                "color": "#336699",
+                "type": "solid"
+              },
+              "corners": 0.0,
+              "crop": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "effects": [],
+              "enter": {
+                "ease": "linear",
+                "kind": "push",
+                "length": 3.0,
+                "params": {}
+              },
+              "fit": "contain",
+              "flipX": false,
+              "flipY": false,
+              "freeze": false,
+              "from": 0.0,
+              "id": "e",
+              "leave": {
+                "ease": "linear",
+                "kind": "push",
+                "length": 3.0,
+                "params": {}
+              },
+              "length": 1.0,
+              "link": null,
+              "name": "",
+              "opacity": {
+                "keys": [],
+                "value": 1.0
+              },
+              "reverse": false,
+              "rotation": {
+                "keys": [],
+                "value": 0.0
+              },
+              "scale": {
+                "keys": [],
+                "value": 1.0
+              },
+              "speed": 1.0,
+              "start": 3.0,
+              "x": {
+                "keys": [],
+                "value": 0.5
+              },
+              "y": {
+                "keys": [],
+                "value": 0.5
+              }
+            },
+            {
+              "blend": "normal",
+              "content": {
+                "type": "adjust"
+              },
+              "corners": 0.0,
+              "crop": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "effects": [],
+              "enter": null,
+              "fit": "contain",
+              "flipX": false,
+              "flipY": false,
+              "freeze": false,
+              "from": 0.0,
+              "id": "f",
+              "leave": null,
+              "length": 4.0,
+              "link": null,
+              "name": "",
+              "opacity": {
+                "keys": [],
+                "value": 1.0
+              },
+              "reverse": false,
+              "rotation": {
+                "keys": [],
+                "value": 0.0
+              },
+              "scale": {
+                "keys": [],
+                "value": 1.0
+              },
+              "speed": 1.0,
+              "start": 5.0,
+              "x": {
+                "keys": [],
+                "value": 0.5
+              },
+              "y": {
+                "keys": [],
+                "value": 0.5
+              }
+            }
+          ],
+          "hidden": false,
+          "id": "t2",
+          "locked": false,
+          "name": ""
+        },
+        {
+          "clips": [
+            {
+              "blend": "normal",
+              "content": {
+                "color": "#336699",
+                "type": "solid"
+              },
+              "corners": 0.0,
+              "crop": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "effects": [],
+              "enter": null,
+              "fit": "contain",
+              "flipX": false,
+              "flipY": false,
+              "freeze": false,
+              "from": 0.0,
+              "id": "g",
+              "leave": null,
+              "length": 6.0,
+              "link": null,
+              "name": "",
+              "opacity": {
+                "keys": [],
+                "value": 1.0
+              },
+              "reverse": false,
+              "rotation": {
+                "keys": [],
+                "value": 0.0
+              },
+              "scale": {
+                "keys": [],
+                "value": 1.0
+              },
+              "speed": 1.0,
+              "start": 0.0,
+              "x": {
+                "keys": [],
+                "value": 0.5
+              },
+              "y": {
+                "keys": [],
+                "value": 0.5
+              }
+            }
+          ],
+          "hidden": true,
+          "id": "t3",
+          "locked": false,
+          "name": ""
+        }
+      ],
+      "sounds": [],
+      "version": 1,
+      "volume": 1.0
+    }
+  },
+  "sources": [
+    {
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 1.0,
+        "id": "",
+        "leave": null,
+        "length": 2.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 5.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "duration": 10.0,
+      "fps": 30.0,
+      "values": [
+        {
+          "at": 0.0,
+          "frame": 30,
+          "time": 1.0
+        },
+        {
+          "at": 0.016667,
+          "frame": 30,
+          "time": 1.016667
+        },
+        {
+          "at": 0.5,
+          "frame": 45,
+          "time": 1.5
+        },
+        {
+          "at": 1.0,
+          "frame": 60,
+          "time": 2.0
+        },
+        {
+          "at": 1.99,
+          "frame": 89,
+          "time": 2.99
+        },
+        {
+          "at": 2.5,
+          "frame": 105,
+          "time": 3.5
+        }
+      ]
+    },
+    {
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 1.0,
+        "id": "",
+        "leave": null,
+        "length": 2.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 2.0,
+        "start": 5.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "duration": 10.0,
+      "fps": 30.0,
+      "values": [
+        {
+          "at": 0.0,
+          "frame": 30,
+          "time": 1.0
+        },
+        {
+          "at": 0.016667,
+          "frame": 31,
+          "time": 1.033333
+        },
+        {
+          "at": 0.5,
+          "frame": 60,
+          "time": 2.0
+        },
+        {
+          "at": 1.0,
+          "frame": 90,
+          "time": 3.0
+        },
+        {
+          "at": 1.99,
+          "frame": 149,
+          "time": 4.98
+        },
+        {
+          "at": 2.5,
+          "frame": 180,
+          "time": 6.0
+        }
+      ]
+    },
+    {
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 1.0,
+        "id": "",
+        "leave": null,
+        "length": 2.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 0.25,
+        "start": 5.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "duration": 10.0,
+      "fps": 30.0,
+      "values": [
+        {
+          "at": 0.0,
+          "frame": 30,
+          "time": 1.0
+        },
+        {
+          "at": 0.016667,
+          "frame": 30,
+          "time": 1.004167
+        },
+        {
+          "at": 0.5,
+          "frame": 33,
+          "time": 1.125
+        },
+        {
+          "at": 1.0,
+          "frame": 37,
+          "time": 1.25
+        },
+        {
+          "at": 1.99,
+          "frame": 44,
+          "time": 1.4975
+        },
+        {
+          "at": 2.5,
+          "frame": 48,
+          "time": 1.625
+        }
+      ]
+    },
+    {
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 1.0,
+        "id": "",
+        "leave": null,
+        "length": 2.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": true,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 2.0,
+        "start": 5.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "duration": 10.0,
+      "fps": 30.0,
+      "values": [
+        {
+          "at": 0.0,
+          "frame": 149,
+          "time": 5.0
+        },
+        {
+          "at": 0.016667,
+          "frame": 148,
+          "time": 4.966667
+        },
+        {
+          "at": 0.5,
+          "frame": 119,
+          "time": 4.0
+        },
+        {
+          "at": 1.0,
+          "frame": 89,
+          "time": 3.0
+        },
+        {
+          "at": 1.99,
+          "frame": 30,
+          "time": 1.02
+        },
+        {
+          "at": 2.5,
+          "frame": 0,
+          "time": 0.0
+        }
+      ]
+    },
+    {
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": true,
+        "from": 1.0,
+        "id": "",
+        "leave": null,
+        "length": 2.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 5.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "duration": 10.0,
+      "fps": 30.0,
+      "values": [
+        {
+          "at": 0.0,
+          "frame": 30,
+          "time": 1.0
+        },
+        {
+          "at": 0.016667,
+          "frame": 30,
+          "time": 1.0
+        },
+        {
+          "at": 0.5,
+          "frame": 30,
+          "time": 1.0
+        },
+        {
+          "at": 1.0,
+          "frame": 30,
+          "time": 1.0
+        },
+        {
+          "at": 1.99,
+          "frame": 30,
+          "time": 1.0
+        },
+        {
+          "at": 2.5,
+          "frame": 30,
+          "time": 1.0
+        }
+      ]
+    },
+    {
+      "clip": {
+        "blend": "normal",
+        "content": {
+          "type": "adjust"
+        },
+        "corners": 0.0,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "effects": [],
+        "enter": null,
+        "fit": "contain",
+        "flipX": false,
+        "flipY": false,
+        "freeze": false,
+        "from": 9.0,
+        "id": "",
+        "leave": null,
+        "length": 2.0,
+        "link": null,
+        "name": "",
+        "opacity": {
+          "keys": [],
+          "value": 1.0
+        },
+        "reverse": false,
+        "rotation": {
+          "keys": [],
+          "value": 0.0
+        },
+        "scale": {
+          "keys": [],
+          "value": 1.0
+        },
+        "speed": 1.0,
+        "start": 5.0,
+        "x": {
+          "keys": [],
+          "value": 0.5
+        },
+        "y": {
+          "keys": [],
+          "value": 0.5
+        }
+      },
+      "duration": 10.0,
+      "fps": 30.0,
+      "values": [
+        {
+          "at": 0.0,
+          "frame": 270,
+          "time": 9.0
+        },
+        {
+          "at": 0.016667,
+          "frame": 270,
+          "time": 9.016667
+        },
+        {
+          "at": 0.5,
+          "frame": 285,
+          "time": 9.5
+        },
+        {
+          "at": 1.0,
+          "frame": 299,
+          "time": 10.0
+        },
+        {
+          "at": 1.99,
+          "frame": 299,
+          "time": 10.0
+        },
+        {
+          "at": 2.5,
+          "frame": 299,
+          "time": 10.0
+        }
+      ]
+    }
+  ]
+}

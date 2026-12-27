@@ -62,7 +62,11 @@ impl Readback {
             let format = PLANES[part as usize];
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -71,7 +75,10 @@ impl Readback {
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             });
-            let line = width as usize * format.block_copy_size(None).expect("plain formats have a size") as usize;
+            let line = width as usize
+                * format
+                    .block_copy_size(None)
+                    .expect("plain formats have a size") as usize;
             let step = line.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
             let plane = Plane {
                 view: texture.create_view(&Default::default()),
@@ -129,7 +136,10 @@ impl Readback {
         number: u64,
         pictures: &mut dyn FnMut(&mut Renderer, &Seen) -> Option<Picture>,
     ) {
-        let mut slot = self.free.pop().expect("the caller checked that there is room");
+        let mut slot = self
+            .free
+            .pop()
+            .expect("the caller checked that there is room");
         slot.number = number;
         let canvas = renderer.scene(project, at, pictures);
         for plane in &self.planes {
@@ -151,9 +161,10 @@ impl Readback {
         }
         let submission = renderer.submit();
         let sender = self.sender.clone();
-        slot.buffer.map_async(wgpu::MapMode::Read, .., move |result| {
-            let _ = sender.send(result.map_err(|error| error.to_string()));
-        });
+        slot.buffer
+            .map_async(wgpu::MapMode::Read, .., move |result| {
+                let _ = sender.send(result.map_err(|error| error.to_string()));
+            });
         self.under_way.push_back((submission, slot));
     }
 
@@ -164,11 +175,18 @@ impl Readback {
             return Ok(None);
         };
         let how = if wait {
-            wgpu::PollType::Wait { submission_index: Some(submission.clone()), timeout: None }
+            wgpu::PollType::Wait {
+                submission_index: Some(submission.clone()),
+                timeout: None,
+            }
         } else {
             wgpu::PollType::Poll
         };
-        renderer.gpu.device.poll(how).map_err(|error| failed(error.to_string()))?;
+        renderer
+            .gpu
+            .device
+            .poll(how)
+            .map_err(|error| failed(error.to_string()))?;
         renderer.gpu.check()?;
         match self.mapped.try_recv() {
             Ok(result) => result.map_err(failed)?,
@@ -228,7 +246,9 @@ impl Renderer {
     ) -> Result<Vec<u8>, GpuError> {
         let mut readback = Readback::new(self, format, 1);
         readback.draw(self, project, at, 0, pictures);
-        let slot = readback.arrived(self, true)?.expect("one frame is under way");
+        let slot = readback
+            .arrived(self, true)?
+            .expect("one frame is under way");
         let mut frame = Vec::new();
         readback.copier().copy(&slot, &mut frame)?;
         Ok(frame)

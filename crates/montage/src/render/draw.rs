@@ -90,7 +90,12 @@ impl Renderer {
         if blurs {
             programs.push(Program::Backdrop);
         }
-        for clip in project.pictures.iter().filter(|it| !it.hidden).flat_map(|it| &it.clips) {
+        for clip in project
+            .pictures
+            .iter()
+            .filter(|it| !it.hidden)
+            .flat_map(|it| &it.clips)
+        {
             for effect in &clip.effects {
                 if let Some((spec, _)) = effect.values(0.0) {
                     programs.push(Program::Effect(spec.kind));
@@ -106,7 +111,10 @@ impl Renderer {
         if blurs {
             programs.push(Program::Reduce);
         }
-        let mut wanted: Vec<_> = programs.into_iter().map(|program| (program, WORK)).collect();
+        let mut wanted: Vec<_> = programs
+            .into_iter()
+            .map(|program| (program, WORK))
+            .collect();
         for format in super::readback::PLANES {
             wanted.push((Program::Output, format));
         }
@@ -127,9 +135,18 @@ impl Renderer {
         } else {
             vec![self.texture(width, height, 1, Rgba8Unorm, input)]
         };
-        let target = self.texture(width, height, 1, WORK, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let target = self.texture(
+            width,
+            height,
+            1,
+            WORK,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
         Upload {
-            views: planes.iter().map(|plane| plane.create_view(&Default::default())).collect(),
+            views: planes
+                .iter()
+                .map(|plane| plane.create_view(&Default::default()))
+                .collect(),
             planes,
             picture: Picture {
                 view: target.create_view(&Default::default()),
@@ -151,7 +168,11 @@ impl Renderer {
     ) -> wgpu::Texture {
         self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -167,7 +188,11 @@ impl Renderer {
         let mut rest = bytes;
         for plane in &upload.planes {
             let (width, height) = (plane.width(), plane.height());
-            let row = width * plane.format().block_copy_size(None).expect("plain formats have a size");
+            let row = width
+                * plane
+                    .format()
+                    .block_copy_size(None)
+                    .expect("plain formats have a size");
             let (own, others) = rest.split_at(row as usize * height as usize);
             rest = others;
             self.gpu.queue.write_texture(
@@ -181,10 +206,19 @@ impl Renderer {
                 plane.size(),
             );
         }
-        let Picture { view, width, height, .. } = &upload.picture;
+        let Picture {
+            view,
+            width,
+            height,
+            ..
+        } = &upload.picture;
         let mut data = self.data((*width, *height));
         (data[12], data[13]) = (*width as f32, *height as f32);
-        let program = if upload.is_video { Program::FromNv12 } else { Program::FromRgba };
+        let program = if upload.is_video {
+            Program::FromNv12
+        } else {
+            Program::FromRgba
+        };
         let views: Vec<_> = upload.views.iter().collect();
         self.draw(program, WORK, view, &views, &data);
         upload.picture.clone()
@@ -262,34 +296,56 @@ impl Renderer {
         self.gpu.queue.write_buffer(&self.numbers, 0, &self.pending);
         self.pending.clear();
         let commands = self.encoder.take().map(wgpu::CommandEncoder::finish);
-        self.gpu.queue.submit(commands).expect("something was drawn")
+        self.gpu
+            .queue
+            .submit(commands)
+            .expect("something was drawn")
     }
 
     pub(crate) fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
         let device = &self.gpu.device;
-        self.encoder.get_or_insert_with(|| device.create_command_encoder(&Default::default()))
+        self.encoder
+            .get_or_insert_with(|| device.create_command_encoder(&Default::default()))
     }
 
     /// An empty layer. The card works in order, so one that nobody holds any more can be used again at once.
     fn layer(&mut self) -> Layer {
-        if let Some(free) = self.layers.iter().find(|layer| Rc::strong_count(layer) == 1) {
+        if let Some(free) = self
+            .layers
+            .iter()
+            .find(|layer| Rc::strong_count(layer) == 1)
+        {
             return free.clone();
         }
-        let texture =
-            self.texture(self.width, self.height, 1, WORK, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let texture = self.texture(
+            self.width,
+            self.height,
+            1,
+            WORK,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
         let layer = Rc::new(texture.create_view(&Default::default()));
         self.layers.push(layer.clone());
         layer
     }
 
     fn free_copies(&mut self) -> Rc<Copies> {
-        if let Some(free) = self.copies.iter().find(|copies| Rc::strong_count(copies) == 1) {
+        if let Some(free) = self
+            .copies
+            .iter()
+            .find(|copies| Rc::strong_count(copies) == 1)
+        {
             return free.clone();
         }
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
         let count = blur_levels(self.width, self.height);
-        let texture =
-            self.texture(width, height, count, WORK, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let texture = self.texture(
+            width,
+            height,
+            count,
+            WORK,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
         let level = |level: u32| {
             let view = texture.create_view(&wgpu::TextureViewDescriptor {
                 base_mip_level: level,
@@ -348,7 +404,8 @@ impl Renderer {
                 let (old, new) = match &change.side {
                     Side::Enters(before) => {
                         let before = before.as_ref();
-                        let old = before.and_then(|seen| self.clip(project, seen, &canvas, pictures));
+                        let old =
+                            before.and_then(|seen| self.clip(project, seen, &canvas, pictures));
                         (old, layer.take())
                     }
                     Side::Leaves => (layer.take(), None),
@@ -384,12 +441,19 @@ impl Renderer {
             return canvas;
         }
         // The lowest clip with a source, filling the canvas.
-        let lowest = shown.iter().find(|it| matches!(it.layer.clip.content, Content::Media { .. }));
+        let lowest = shown
+            .iter()
+            .find(|it| matches!(it.layer.clip.content, Content::Media { .. }));
         let Some(lowest) = lowest else {
             return canvas;
         };
         let new = self.backdrop(&lowest.layer, pictures);
-        let Some(Change { side: Side::Enters(Some(before)), progress, .. }) = &lowest.transition else {
+        let Some(Change {
+            side: Side::Enters(Some(before)),
+            progress,
+            ..
+        }) = &lowest.transition
+        else {
             return new.unwrap_or(canvas);
         };
         let old = self.backdrop(before, pictures).unwrap_or(canvas);
@@ -415,11 +479,23 @@ impl Renderer {
             fit: Fit::Cover,
             ..Default::default()
         };
-        let (placed, _) = self.placed(&Seen { clip: &filling, at: 0.0 }, &picture);
+        let (placed, _) = self.placed(
+            &Seen {
+                clip: &filling,
+                at: 0.0,
+            },
+            &picture,
+        );
         let copies = self.reduce(&placed);
         let target = self.layer();
         let data = self.data((self.width, self.height));
-        self.draw(Program::Backdrop, WORK, &target, &[&placed, &placed, &copies.all], &data);
+        self.draw(
+            Program::Backdrop,
+            WORK,
+            &target,
+            &[&placed, &placed, &copies.all],
+            &data,
+        );
         Some(target)
     }
 
@@ -530,14 +606,28 @@ impl Renderer {
             // Only the last one blurs, see `PREVIEW.md`.
             let copies = (spec.blur && pass + 1 == spec.passes).then(|| self.reduce(&layer));
             let target = self.layer();
-            let copies = copies.as_ref().map_or(&self.gpu.nothing, |copies| &copies.all).clone();
-            self.draw(Program::Effect(spec.kind), WORK, &target, &[&layer, input, &copies], &data);
+            let copies = copies
+                .as_ref()
+                .map_or(&self.gpu.nothing, |copies| &copies.all)
+                .clone();
+            self.draw(
+                Program::Effect(spec.kind),
+                WORK,
+                &target,
+                &[&layer, input, &copies],
+                &data,
+            );
             layer = target;
         }
         layer
     }
 
-    fn change(&mut self, change: &Change, old: &wgpu::TextureView, new: &wgpu::TextureView) -> Layer {
+    fn change(
+        &mut self,
+        change: &Change,
+        old: &wgpu::TextureView,
+        new: &wgpu::TextureView,
+    ) -> Layer {
         let (spec, values) = change.by.values();
         let mut data = self.data((self.width, self.height));
         data[4] = change.since as f32;
@@ -546,10 +636,17 @@ impl Renderer {
         data[16..32].copy_from_slice(&values);
         let copies = spec.blur.then(|| (self.reduce(old), self.reduce(new)));
         let nothing = self.gpu.nothing.clone();
-        let (first, second) =
-            copies.as_ref().map_or((&nothing, &nothing), |(old, new)| (&old.all, &new.all));
+        let (first, second) = copies
+            .as_ref()
+            .map_or((&nothing, &nothing), |(old, new)| (&old.all, &new.all));
         let target = self.layer();
-        self.draw(Program::Transition(spec.kind), WORK, &target, &[old, new, first, second], &data);
+        self.draw(
+            Program::Transition(spec.kind),
+            WORK,
+            &target,
+            &[old, new, first, second],
+            &data,
+        );
         target
     }
 

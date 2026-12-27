@@ -4,7 +4,7 @@ vec4 effect(vec2 uv) {
   float share = smoothstep(0.4, 0.6, t);
   if (strength < 0.02) return mix(old_picture(uv), new_picture(uv), share);
   // Doubles in steps, so that the blocks do not crawl.
-  float rows = exp2(floor(mix(9.0, 8.0 - 5.0 * p_size, strength)));
+  float rows = exp2(floor(mix(8.0, 7.6 - 4.6 * p_size, strength)));
   vec2 cells = vec2(rows * aspect(), rows);
   vec2 cell = (floor((uv - 0.5) * cells) + 0.5) / cells + 0.5;
   vec4 sum = vec4(0.0);

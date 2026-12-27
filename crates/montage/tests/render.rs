@@ -30,16 +30,24 @@ impl Stand {
             let upload = renderer.upload(WIDTH, HEIGHT, false, None);
             (id, renderer.set(&upload, &rgba))
         });
-        Some(Self { renderer, sources: sources.into() })
+        Some(Self {
+            renderer,
+            sources: sources.into(),
+        })
     }
 
     fn draw(&mut self, project: &Project, at: f64, format: Format) -> Vec<u8> {
         let sources = &self.sources;
         let mut pictures = |_: &mut Renderer, seen: &Seen| match &seen.clip.content {
-            Content::Media { media } => sources.iter().find(|it| it.0 == media).map(|it| it.1.clone()),
+            Content::Media { media } => sources
+                .iter()
+                .find(|it| it.0 == media)
+                .map(|it| it.1.clone()),
             _ => None,
         };
-        self.renderer.picture(project, at, format, &mut pictures).unwrap()
+        self.renderer
+            .picture(project, at, format, &mut pictures)
+            .unwrap()
     }
 }
 
@@ -60,10 +68,18 @@ fn scene(night: bool) -> Vec<u8> {
                 color = [1.0, 0.95, 0.75];
             }
             if v > hill {
-                color = if night { [0.1, 0.12, 0.2] } else { [0.35, 0.45, 0.2] };
+                color = if night {
+                    [0.1, 0.12, 0.2]
+                } else {
+                    [0.35, 0.45, 0.2]
+                };
             }
             if v > hill - 0.3 && (x / 20) % 3 == 0 && u < 0.6 {
-                color = if (x / 5 + y / 6) % 2 == 0 && night { [1.0, 0.75, 0.3] } else { [0.4, 0.3, 0.28] };
+                color = if (x / 5 + y / 6) % 2 == 0 && night {
+                    [1.0, 0.75, 0.3]
+                } else {
+                    [0.4, 0.3, 0.28]
+                };
             }
             rgba.extend(color.map(|part: f32| (part * 255.0).round() as u8));
             rgba.push(255);
@@ -75,7 +91,9 @@ fn scene(night: bool) -> Vec<u8> {
 fn clip(media: &str, start: f64, length: f64) -> PictureClip {
     PictureClip {
         id: media.into(),
-        content: Content::Media { media: media.into() },
+        content: Content::Media {
+            media: media.into(),
+        },
         start,
         length,
         ..Default::default()
@@ -83,13 +101,30 @@ fn clip(media: &str, start: f64, length: f64) -> PictureClip {
 }
 
 fn solid(color: &str) -> PictureClip {
-    PictureClip { id: color.into(), content: Content::Solid { color: color.into() }, length: 10.0, ..Default::default() }
+    PictureClip {
+        id: color.into(),
+        content: Content::Solid {
+            color: color.into(),
+        },
+        length: 10.0,
+        ..Default::default()
+    }
 }
 
 fn project(tracks: Vec<Vec<PictureClip>>) -> Project {
     Project {
-        canvas: Canvas { width: WIDTH, height: HEIGHT, ..Default::default() },
-        pictures: tracks.into_iter().map(|clips| PictureTrack { clips, ..Default::default() }).collect(),
+        canvas: Canvas {
+            width: WIDTH,
+            height: HEIGHT,
+            ..Default::default()
+        },
+        pictures: tracks
+            .into_iter()
+            .map(|clips| PictureTrack {
+                clips,
+                ..Default::default()
+            })
+            .collect(),
         ..Default::default()
     }
 }
@@ -98,7 +133,10 @@ fn effect(kind: &str, params: &[(&str, f32)]) -> PictureEffect {
     PictureEffect {
         kind: kind.into(),
         enabled: true,
-        params: params.iter().map(|&(id, value)| (id.to_owned(), Animated::still(value))).collect(),
+        params: params
+            .iter()
+            .map(|&(id, value)| (id.to_owned(), Animated::still(value)))
+            .collect(),
     }
 }
 
@@ -117,9 +155,13 @@ fn apart(a: &[u8], b: &[u8]) -> (f64, u8) {
 
 #[test]
 fn a_video_that_is_not_changed_stays_exactly_as_it_is() {
-    let Some(mut stand) = Stand::new() else { return };
+    let Some(mut stand) = Stand::new() else {
+        return;
+    };
     // Brightness that changes with every pixel, and colours that change slowly.
-    let mut nv12: Vec<u8> = (0..WIDTH * HEIGHT).map(|at| (60 + (at * 7 + at / WIDTH * 13) % 120) as u8).collect();
+    let mut nv12: Vec<u8> = (0..WIDTH * HEIGHT)
+        .map(|at| (60 + (at * 7 + at / WIDTH * 13) % 120) as u8)
+        .collect();
     for y in 0..HEIGHT / 2 {
         for x in 0..WIDTH / 2 {
             nv12.extend([(118 + x / 16) as u8, (134 - y / 10) as u8]);
@@ -128,32 +170,57 @@ fn a_video_that_is_not_changed_stays_exactly_as_it_is() {
     let upload = stand.renderer.upload(WIDTH, HEIGHT, true, None);
     let picture = stand.renderer.set(&upload, &nv12);
     stand.sources.push(("video", picture));
-    let result = stand.draw(&project(vec![vec![clip("video", 0.0, 1.0)]]), 0.0, Format::Nv12);
+    let result = stand.draw(
+        &project(vec![vec![clip("video", 0.0, 1.0)]]),
+        0.0,
+        Format::Nv12,
+    );
     let bright = (WIDTH * HEIGHT) as usize;
-    assert_eq!(apart(&result[..bright], &nv12[..bright]).1, 0);
+    let wrong: Vec<_> = (0..bright)
+        .filter(|&at| result[at] != nv12[at])
+        .map(|at| (at, nv12[at], result[at]))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{} {:?}",
+        wrong.len(),
+        &wrong[..8.min(wrong.len())]
+    );
     assert!(apart(&result[bright..], &nv12[bright..]).1 <= 1);
 }
 
 #[test]
 fn soft_changes_have_no_steps() {
-    let Some(mut stand) = Stand::new() else { return };
+    let Some(mut stand) = Stand::new() else {
+        return;
+    };
     let mut shown = solid("#808080");
     shown.effects = vec![effect("vignette", &[("amount", 30.0), ("softness", 100.0)])];
     let picture = stand.draw(&project(vec![vec![shown]]), 0.0, Format::Rgba);
-    // With steps, long rows of pixels would have the same value until it jumps for all of them.
+    // The brightness only grows towards the middle. Plain rounding would give long equal steps that never go
+    // back, and the pattern mixes neighbouring values where one becomes the other.
     let row: Vec<u8> = (0..WIDTH / 4).map(|x| pixel(&picture, x, 10)[1]).collect();
-    let longest = row.chunk_by(|a, b| a == b).map(<[u8]>::len).max().unwrap();
-    assert!(longest < 8, "{longest}: {row:?}");
+    let back = row.windows(2).filter(|pair| pair[1] < pair[0]).count();
+    assert!(
+        row[row.len() - 1] > row[0] + 4 && back >= 5,
+        "{back}: {row:?}"
+    );
 }
 
 #[test]
 fn things_are_where_they_should_be() {
-    let Some(mut stand) = Stand::new() else { return };
+    let Some(mut stand) = Stand::new() else {
+        return;
+    };
     let mut sign = solid("#ff0000");
     sign.scale = Animated::still(0.5);
     sign.x = Animated::still(0.25);
     sign.opacity = Animated::still(0.5);
-    let picture = stand.draw(&project(vec![vec![solid("#0000ff")], vec![sign]]), 0.0, Format::Rgba);
+    let picture = stand.draw(
+        &project(vec![vec![solid("#0000ff")], vec![sign]]),
+        0.0,
+        Format::Rgba,
+    );
     assert_eq!(pixel(&picture, 200, 90), [0, 0, 255, 255]);
     assert_eq!(pixel(&picture, 80, 44), [0, 0, 255, 255]);
     let [red, _, blue, _] = pixel(&picture, 80, 90);
@@ -164,7 +231,9 @@ fn things_are_where_they_should_be() {
 
 #[test]
 fn an_adjust_clip_changes_everything_below_and_nothing_above() {
-    let Some(mut stand) = Stand::new() else { return };
+    let Some(mut stand) = Stand::new() else {
+        return;
+    };
     let mut above = solid("#00ff00");
     above.scale = Animated::still(0.2);
     let invert = PictureClip {
@@ -173,20 +242,34 @@ fn an_adjust_clip_changes_everything_below_and_nothing_above() {
         length: 10.0,
         ..Default::default()
     };
-    let picture = stand.draw(&project(vec![vec![solid("#ff0000")], vec![invert], vec![above]]), 0.0, Format::Rgba);
+    let picture = stand.draw(
+        &project(vec![vec![solid("#ff0000")], vec![invert], vec![above]]),
+        0.0,
+        Format::Rgba,
+    );
     assert_eq!(pixel(&picture, 10, 10), [0, 255, 255, 255]);
     assert_eq!(pixel(&picture, 160, 90), [0, 255, 0, 255]);
 }
 
 #[test]
 fn transitions_begin_with_the_old_and_end_with_the_new_picture() {
-    let Some(mut stand) = Stand::new() else { return };
+    let Some(mut stand) = Stand::new() else {
+        return;
+    };
     let old = stand.draw(&project(vec![vec![clip("a", 0.0, 1.0)]]), 0.0, Format::Rgba);
     let new = stand.draw(&project(vec![vec![clip("b", 0.0, 1.0)]]), 0.0, Format::Rgba);
     let mut wrong = Vec::new();
     for spec in transition_catalog() {
-        let by = Transition { kind: spec.kind.into(), length: 1.0, ease: Ease::Linear, params: Default::default() };
-        let second = PictureClip { enter: Some(by), ..clip("b", 1.0, 2.0) };
+        let by = Transition {
+            kind: spec.kind.into(),
+            length: 1.0,
+            ease: Ease::Linear,
+            params: Default::default(),
+        };
+        let second = PictureClip {
+            enter: Some(by),
+            ..clip("b", 1.0, 2.0)
+        };
         let project = project(vec![vec![clip("a", 0.0, 1.0), second]]);
         for (at, wanted) in [(1.0, &old), (1.9998, &new)] {
             let (average, _) = apart(&stand.draw(&project, at, Format::Rgba), wanted);
@@ -200,7 +283,9 @@ fn transitions_begin_with_the_old_and_end_with_the_new_picture() {
 
 #[test]
 fn effects_that_are_turned_down_change_nothing() {
-    let Some(mut stand) = Stand::new() else { return };
+    let Some(mut stand) = Stand::new() else {
+        return;
+    };
     let plain = stand.draw(&project(vec![vec![clip("a", 0.0, 5.0)]]), 1.3, Format::Rgba);
     let mut wrong = Vec::new();
     let neutral: &[(&str, &[(&str, f32)])] = &[
@@ -217,16 +302,58 @@ fn effects_that_are_turned_down_change_nothing() {
         ("magnifier", &[("size", 0.0), ("ring", 0.0)]),
     ];
     let by_amount = [
-        "contrast", "vibrance", "bw", "sepia", "duotone", "invert", "cinematic", "vintage", "neon", "night", "bleach",
-        "dream", "thermal", "glow", "streaks", "flash", "vignette", "sparkles", "zoomblur", "sharpen", "tiltshift",
-        "shake", "zoompunch", "rgbsplit", "glitch", "halftone", "wave", "fisheye", "spotlight", "grain", "speedlines",
-        "bars", "shadow", "blurarea",
+        "contrast",
+        "vibrance",
+        "bw",
+        "sepia",
+        "duotone",
+        "invert",
+        "cinematic",
+        "vintage",
+        "neon",
+        "night",
+        "bleach",
+        "dream",
+        "thermal",
+        "glow",
+        "streaks",
+        "flash",
+        "vignette",
+        "sparkles",
+        "zoomblur",
+        "sharpen",
+        "tiltshift",
+        "shake",
+        "zoompunch",
+        "rgbsplit",
+        "glitch",
+        "halftone",
+        "wave",
+        "fisheye",
+        "spotlight",
+        "grain",
+        "speedlines",
+        "bars",
+        "shadow",
+        "blurarea",
     ];
-    let by_amount = by_amount.iter().map(|&kind| effect(kind, &[("amount", 0.0)]));
-    for effect in neutral.iter().map(|(kind, params)| effect(kind, params)).chain(by_amount) {
+    let by_amount = by_amount
+        .iter()
+        .map(|&kind| effect(kind, &[("amount", 0.0)]));
+    for effect in neutral
+        .iter()
+        .map(|(kind, params)| effect(kind, params))
+        .chain(by_amount)
+    {
         let kind = effect.kind.clone();
-        let shown = PictureClip { effects: vec![effect], ..clip("a", 0.0, 5.0) };
-        let (average, _) = apart(&stand.draw(&project(vec![vec![shown]]), 1.3, Format::Rgba), &plain);
+        let shown = PictureClip {
+            effects: vec![effect],
+            ..clip("a", 0.0, 5.0)
+        };
+        let (average, _) = apart(
+            &stand.draw(&project(vec![vec![shown]]), 1.3, Format::Rgba),
+            &plain,
+        );
         if average > 0.6 {
             wrong.push(format!("{kind}: {average:.2}"));
         }
@@ -241,7 +368,8 @@ fn fields(picture: &[u8]) -> Vec<u8> {
     for field in 0..16 * 9 {
         let (left, top) = (field % 16 * size, field / 16 * size);
         for part in 0..3 {
-            let pixels = (0..size * size).map(|at| pixel(picture, left + at % size, top + at / size)[part] as u32);
+            let pixels = (0..size * size)
+                .map(|at| pixel(picture, left + at % size, top + at / size)[part] as u32);
             fields.push((pixels.sum::<u32>() / (size * size)) as u8);
         }
     }
@@ -253,27 +381,53 @@ fn fields(picture: &[u8]) -> Vec<u8> {
 #[test]
 fn everything_looks_as_before() {
     const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/looks.json");
-    let Some(mut stand) = Stand::new() else { return };
+    let Some(mut stand) = Stand::new() else {
+        return;
+    };
     let mut looks = serde_json::Map::new();
     for spec in picture_catalog() {
-        let shown = PictureClip { effects: vec![effect(spec.kind, &[])], ..clip("a", 0.0, 5.0) };
-        let picture = stand.draw(&project(vec![vec![clip("b", 0.0, 5.0)], vec![shown]]), 0.1, Format::Rgba);
+        let shown = PictureClip {
+            effects: vec![effect(spec.kind, &[])],
+            ..clip("a", 0.0, 5.0)
+        };
+        let picture = stand.draw(
+            &project(vec![vec![clip("b", 0.0, 5.0)], vec![shown]]),
+            0.1,
+            Format::Rgba,
+        );
         looks.insert(spec.kind.into(), json!(fields(&picture)));
     }
     for spec in transition_catalog() {
-        let by = Transition { kind: spec.kind.into(), length: 1.0, ease: Ease::Linear, params: Default::default() };
-        let second = PictureClip { enter: Some(by), ..clip("b", 1.0, 2.0) };
-        let picture = stand.draw(&project(vec![vec![clip("a", 0.0, 1.0), second]]), 1.4, Format::Rgba);
+        let by = Transition {
+            kind: spec.kind.into(),
+            length: 1.0,
+            ease: Ease::Linear,
+            params: Default::default(),
+        };
+        let second = PictureClip {
+            enter: Some(by),
+            ..clip("b", 1.0, 2.0)
+        };
+        let picture = stand.draw(
+            &project(vec![vec![clip("a", 0.0, 1.0), second]]),
+            1.4,
+            Format::Rgba,
+        );
         looks.insert(format!("to {}", spec.kind), json!(fields(&picture)));
     }
     if std::env::var_os("UPDATE_LOOKS").is_some() {
-        let lines: Vec<_> = looks.iter().map(|(name, look)| format!("  {}: {look}", json!(name))).collect();
+        let lines: Vec<_> = looks
+            .iter()
+            .map(|(name, look)| format!("  {}: {look}", json!(name)))
+            .collect();
         std::fs::write(FILE, format!("{{\n{}\n}}\n", lines.join(",\n"))).unwrap();
     }
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(FILE).unwrap()).unwrap();
     let mut wrong = Vec::new();
     for (name, look) in &looks {
-        let read = |value: &Value| -> Vec<u8> { serde_json::from_value(value.clone()).unwrap_or_default() };
+        let read = |value: &Value| -> Vec<u8> {
+            serde_json::from_value(value.clone()).unwrap_or_default()
+        };
         let (now, before) = (read(look), read(&saved[name]));
         if now.len() != before.len() || apart(&now, &before).0 > 1.5 {
             wrong.push(name.as_str());
