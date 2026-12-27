@@ -75,7 +75,7 @@
   {:else}<small class="faint">…</small>{/if}
 {/snippet}
 
-<Modal title={t("editor.export")} width={560} onclose={() => (ui.exporting = false)}>
+<Modal title={t("editor.export")} width={610} onclose={() => (ui.exporting = false)}>
   <div class="row head">
     <Segments value={mode} label={t("editor.export")} options={[{ value: "send", label: t("editor.toSend") }, { value: "file", label: t("editor.asFile") }]} onchange={(value) => (mode = value)} />
     <span class="grow"></span>

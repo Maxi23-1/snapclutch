@@ -27,6 +27,8 @@ class Player {
   broken = $state(false);
   /** Goes up when a new canvas is needed, because the old one stays lost. */
   attempt = $state(0);
+  /** How often in a row it was tried without a picture coming back. */
+  #tries = 0;
   /** Goes up when a font has arrived, since texts then have another size. */
   #fonts = $state(0);
   /** Something on screen cannot be shown yet. */
@@ -63,11 +65,12 @@ class Player {
       this.#renderer = new Renderer(this.#canvas!, this.#catalog!);
     } catch {
       this.#renderer = null;
-      if (this.attempt >= MOST_TRIES) this.broken = true;
+      if (this.#tries >= MOST_TRIES) this.broken = true;
       else this.#wait();
       return;
     }
     this.lost = this.broken = false;
+    this.#tries = 0;
     this.#videos.use(this.#renderer);
     this.#titles.use(this.#renderer);
     if (editor.project) this.#renderer.prepare(editor.project);
@@ -84,7 +87,11 @@ class Player {
   #wait() {
     this.lost = true;
     clearTimeout(this.#again);
-    this.#again = setTimeout(() => this.lost && this.attempt < MOST_TRIES && this.attempt++, PATIENCE * (1 + this.attempt));
+    this.#again = setTimeout(() => {
+      if (!this.lost || this.#tries >= MOST_TRIES) return;
+      this.#tries++;
+      this.attempt++;
+    }, PATIENCE * (1 + this.#tries));
   }
   #onback = () => {
     clearTimeout(this.#again);
