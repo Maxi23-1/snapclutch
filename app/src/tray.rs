@@ -1,0 +1,253 @@
+use crate::{
+    app::{self, App},
+    util::aside,
+    window,
+};
+use serde_json::Value;
+use snapclutch_core::Action;
+use std::sync::OnceLock;
+use tauri::{
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Wry,
+};
+
+/// Language code and JSON text of every file in `app/tray`.
+static LANGUAGES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/tray_languages.rs"));
+const NAME: &str = "Snapclutch";
+
+#[derive(Default)]
+pub struct Tray(OnceLock<Items>);
+
+struct Items {
+    icon: TrayIcon<Wry>,
+    open: MenuItem<Wry>,
+    clip: MenuItem<Wry>,
+    record: MenuItem<Wry>,
+    replay: CheckMenuItem<Wry>,
+    folder: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
+}
+
+/// Words in one language, with English for whatever is missing.
+struct Words {
+    language: Value,
+    english: Value,
+}
+
+impl Words {
+    fn new(language: Option<&str>) -> Self {
+        let language = language
+            .map(str::to_owned)
+            .or_else(sys_locale::get_locale)
+            .unwrap_or_default();
+        Self {
+            language: find(&language).unwrap_or_default(),
+            english: find("en").unwrap_or_default(),
+        }
+    }
+
+    fn get(&self, name: &str) -> &str {
+        self.language[name]
+            .as_str()
+            .or(self.english[name].as_str())
+            .unwrap_or_default()
+    }
+}
+
+/// `pt-BR` finds `pt-BR.json`, or else `pt.json`.
+fn find(language: &str) -> Option<Value> {
+    let language = language.replace('_', "-");
+    let general = language.split('-').next().unwrap_or_default();
+    let exact = |wanted: &str| {
+        LANGUAGES
+            .iter()
+            .find(|(code, _)| code.eq_ignore_ascii_case(wanted))
+    };
+    // Chinese is written in two ways, which regions stand for.
+    let is_traditional = ["hant", "-tw", "-hk", "-mo"]
+        .iter()
+        .any(|mark| language.to_lowercase().contains(mark));
+    let chinese = if is_traditional { "zh-Hant" } else { "zh-Hans" };
+    let general = if general.eq_ignore_ascii_case("zh") {
+        chinese
+    } else {
+        general
+    };
+    let (_, text) = exact(&language).or_else(|| exact(general))?;
+    serde_json::from_str(text).ok()
+}
+
+/// A text for before there is a window, in the system's language.
+pub fn system_word(name: &str) -> String {
+    Words::new(None).get(name).to_owned()
+}
+
+impl App {
+    /// A text in the user's language, for everything that is not in the window.
+    pub fn word(&self, name: &str) -> String {
+        Words::new(self.settings().language.as_deref())
+            .get(name)
+            .to_owned()
+    }
+
+    pub fn create_tray(&self) -> tauri::Result<()> {
+        let handle = &self.handle;
+        let words = Words::new(self.settings().language.as_deref());
+        let item = |id: &str, word: &str| {
+            MenuItem::with_id(handle, id, words.get(word), true, None::<&str>)
+        };
+        let open = item("open", "open")?;
+        let clip = item("clip", "saveClip")?;
+        let record = item("record", "startRecording")?;
+        let replay = CheckMenuItem::with_id(
+            handle,
+            "replay",
+            words.get("replay"),
+            true,
+            false,
+            None::<&str>,
+        )?;
+        let folder = item("folder", "openFolder")?;
+        let quit = item("quit", "quit")?;
+        let line = || PredefinedMenuItem::separator(handle);
+        let menu = Menu::with_items(
+            handle,
+            &[
+                &open,
+                &line()?,
+                &clip,
+                &record,
+                &replay,
+                &line()?,
+                &folder,
+                &line()?,
+                &quit,
+            ],
+        )?;
+        let mut icon = TrayIconBuilder::with_id("main")
+            .tooltip(NAME)
+            .menu(&menu)
+            .show_menu_on_left_click(false)
+            .on_menu_event(|handle, event| {
+                app::with(handle, |app| app.use_tray(event.id().as_ref()))
+            })
+            .on_tray_icon_event(|icon, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    window::show(icon.app_handle());
+                }
+            });
+        if let Some(image) = handle.default_window_icon() {
+            icon = icon.icon(image.clone());
+        }
+        let icon = icon.build(handle)?;
+        let _ = self.tray.0.set(Items {
+            icon,
+            open,
+            clip,
+            record,
+            replay,
+            folder,
+            quit,
+        });
+        self.refresh_tray();
+        Ok(())
+    }
+
+    fn use_tray(&self, item: &str) {
+        let action = match item {
+            "open" => return self.show_window(),
+            "folder" => return self.open_clips_folder(),
+            "quit" => return self.handle.exit(0),
+            "clip" => Action::Clip,
+            "record" => Action::ToggleRecording,
+            "replay" => {
+                // The system has already flipped the check mark, whatever comes of it.
+                self.refresh_tray();
+                Action::ToggleReplay
+            }
+            _ => return,
+        };
+        // The menu lives on the main thread, and saving takes a moment.
+        let handle = self.handle.clone();
+        aside("tray", move || {
+            app::with(&handle, |app| app.act(action, None))
+        });
+    }
+
+    fn open_clips_folder(&self) {
+        let folder = self.clips_folder();
+        let opened = std::fs::create_dir_all(&folder)
+            .map_err(|error| error.to_string())
+            .and_then(|()| {
+                tauri_plugin_opener::open_path(folder, None::<&str>).map_err(|e| e.to_string())
+            });
+        if let Err(error) = opened {
+            eprintln!("could not open the folder: {error}");
+        }
+    }
+
+    /// Menus belong to the main thread, so this happens a moment later.
+    pub fn refresh_tray(&self) {
+        let update = |handle: &AppHandle| {
+            app::with(handle, |app| {
+                let Some(items) = app.tray.0.get() else {
+                    return;
+                };
+                let words = Words::new(app.settings().language.as_deref());
+                let is_recording = app.is_full_recording();
+                // These fail only if the menu is gone, and then nobody sees it.
+                let _ = items.open.set_text(words.get("open"));
+                let _ = items.clip.set_text(words.get("saveClip"));
+                let _ = items.clip.set_enabled(app.recorder.is_running());
+                let _ = items.record.set_text(words.get(if is_recording {
+                    "stopRecording"
+                } else {
+                    "startRecording"
+                }));
+                let _ = items.replay.set_text(words.get("replay"));
+                let _ = items.replay.set_checked(app.is_replay_on());
+                let _ = items.folder.set_text(words.get("openFolder"));
+                let _ = items.quit.set_text(words.get("quit"));
+                let what = app.recorded_name();
+                let tip = what.map_or(NAME.to_owned(), |what| format!("{NAME} · {what}"));
+                let _ = items.icon.set_tooltip(Some(tip));
+            })
+        };
+        let handle = self.handle.clone();
+        let _ = self.handle.run_on_main_thread(move || update(&handle));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_language_has_all_words() {
+        let english = find("en").unwrap();
+        let known = english.as_object().unwrap();
+        for (code, text) in LANGUAGES {
+            let words: Value = serde_json::from_str(text).unwrap();
+            let words = words.as_object().unwrap();
+            assert!(words.keys().eq(known.keys()), "{code}");
+            assert!(words
+                .values()
+                .all(|word| word.as_str().is_some_and(|word| !word.is_empty())));
+        }
+    }
+
+    #[test]
+    fn unknown_languages_fall_back_to_english() {
+        assert_eq!(Words::new(Some("xx-YY")).get("quit"), "Quit");
+        assert_eq!(Words::new(Some("en_GB")).get("saveClip"), "Save clip");
+        assert_eq!(Words::new(Some("en")).get("nothing"), "");
+        assert_ne!(find("zh-TW"), find("zh-CN"));
+        assert_eq!(find("zh-TW"), find("zh-Hant"));
+    }
+}
