@@ -23,7 +23,7 @@ export const albumItems = (ids: Id[]): MenuItem[] => [
   { label: t("album.new"), icon: "plus", divided: app.albums.length > 0, run: () => newAlbum(ids) },
 ];
 
-const gameItems = (ids: Id[]): MenuItem[] => {
+export const gameItems = (ids: Id[]): MenuItem[] => {
   const same = (game: Id | null) => clipsOf(ids).every((clip) => clip.game === game);
   const put = (game: Id | null) => ids.forEach((id) => updateClip(id, { game }));
   return [
