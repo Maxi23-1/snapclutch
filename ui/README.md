@@ -24,13 +24,25 @@ Svelte 5 with runes, Vite and TypeScript. `bun install`, then:
 
 ## The look
 
-The picture is what counts, so everything around it is grey and quiet. From dark to light: `--stage` lies under
-pictures, `--chrome` is the frame of the window, `--card` for groups and floating panels, `--raised` for buttons and
-fields, `--hover` for what the pointer is on.
+The picture is the brightest thing. Around it the surfaces are dark and plain, and colour says what something is or
+that it is on. From dark to light: `--stage` lies under pictures, `--chrome` is the frame of the window, `--card` for
+groups, clips and floating panels, `--raised` for buttons and fields, `--hover` for what the pointer is on.
 
-- `--accent` means one of four things: recording, the main action, the playhead, what is selected. Nothing else.
-  As text use `--accent-text`, as a line or ring `--accent-line`, on top of it `--on-accent`. They follow whatever
-  colour the user picks and stay readable in both themes.
+- The accent is for what is on, chosen or the main thing to do: `--accent` fills buttons, with `--on-accent` on top.
+  `--accent-fill` fills bars, sliders and switches, `--accent-line` is for lines and rings, `--accent-text` for words
+  and icons, `--accent-soft` lies behind an entry that is chosen. All follow the colour that the user picks and stay
+  readable in both themes.
+- Kinds of things have a fixed colour, the same everywhere, for their icon, their marks or a soft tint. Never for a
+  whole area, and never for something that is not of that kind.
+  `--clip` (follows the accent), `--recording` red, `--marker` violet, `--shot` blue for screenshots, `--export` green
+  blue for finished videos, `--import` pink for what came from elsewhere, `--star` for favourites. The sounds of a
+  clip: `--game` green, `--mic` rose, `--system` blue, `--app` violet. `lib/colours.ts` has them with their icons, by
+  the kind of a clip and by the role of a sound. On top of a picture put them into something with the class
+  `on-picture`, which is dark in both themes.
+- `.tile` is an icon on a soft square of its colour: `<span class="tile" style:--tint="var(--shot)">`.
+- A game lends its colour to what belongs to it: `tintOf(id)` from `lib/tint.svelte.ts` answers with `--tint` and
+  `--tint-ink` for `style`, made from its icon and fit for both themes. Mix it into a surface, at most a fifth.
+- `Slider`, `Ticks` and `Wave` take the colour of a sound through `colour="--mic"`.
 - Text: `--text`, `--dim` for what comes second, `--faint` for labels and numbers. Errors `--bad`, success `--good`.
 - Corners `--r1` (buttons), `--r2` (pictures, cards), `--r3` (dialogs), all scaled by the user. Heights `--control`
   and `--row`, distance `--gap`, all smaller in the compact form.
@@ -40,10 +52,11 @@ fields, `--hover` for what the pointer is on.
 - `.num` for every number that changes or stands in a column. `.cut` shortens with dots. `.mirror` turns arrows round
   for languages that are read from the right. Use `inline-start` and `inline-end`, never left and right, except on
   timelines, which always run from left to right (`dir="ltr"`).
+- The font is Inter, 14 px as the base. Headings are a little tighter, set in `app.css`.
 - Icons: a grid of 20, lines of 1.6 with square ends, added to `Icon.svelte`.
 
 Classes in `app.css`: `.btn` with `.main` `.bare` `.danger` `.icon` `.big`, `.field`, `.item`, `.label`, `.row`,
-`.grow`, `.dim` `.faint` `.minor`.
+`.grow`, `.dim` `.faint` `.minor`, `.tile`, `.on-picture`.
 
 Parts: `Toggle`, `Slider`, `Select`, `Segments`, `Num`, `Keys`, `Ticks`, `Modal`, `Popover`, `Empty`, `GameIcon`,
 `Tour`, `tip()` for tooltips, `openMenu()` and `openContextMenu()`, `confirm()` and `askName()` for questions.

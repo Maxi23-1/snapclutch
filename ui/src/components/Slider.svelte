@@ -8,6 +8,7 @@
     text,
     reset,
     disabled = false,
+    colour,
     oninput,
     onchange,
   }: {
@@ -21,6 +22,8 @@
     /** A double click returns here. */
     reset?: number;
     disabled?: boolean;
+    /** Name of a colour in app.css, for the volume of one of the sounds. Otherwise the accent. */
+    colour?: string;
     /** While it moves. */
     oninput: (value: number) => void;
     /** When it was let go. */
@@ -31,7 +34,7 @@
   const mark = $derived(reset === undefined || reset <= min || reset >= max ? null : (reset - min) / (max - min));
 </script>
 
-<span class="slider" style:--share={share} style:--mark={mark ?? 0}>
+<span class="slider" style:--share={share} style:--mark={mark ?? 0} style:--fill="var({colour ?? "--accent-fill"})">
   {#if mark !== null}<i></i>{/if}
   <input
     type="range"
@@ -91,7 +94,7 @@
   input::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 2px;
-    background: linear-gradient(to var(--towards), var(--text) var(--at), var(--hover) var(--at));
+    background: linear-gradient(to var(--towards), var(--fill) var(--at), var(--hover) var(--at));
   }
   input::-webkit-slider-thumb {
     -webkit-appearance: none;

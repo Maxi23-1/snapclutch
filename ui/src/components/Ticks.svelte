@@ -6,6 +6,7 @@
     height = 8,
     label,
     alive = false,
+    colour,
   }: {
     /** 0 to 1, or `null` while it is not known. */
     value: number | null;
@@ -15,6 +16,8 @@
     label?: string;
     /** Moves on slowly between two reports. */
     alive?: boolean;
+    /** Name of a colour in app.css, instead of a tone. */
+    colour?: string;
   } = $props();
 </script>
 
@@ -26,7 +29,7 @@
   aria-label={label}
   aria-valuenow={value === null ? undefined : Math.round(value * 100)}
 >
-  <i style:transform={value === null ? undefined : `scaleX(${Math.min(1, Math.max(0, value))})`}></i>
+  <i style:background={colour && `var(${colour})`} style:transform={value === null ? undefined : `scaleX(${Math.min(1, Math.max(0, value))})`}></i>
 </div>
 
 <style>
@@ -41,7 +44,7 @@
   i {
     position: absolute;
     inset: 0;
-    background: var(--accent-line);
+    background: var(--accent-fill);
     transform-origin: left;
   }
   :global([dir="rtl"]) i {

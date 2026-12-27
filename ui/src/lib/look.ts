@@ -46,7 +46,7 @@ export function inkOn(hex: string): string {
 }
 
 // The brightest and the darkest ground that text can lie on, from app.css.
-const GROUND = { dark: "#222427", light: "#e4e7e8" };
+const GROUND = { dark: "#212326", light: "#e0e4e6" };
 
 const systemLight = matchMedia("(prefers-color-scheme: light)");
 let current: Settings | null = null;
@@ -66,6 +66,8 @@ export function applyLook(settings: Settings) {
     "--on-accent": inkOn(accent),
     "--accent-text": readable(accent, GROUND[theme], 4.5),
     "--accent-line": readable(accent, GROUND[theme], 3),
+    // Bars and switches show their state by their shape too, so they may stay closer to the colour itself.
+    "--accent-fill": readable(accent, GROUND[theme], 1.9),
   })) {
     root.style.setProperty(name, value);
   }

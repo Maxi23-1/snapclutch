@@ -69,9 +69,12 @@
   button:hover {
     color: var(--text);
   }
+  [aria-checked="true"].icon {
+    color: var(--accent-text);
+  }
   [aria-checked="true"] {
-    background: var(--card);
+    background: var(--accent-soft);
     color: var(--text);
-    box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgb(0 0 0 / 0.18);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-line) 55%, transparent);
   }
 </style>

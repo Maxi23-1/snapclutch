@@ -26,11 +26,12 @@
       background var(--quick);
   }
   [aria-checked="true"] {
-    background: var(--text);
-    box-shadow: none;
+    background: var(--accent-fill);
+    /* In a light window a light colour alone would not show where it ends. */
+    box-shadow: inset 0 0 0 1px var(--accent-line);
   }
   [aria-checked="true"] i {
-    background: var(--stage);
+    background: var(--on-accent);
     transform: translateX(calc(16px * var(--side)));
   }
   button:disabled {

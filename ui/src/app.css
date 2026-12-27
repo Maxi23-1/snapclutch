@@ -3,11 +3,11 @@
 
 :root {
   /* From the darkest, where pictures lie, to the lightest, what the pointer is on. */
-  --stage: #0b0c0d;
-  --chrome: #141517;
-  --card: #191b1d;
-  --raised: #222427;
-  --hover: #2c2f33;
+  --stage: #060607;
+  --chrome: #121314;
+  --card: #17181a;
+  --raised: #212326;
+  --hover: #2b2d31;
   --line: rgb(255 255 255 / 0.08);
   --edge: rgb(255 255 255 / 0.14);
   --text: #f0f1f1;
@@ -24,6 +24,26 @@
   --on-accent: #191203;
   --accent-text: #e8a401;
   --accent-line: #e8a401;
+  --accent-fill: #e8a401;
+  /* Behind what is chosen or on. Text and `--accent-text` can be read on it. */
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, var(--chrome));
+
+  /* Kinds of things always have the same colour, whatever accent is chosen. A clip is the exception: it is ours. */
+  --clip: var(--accent-line);
+  --recording: #ff655a;
+  --marker: #b298f9;
+  --shot: #60b6fa;
+  --export: #56d0af;
+  --import: #f38abe;
+  --star: #f9c635;
+  /* The sounds of a clip. */
+  --game: #69d67e;
+  --mic: #f98696;
+  --system: #58c2ee;
+  --app: #c794f2;
+  /* How light and how strong the colour of a game's icon becomes, see `lib/tint.svelte.ts`. */
+  --tint-light: 0.76;
+  --tint-text: 0.82;
 
   /* 0 to 1, from the settings. */
   --round: 0.6;
@@ -48,19 +68,31 @@
 }
 
 :root[data-theme="light"] {
-  --stage: #f7f8f8;
-  --chrome: #e9ebec;
+  --stage: #f3f5f5;
+  --chrome: #e8ebec;
   --card: #ffffff;
-  --raised: #e4e7e8;
-  --hover: #d6dadc;
+  --raised: #e0e4e6;
+  --hover: #d2d7da;
   --line: rgb(16 20 24 / 0.11);
   --edge: rgb(16 20 24 / 0.2);
   --text: #16181a;
   --dim: #50565c;
-  --faint: #656b72;
+  --faint: #5f656c;
   --bad: #b8301b;
   --bad-fill: #c83a24;
   --good: #1b7a3b;
+  --recording: #c52c2a;
+  --marker: #7447c8;
+  --shot: #096ead;
+  --export: #04755d;
+  --import: #b5347d;
+  --star: #8d6d01;
+  --game: #137b33;
+  --mic: #c72c53;
+  --system: #067092;
+  --app: #873fbb;
+  --tint-light: 0.6;
+  --tint-text: 0.44;
   --shade: rgb(30 34 38 / 0.62);
   --shadow: 0 16px 44px rgb(25 32 38 / 0.2), 0 2px 6px rgb(25 32 38 / 0.12);
   color-scheme: light;
@@ -74,6 +106,16 @@
 
 :root[dir="rtl"] {
   --side: -1;
+}
+
+/* Signs on top of a picture lie on something dark in both themes. */
+.on-picture {
+  --recording: #ff655a;
+  --marker: #b298f9;
+  --shot: #60b6fa;
+  --export: #56d0af;
+  --import: #f38abe;
+  --star: #f9c635;
 }
 
 /* Until the settings are known, the window shows its own background, which has the right colour. */
@@ -303,6 +345,18 @@ h3 {
 .item[aria-current] {
   color: var(--text);
   background: var(--raised);
+}
+
+/* An icon on a soft square of its colour: `style:--tint="var(--shot)"`. */
+.tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r1);
+  background: color-mix(in srgb, var(--tint, var(--accent-line)) 17%, transparent);
+  color: var(--tint, var(--accent-text));
 }
 
 .label {

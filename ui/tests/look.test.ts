@@ -4,8 +4,8 @@ mock.module("../src/lib/bridge", () => ({ setZoom: async () => {} }));
 globalThis.matchMedia ??= (() => ({ matches: false, addEventListener() {} })) as never;
 const { ACCENTS, contrast, inkOn, readable } = await import("../src/lib/look");
 
-const DARK = "#222427";
-const LIGHT = "#e4e7e8";
+const DARK = "#212326";
+const LIGHT = "#e0e4e6";
 
 test("every accent stays readable as text, as a line and under text", () => {
   for (const colour of [...ACCENTS, "#000000", "#ffffff", "#0000ff", "#ffff00"]) {
@@ -32,6 +32,11 @@ test("the greys of app.css can be read where they are used", async () => {
       expect(contrast(of("faint"), of(ground))).toBeGreaterThanOrEqual(4.5);
       expect(contrast(of("bad"), of(ground))).toBeGreaterThanOrEqual(4.5);
       expect(contrast(of("good"), of(ground))).toBeGreaterThanOrEqual(4.5);
+    }
+    // Fixed colours stand for something, as icons everywhere and as words on a card.
+    for (const name of ["recording", "marker", "shot", "export", "import", "star", "game", "mic", "system", "app"]) {
+      expect(contrast(of(name), of("raised"))).toBeGreaterThanOrEqual(3);
+      expect(contrast(of(name), of("card"))).toBeGreaterThanOrEqual(4.5);
     }
   }
 });
