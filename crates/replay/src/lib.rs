@@ -3,7 +3,20 @@
 
 pub use snapclutch_core as core;
 
+mod bits;
+mod boxes;
+mod clip;
+mod config;
+mod lane;
+mod movie;
+mod nal;
+mod pool;
+mod quiet;
 mod replay;
+mod ring;
+#[cfg(test)]
+mod tests;
+mod track;
 mod writer;
 
 pub use replay::{Replay, Snapshot};
