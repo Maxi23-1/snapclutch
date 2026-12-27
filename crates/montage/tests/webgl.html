@@ -1,0 +1,160 @@
+<!doctype html>
+<meta charset="utf-8" />
+<pre id="out">nothing happened</pre>
+<script>
+  // The smallest program that follows PREVIEW.md. `tests/webgl.rs` fills in what to draw and compares the
+  // pictures with those of the export.
+  const input = /*INPUT*/ null;
+  const { width, height } = input;
+  const canvas = document.createElement("canvas");
+  Object.assign(canvas, { width, height });
+  const gl = canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: true });
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const isDeep = gl.getExtension("EXT_color_buffer_float");
+  const problems = [];
+
+  function shader(type, text) {
+    const it = gl.createShader(type);
+    gl.shaderSource(it, text);
+    gl.compileShader(it);
+    if (!gl.getShaderParameter(it, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(it));
+    return it;
+  }
+  const programs = new Map();
+  function program(text) {
+    if (!programs.has(text)) {
+      const it = gl.createProgram();
+      gl.attachShader(it, shader(gl.VERTEX_SHADER, input.vertex));
+      gl.attachShader(it, shader(gl.FRAGMENT_SHADER, input.prelude + text));
+      gl.linkProgram(it);
+      if (!gl.getProgramParameter(it, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(it));
+      gl.useProgram(it);
+      for (let i = 0; i < 4; i++) gl.uniform1i(gl.getUniformLocation(it, "t" + i), i);
+      programs.set(text, { it, data: gl.getUniformLocation(it, "u") });
+    }
+    return programs.get(text);
+  }
+  function texture(w, h, levels, bytes) {
+    const it = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, it);
+    gl.texStorage2D(gl.TEXTURE_2D, levels, !bytes && isDeep ? gl.RGBA16F : gl.RGBA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (bytes) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    return { it, w, h };
+  }
+  const buffer = gl.createFramebuffer();
+  const nothing = texture(1, 1, 1);
+  const levels = Math.min(8, Math.max(1, Math.floor(Math.log2(Math.max(1, Math.min(width, height) >> 1))) - 2));
+  function numbers(w = width, h = height) {
+    const data = new Float32Array(32);
+    data.set([w, h, 0, levels]);
+    data.set([0.5, 0.5, 1, 1], 8);
+    return data;
+  }
+  function draw(text, target, level, pictures, data) {
+    const { it, data: at } = program(text);
+    gl.useProgram(it);
+    gl.uniform4fv(at, data);
+    for (let i = 0; i < 4; i++) {
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, (pictures[i] ?? nothing).it);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target && buffer);
+    if (target) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.it, level);
+    gl.viewport(0, 0, data[0], data[1]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  function reduced(picture) {
+    let [w, h] = [Math.max(1, width >> 1), Math.max(1, height >> 1)];
+    const copies = texture(w, h, levels);
+    const limit = (base, max) => {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, copies.it);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, base);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, max);
+    };
+    let from = [width, height];
+    for (let level = 0; level < levels; level++) {
+      const data = numbers(w, h);
+      data.set(from, 12);
+      if (level) limit(level - 1, level - 1);
+      draw(input.stages.reduce, copies, level, [level ? copies : picture], data);
+      from = [w, h];
+      [w, h] = [Math.max(1, w >> 1), Math.max(1, h >> 1)];
+    }
+    limit(0, levels - 1);
+    return copies;
+  }
+  const layer = () => texture(width, height, 1);
+  function placed(source, place = [0.5, 0.5, 1, 1], turn = 0, rest = []) {
+    const [target, data] = [layer(), numbers()];
+    data.set(place, 8);
+    data[7] = turn;
+    data.set([source.w, source.h], 12);
+    data.set(rest, 16);
+    draw(input.stages.place, target, 0, [source], data);
+    return target;
+  }
+  function blended(below, above, opacity = 1, mode = 0) {
+    const [target, data] = [layer(), numbers()];
+    data.set([opacity, mode], 16);
+    draw(input.stages.blend, target, 0, [below, above], data);
+    return target;
+  }
+  function effect(test, first) {
+    let now = first;
+    for (let pass = 0; pass < test.passes; pass++) {
+      const [target, data] = [layer(), numbers()];
+      data[2] = pass;
+      data.set([test.time, test.length], 4);
+      data.set(test.place, 8);
+      data[7] = test.turn;
+      data.set(test.values, 16);
+      const copies = test.blur && pass + 1 === test.passes ? reduced(now) : null;
+      draw(test.shader, target, 0, [now, first, copies], data);
+      now = target;
+    }
+    return now;
+  }
+  function transition(test, a, b) {
+    const [target, data] = [layer(), numbers()];
+    data.set([test.time, test.length, test.progress], 4);
+    data.set(test.values, 16);
+    const copies = test.blur ? [reduced(a), reduced(b)] : [];
+    draw(test.shader, target, 0, [a, b, ...copies], data);
+    return target;
+  }
+  const bytes = (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+  const encoded = (list) => btoa(Array.from(list, (byte) => String.fromCharCode(byte)).join(""));
+
+  const results = {};
+  try {
+    const [a, b] = input.pictures.map((it) => texture(it.width, it.height, 1, bytes(it.rgba)));
+    const black = texture(1, 1, 1, new Uint8Array([0, 0, 0, 255]));
+    for (const test of input.tests) {
+      try {
+        const first = placed(a, test.place, test.turn, test.cut);
+        const layerNow = test.is === "effect" ? effect(test, first) : test.is === "transition" ? transition(test, placed(a), placed(b)) : first;
+        let done = blended(placed(test.is === "blend" ? b : black), layerNow, 1, test.mode);
+        // Rows go upwards on the canvas, and `readPixels` starts at the bottom, so this is the right way round.
+        draw(input.stages.screen, null, 0, [done], numbers());
+        const pixels = new Uint8Array(width * height * 4);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        const rows = [];
+        for (let y = height - 1; y >= 0; y--) rows.push(...pixels.subarray(y * width * 4, (y + 1) * width * 4));
+        results[test.name] = encoded(rows);
+        const error = gl.getError();
+        if (error) problems.push(`${test.name}: error ${error}`);
+      } catch (error) {
+        problems.push(`${test.name}: ${error.message}`);
+      }
+    }
+  } catch (error) {
+    problems.push(String(error));
+  }
+  document.getElementById("out").textContent = "RESULT" + JSON.stringify({ problems, results, isDeep: !!isDeep }) + "END";
+</script>

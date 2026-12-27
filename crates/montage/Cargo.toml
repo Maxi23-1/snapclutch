@@ -13,3 +13,17 @@ snapclutch-media = { workspace = true }
 snapclutch-studio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+bytemuck = { version = "1", features = ["derive"] }
+png = "0.18"
+
+[dev-dependencies]
+naga = { version = "31", features = ["glsl-in"] }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "glsl", "dx12"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "glsl", "metal"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "glsl", "vulkan"] }

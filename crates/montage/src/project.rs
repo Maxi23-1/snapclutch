@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use snapclutch_studio::Track as SoundTrack;
 use std::collections::BTreeMap;
 
-/// Raise it when a saved project needs to be converted, and convert it in `Project::upgrade`.
+/// Raise it when a saved project needs to be converted, and convert it in `Project::read`.
 pub const VERSION: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -99,7 +99,8 @@ pub enum Content {
     Text(Text),
     /// `#rrggbb`
     Solid { color: String },
-    /// Applies its effects to everything below it.
+    /// The picture of everything below it. It is placed like any other, so its effects and its zoom apply
+    /// to all of it.
     Adjust,
 }
 
@@ -138,7 +139,7 @@ pub enum Fit {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 pub enum Blend {
     #[default]
     Normal,
@@ -146,6 +147,9 @@ pub enum Blend {
     Multiply,
     Screen,
     Overlay,
+    SoftLight,
+    Lighten,
+    Darken,
     Difference,
 }
 
@@ -181,6 +185,8 @@ pub enum Ease {
     /// Goes a little too far and comes back.
     Back,
     Bounce,
+    /// Swings around the next value before it rests.
+    Elastic,
 }
 
 /// Parameters that are not listed use the default of the catalog.
@@ -198,6 +204,11 @@ pub struct Transition {
     pub kind: String,
     /// Seconds.
     pub length: f64,
+    #[serde(default)]
+    pub ease: Ease,
+    /// What is not listed uses the default of the catalog.
+    #[serde(default)]
+    pub params: BTreeMap<String, f32>,
 }
 
 /// A file that clips are cut from. It stays where it is; only downloads and drops from the clipboard are
@@ -211,6 +222,7 @@ pub struct Media {
     /// `video`, `image` or `audio`.
     pub kind: String,
     pub duration: f64,
+    /// 0 if it is not known, or if there is nothing to see.
     pub width: u32,
     pub height: u32,
     pub fps: f32,

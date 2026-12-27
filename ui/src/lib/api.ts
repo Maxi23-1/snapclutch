@@ -146,11 +146,11 @@ export interface Settings {
 
 // crates/montage and crates/studio --------------------------------------------------------------------
 
-export type Ease = "hold" | "linear" | "in" | "out" | "inOut" | "back" | "bounce";
+export type Ease = "hold" | "linear" | "in" | "out" | "inOut" | "back" | "bounce" | "elastic";
 export interface Key { at: number; value: number; ease: Ease }
 export interface Animated { value: number; keys: Key[] }
-export type Blend = "normal" | "add" | "multiply" | "screen" | "overlay" | "difference";
-export interface Transition { kind: string; length: number }
+export type Blend = "normal" | "add" | "multiply" | "screen" | "overlay" | "softLight" | "lighten" | "darken" | "difference";
+export interface Transition { kind: string; length: number; ease: Ease; params: Record<string, number> }
 export interface PictureEffect { kind: string; enabled: boolean; params: Record<string, Animated> }
 
 export interface TextContent {
@@ -264,20 +264,37 @@ export interface ParamSpec {
   max: number;
   default: number;
   step: number;
+  /** `color` is a colour as one number, 0xRRGGBB. `%` and `°` are for reading, the project holds the number itself. */
   unit: string;
   scale: "linear" | "log";
   choices: string[];
 }
 export interface EffectSpec { kind: string; name: string; about: string; group: string; params: ParamSpec[] }
-/** A picture effect or transition. `shader` is the body that `ui/src/editor/gl` and the export both run. */
-export interface ShaderSpec extends EffectSpec { shader: string }
+/**
+ * A picture effect or transition. `prelude + shader` is a whole WebGL 2 fragment shader. The export runs the same
+ * body. `crates/montage/PREVIEW.md` says how to feed it.
+ */
+export interface ShaderSpec extends EffectSpec {
+  shader: string;
+  /** How often it is drawn, each time over what came out before. */
+  passes: number;
+  /** It needs the blurred copies of its picture, made with `stages.reduce`. */
+  blur: boolean;
+}
+/** Several effects that make a look. */
+export interface PicturePreset { id: string; name: string; group: string; about: string; effects: PictureEffect[] }
 export interface Catalog {
   sounds: EffectSpec[];
   soundPresets: { id: string; name: string; group: string; effects: EffectConfig[] }[];
   pictures: ShaderSpec[];
   transitions: ShaderSpec[];
-  /** Goes before every shader body. */
+  picturePresets: PicturePreset[];
+  /** Goes before every fragment shader here. */
   prelude: string;
+  /** The vertex shader for all of them. It needs no buffers: draw three vertices as triangles. */
+  vertex: string;
+  /** What is drawn besides effects: a picture onto its layer, a layer onto the canvas, blurred copies, the background. */
+  stages: { place: string; blend: string; reduce: string; backdrop: string; screen: string };
 }
 
 // crates/sources --------------------------------------------------------------------------------------
@@ -456,8 +473,12 @@ export interface Commands {
   project_add: [{ from: { type: "file"; path: string } | { type: "clip"; id: Id } | { type: "hit"; hit: Hit; video: boolean } }, Media];
   project_play: [{ at: number; from: number | null; to: number | null; looped: boolean }, void];
   project_pause: [{}, void];
-  /** Pictures that the window drew, by the clip they belong to. PNG as base64. */
-  project_raster: [{ clip: Id; frame: number; png: string }, void];
+  /**
+   * Pictures that the window drew, by the clip they belong to. PNG as base64. `frame` counts canvas frames since the
+   * start of the clip, and a picture is shown until the next one, so a still text needs only frame 0. `density` is how
+   * many pixels it has for each pixel of the canvas.
+   */
+  project_raster: [{ clip: Id; frame: number; density: number; png: string }, void];
   project_export: [{ from: number | null; to: number | null; output: Output }, Id];
   project_plan_fit: [{ from: number | null; to: number | null; targetMb: number }, FitPlan];
   /** Works on a stretch of a sound and leaves the result in a new recording. */
