@@ -361,7 +361,14 @@ export interface Recording {
   stats: CaptureStats | null;
 }
 
-export interface GameInfo extends GameProfile { clips: number; running: boolean; lastPlayed: Moment | null; icon: string | null }
+export interface GameInfo extends GameProfile {
+  clips: number;
+  running: boolean;
+  lastPlayed: Moment | null;
+  icon: string | null;
+  /** Events that this game can report. `events` holds the ones that are switched on. */
+  offers: string[];
+}
 export interface Album { id: Id; name: string }
 export interface Storage { clipsBytes: number; trashBytes: number; cacheBytes: number; freeBytes: number; totalBytes: number; folder: string }
 
@@ -421,7 +428,17 @@ export interface Commands {
   running_programs: [{}, { program: string; name: string; icon: string | null }[]];
 
   /** A trimmed, unedited clip. */
-  quick_export: [{ id: Id; from: number; to: number; output: Output }, Id];
+  quick_export: [
+    {
+      id: Id;
+      from: number;
+      to: number;
+      output: Output;
+      /** How loud each sound is, by its place in the file. 1 is unchanged, `null` leaves all as they are. */
+      volumes: number[] | null;
+    },
+    Id,
+  ];
   /** Without `from` and `to` the whole clip. */
   plan_fit: [{ id: Id; from: number | null; to: number | null; targetMb: number }, FitPlan];
   cancel_job: [{ id: Id }, void];
@@ -451,6 +468,8 @@ export interface Commands {
   sources: [{}, SourceInfo[]];
   search: [{ source: SourceId; query: string; page: number }, SearchPage];
   resolve: [{ url: string }, { title: string; hits: Hit[] }];
+  /** Fetches a hit without `audioUrl`, or its video, to a temporary place. Answers with an {@link Address}. */
+  preview: [{ hit: Hit; video: boolean }, Address];
   /** Into the library. */
   download: [{ hit: Hit; video: boolean }, Id];
   install_tools: [{}, Id];
@@ -483,7 +502,8 @@ export interface Events {
  * - `clip-thumb/<id>`              a JPEG, 480 wide
  * - `media/<id>`                   what the editor previews: the file itself or a lighter copy, with ranges
  * - `strip/<id>?count=N&height=H`  N pictures from start to end next to each other in one JPEG. `clip:<id>` or `media:<id>`
- * - `wave/<media>.<stream>?from=&to=&count=`  peaks as i16 pairs, little endian
+ * - `clip-sound/<id>.<stream>`     one sound of a library clip by itself, with ranges. A web view only plays the first
+ * - `wave/<media>.<stream>?from=&to=&count=`  peaks as i16 pairs, little endian. Also `wave/clip:<id>.<stream>`
  * - `icon/<game>`                  PNG
  */
 export type Address = string;
