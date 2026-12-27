@@ -21,11 +21,12 @@
   // Everything but the library is loaded when it is opened.
   const PAGES = {
     editor: () => import("./views/Editor.svelte"),
+    image: () => import("./views/Image.svelte"),
     games: () => import("./views/Games.svelte"),
     discover: () => import("./views/Discover.svelte"),
     settings: () => import("./views/Settings.svelte"),
   };
-  const RAIL: Page[] = ["library", "editor", "games", "discover", "settings"];
+  const RAIL: Page[] = ["library", "editor", "image", "games", "discover", "settings"];
 
   let dropping = $state(false);
 
@@ -44,7 +45,7 @@
     if (event.defaultPrevented || !app.settings.welcomed) return;
     const command = commandKey(event);
     if (command && event.code === "KeyK") app.finding = !app.finding;
-    else if (command && /^Digit[1-5]$/.test(event.code)) nav.open(RAIL[Number(event.code.slice(5)) - 1]);
+    else if (command && /^Digit[1-6]$/.test(event.code)) nav.open(RAIL[Number(event.code.slice(5)) - 1]);
     else if (command && event.code === "Comma") nav.open("settings");
     else if (event.altKey && event.key === "ArrowLeft") nav.back();
     else if (event.altKey && event.key === "ArrowRight") nav.forward();

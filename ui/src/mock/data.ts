@@ -95,7 +95,7 @@ export function makeClip(id: string, gameId: string | null, kind: ClipKind, crea
     favorite: random() < 0.14,
     albums: albums.filter(() => random() < 0.09).map((album) => album.id),
     trashed: null,
-    markers: kind === "recording" ? [{ at: duration * 0.22, label: "" }, { at: duration * 0.61, label: "Second try" }] : random() < 0.12 ? [{ at: duration * 0.7, label: "" }] : [],
+    markers: kind === "recording" ? [{ at: duration * 0.22, label: "" }, { at: duration * 0.4, label: "The jump", color: 2 }, { at: duration * 0.61, label: "Second try", color: 3 }] : random() < 0.12 ? [{ at: duration * 0.7, label: "" }] : [],
     project: null,
   };
 }
@@ -165,10 +165,12 @@ export const settings: Settings = {
     { action: "toggleRecording", keys: "Alt+F7", gesture: "tap", seconds: null },
     { action: "screenshot", keys: "F7", gesture: "tap", seconds: null },
     { action: "bookmark", keys: "Alt+F8", gesture: "tap", seconds: null },
+    { action: "snip", keys: "Shift+F7", gesture: "tap", seconds: null },
   ],
   sound: true,
   soundVolume: 0.6,
   notice: true,
+  screenshots: { copy: true, save: true, after: "preview", format: "png", magnifier: true },
   voice: {
     enabled: false,
     phrases: [

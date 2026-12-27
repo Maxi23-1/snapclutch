@@ -27,8 +27,10 @@ export const TRACKS: Record<AudioRole, Sign> = {
 export const ACTIONS: Record<Action, Sign> = {
   clip: { icon: "clip", colour: "--clip" },
   toggleRecording: { icon: "recording", colour: "--recording" },
+  pauseRecording: { icon: "pause", colour: "--recording" },
   bookmark: { icon: "marker", colour: "--marker" },
   screenshot: { icon: "screenshot", colour: "--shot" },
+  snip: { icon: "snip", colour: "--shot" },
   toggleReplay: { icon: "replay", colour: "--clip" },
   toggleMic: { icon: "mic", colour: "--mic" },
   openWindow: { icon: "library", colour: "--dim" },

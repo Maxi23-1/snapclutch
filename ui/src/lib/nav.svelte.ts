@@ -2,13 +2,13 @@
 
 import type { Id } from "./api";
 
-export type Page = "library" | "editor" | "games" | "discover" | "settings";
+export type Page = "library" | "editor" | "image" | "games" | "discover" | "settings";
 
 export interface Route {
   page: Page;
   /** Library: `all`, `favorites`, `recordings`, `screenshots`, `exports`, `trash` or `album:<id>`. */
   shelf?: string;
-  /** Library: the clip that is open over it. */
+  /** Library: the clip that is open over it. Image: the picture that is open. */
   clip?: Id;
   game?: Id;
   /** Settings: a section, and the setting in it to point at. */

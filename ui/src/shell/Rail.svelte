@@ -9,6 +9,7 @@
   const PAGES: [Page, IconName][] = [
     ["library", "library"],
     ["editor", "editor"],
+    ["image", "brush"],
     ["games", "games"],
     ["discover", "discover"],
     ["settings", "settings"],

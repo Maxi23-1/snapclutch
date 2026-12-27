@@ -40,7 +40,8 @@ export interface CaptureStats {
 
 export type ClipKind = "replay" | "recording" | "export" | "imported" | "screenshot";
 export interface TrackInfo { index: number; role: AudioRole | null; name: string }
-export interface Marker { at: number; label: string }
+/** `color` picks one of the colours for bookmarks. The first one is used without it. */
+export interface Marker { at: number; label: string; color?: number }
 
 export interface LibraryClip {
   id: Id;
@@ -589,5 +590,7 @@ export interface Events {
  * - `clip-sound/<id>.<stream>`     one sound of a library clip by itself, with ranges. A web view only plays the first
  * - `wave/<media>.<stream>?from=&to=&count=`  peaks as i16 pairs, little endian. Also `wave/clip:<id>.<stream>`
  * - `icon/<game>`                  PNG
+ * - `picture/<id>`                 a picture from `image_fetch`, until the app ends
+ * - `original/<id>`                the file of a picture before its first change, for the layers to lie on
  */
 export type Address = string;

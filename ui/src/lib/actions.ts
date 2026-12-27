@@ -29,6 +29,14 @@ export async function takeScreenshot() {
   if (clip) toast(t("clip.screenshotSaved"), { tone: "good", action: { label: t("action.open"), run: () => openClip(clip.id) } });
 }
 
+/** Opens the tool over the whole screen. What becomes of the picture is up to the settings. */
+export const snip = () => attempt(call("snip"));
+
+export const pauseRecording = (paused: boolean) => attempt(call("pause_recording", { paused }));
+export async function addMarker() {
+  if ((await attempt(call("add_marker", { label: "" }).then(() => true))) === true) toast(t("clip.marked"));
+}
+
 // Going to a clip --------------------------------------------------------------------------------------
 
 export function openClip(id: Id) {
@@ -42,6 +50,9 @@ export async function openInEditor(clip: LibraryClip) {
   app.project = { id: project.id, name: project.name };
   nav.go({ page: "editor" });
 }
+
+/** The picture with everything that can be drawn on it. */
+export const editPicture = (id: Id) => nav.go({ page: "image", clip: id });
 
 // Sharing ----------------------------------------------------------------------------------------------
 

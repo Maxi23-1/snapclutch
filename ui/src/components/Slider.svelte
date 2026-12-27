@@ -31,10 +31,12 @@
   } = $props();
 
   const share = $derived((Math.min(max, Math.max(min, value)) - min) / (max - min));
+  /** Where the filled part begins. In the middle if there is a less and a more. */
+  const from = $derived(min < 0 && max > 0 ? -min / (max - min) : null);
   const mark = $derived(reset === undefined || reset <= min || reset >= max ? null : (reset - min) / (max - min));
 </script>
 
-<span class="slider" style:--share={share} style:--mark={mark ?? 0} style:--fill="var({colour ?? "--accent-fill"})">
+<span class={["slider", { both: from !== null }]} style:--share={share} style:--low={from === null ? 0 : Math.min(from, share)} style:--high={from === null ? share : Math.max(from, share)} style:--mark={mark ?? 0} style:--fill="var({colour ?? "--accent-fill"})">
   {#if mark !== null}<i></i>{/if}
   <input
     type="range"
@@ -82,8 +84,12 @@
     margin: 0;
     background: none;
     border-radius: 6px;
-    --at: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--share));
+    --at: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--high));
+    --begin: 0%;
     --towards: right;
+  }
+  .both input {
+    --begin: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--low));
   }
   :global([dir="rtl"]) input {
     --towards: left;
@@ -94,7 +100,7 @@
   input::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 2px;
-    background: linear-gradient(to var(--towards), var(--fill) var(--at), var(--hover) var(--at));
+    background: linear-gradient(to var(--towards), var(--hover) var(--begin), var(--fill) var(--begin) var(--at), var(--hover) var(--at));
   }
   input::-webkit-slider-thumb {
     -webkit-appearance: none;
