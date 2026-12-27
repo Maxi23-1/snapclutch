@@ -43,21 +43,23 @@
         <h3>{name}</h3>
         <p class="dim minor">{t(`hotkey.${action}Text`)}</p>
       </div>
-      <div class="keys">
-        {#each mine as { hotkey, at } (at)}
-          {const same = $derived(clash(at))}
-          <div class="key">
-            <Shortcut keys={hotkey.keys} label={name} onchange={(keys) => change(at, { keys })} />
-            {#if action === "clip"}<div class="length"><Select value={hotkey.seconds} options={clipLengths(hotkey.seconds)} label={t("hotkey.length")} onchange={(seconds) => change(at, { seconds })} /></div>{/if}
-            <div class="gesture"><Select value={hotkey.gesture} options={gestures} label={t("hotkey.gesture")} onchange={(gesture) => change(at, { gesture })} /></div>
-            <button class="btn icon bare" aria-label="{t('action.remove')}: {name}" onclick={() => remove(at)}><Icon name="close" size={15} /></button>
-          </div>
-          {#if same}<p class="same minor"><Icon name="warning" size={14} />{t("hotkey.same", { name: same })}</p>{/if}
-        {:else}
-          <div class="key empty"><Shortcut keys="" label={name} onchange={(keys) => keys && add(action, keys)} /></div>
-        {/each}
+      <div class="side">
+        <div class="keys">
+          {#each mine as { hotkey, at } (at)}
+            {const same = $derived(clash(at))}
+            <div class="key">
+              <Shortcut keys={hotkey.keys} label={name} onchange={(keys) => change(at, { keys })} />
+              {#if action === "clip"}<div class="length"><Select value={hotkey.seconds} options={clipLengths(hotkey.seconds)} label={t("hotkey.length")} onchange={(seconds) => change(at, { seconds })} /></div>{/if}
+              <div class="gesture"><Select value={hotkey.gesture} options={gestures} label={t("hotkey.gesture")} onchange={(gesture) => change(at, { gesture })} /></div>
+              <button class="btn icon bare" aria-label="{t('action.remove')}: {name}" onclick={() => remove(at)}><Icon name="close" size={15} /></button>
+            </div>
+            {#if same}<p class="same minor"><Icon name="warning" size={14} />{t("hotkey.same", { name: same })}</p>{/if}
+          {:else}
+            <div class="key empty"><Shortcut keys="" label={name} onchange={(keys) => keys && add(action, keys)} /></div>
+          {/each}
+        </div>
+        <button class="btn icon bare" disabled={!mine.length} aria-label={t("hotkey.addFor", { name })} {@attach tip(t("hotkey.add"))} onclick={() => add(action)}><Icon name="plus" size={16} /></button>
       </div>
-      <button class="btn icon bare" disabled={!mine.length} aria-label={t("hotkey.addFor", { name })} {@attach tip(t("hotkey.add"))} onclick={() => add(action)}><Icon name="plus" size={16} /></button>
     </div>
   {/each}
 </Card>
@@ -76,7 +78,11 @@
     border-top: 1px solid var(--line);
   }
   .words {
-    flex: 1 1 170px;
+    flex: 1 1 140px;
+  }
+  .side {
+    display: flex;
+    gap: 14px;
   }
   .keys {
     display: grid;

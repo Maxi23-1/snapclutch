@@ -109,7 +109,7 @@
     <GameIcon id={game.id} size={56} />
     <div class="grow">
       <h1>{game.name}</h1>
-      <p class="dim">{#if game.running}<span class="running">{t("game.playing")}</span> · {/if}{tn("library.count", game.clips)}{game.lastPlayed ? ` · ${t("game.lastPlayed", { when: ago(game.lastPlayed) })}` : ""}</p>
+      <p class="dim">{#if game.running}<span class="running">{t("game.playing")}</span>{" · "}{/if}{tn("library.count", game.clips)}{game.lastPlayed ? ` · ${t("game.lastPlayed", { when: ago(game.lastPlayed) })}` : ""}</p>
     </div>
     <label class="record"><span>{t("game.record")}</span><Toggle on={!game.ignored} label={t("game.record")} onchange={(on) => saveGame(game, { ignored: !on })} /></label>
   </header>
