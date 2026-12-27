@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Game clip recorder
+Comment={{comment}}
+Exec={{exec}}
+Icon={{icon}}
+Terminal=false
+Categories=AudioVideo;Video;Recorder;Game;
+Keywords=clip;replay;recorder;gaming;screen recorder;
+StartupWMClass={{exec}}
+Actions=clip;record;
+
+[Desktop Action clip]
+Name=Save a clip
+Exec={{exec}} --clip
+
+[Desktop Action record]
+Name=Start or stop a recording
+Exec={{exec}} --record
