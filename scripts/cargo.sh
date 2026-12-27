@@ -13,7 +13,7 @@ trap 'rm -rf "$LOCK"' EXIT INT TERM
 [ -r /proc/$$/winpid ] && powershell -NoProfile -Command "
   (Get-Process -Id $(cat /proc/$$/winpid)).PriorityClass = 'BelowNormal'
   for (\$i = 0; \$i -lt 12 -and (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory -lt 1200000; \$i++) { Start-Sleep 5 }"
-export PATH="$HOME/.cargo/bin:$LOCALAPPDATA/Temp/yd-cmake/cmake/data/bin:$PATH"
+export PATH="$HOME/.cargo/bin:$(cygpath "$LOCALAPPDATA")/Temp/yd-cmake/cmake/data/bin:$PATH"
 export CARGO_TARGET_DIR="${SNAPCLUTCH_TARGET:-$(cygpath -m "$LOCALAPPDATA")/snapclutch-target}"
 export CARGO_BUILD_JOBS="${SNAPCLUTCH_JOBS:-5}" CMAKE_BUILD_PARALLEL_LEVEL=4 CARGO_TERM_COLOR=never CARGO_TERM_PROGRESS_WHEN=never CARGO_INCREMENTAL=0
 if [ "$1" = raw ]; then shift; "$@"; else cargo "$@"; fi
