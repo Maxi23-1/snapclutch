@@ -11,11 +11,11 @@
 use std::error::Error;
 use std::time::Instant;
 
-use snapclutch_sources::{importers, sources, ImportTrack, SearchPage, SourceId, Sources};
+use snapclutch_sources::{sources, ImportTrack, SearchPage, SourceId, Sources};
 
 const USAGE: &str = "usage: probe sources | search <source> <query> | trending <source> \
 | fetch <source> <query> | resolve <link> | download <link> | match <artist> <title> [seconds] \
-| tools | install | detect | scan <folder>";
+| tools | install";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -77,8 +77,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         ["tools"] => println!("{:?}", app.tools_status().await),
         ["install"] => println!("{:?}", app.install_tools(print_percent).await?),
-        ["detect"] => println!("{:?}", importers::detect()),
-        ["scan", folder] => println!("{:#?}", importers::scan_folder(folder.as_ref())),
         _ => return Err(USAGE.into()),
     }
     println!("{:.1?}", started.elapsed());

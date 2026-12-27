@@ -105,26 +105,3 @@ pub struct ToolsStatus {
     pub js_runtime: Option<String>,
     pub ready: bool,
 }
-
-/// A sound found in another soundboard's library or in a folder.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportedSound {
-    pub path: PathBuf,
-    pub title: String,
-    pub category: Option<String>,
-    /// e.g. "Ctrl+Num1".
-    pub hotkey: Option<String>,
-    /// 1.0 is unchanged.
-    pub volume: Option<f32>,
-}
-
-/// Another soundboard found on this computer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DetectedApp {
-    pub app: String,
-    /// Pass this to `importers::read_list`.
-    pub path: PathBuf,
-    pub count: usize,
-}

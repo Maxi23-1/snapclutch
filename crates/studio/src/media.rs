@@ -207,7 +207,7 @@ impl Overview {
     }
 }
 
-/// Writes a recording. It gets its name only once it is complete.
+/// Writes a recording, wherever its audio comes from. It gets its name only once it is complete.
 pub struct Writer {
     file: File,
     pending: Vec<u8>,
@@ -232,6 +232,11 @@ impl Writer {
             path,
             pcm: Arc::new(pcm),
         })
+    }
+
+    /// The part that others can read already. It grows in portions of about two thirds of a second.
+    pub fn begun(&self) -> &Pcm {
+        &self.pcm
     }
 
     pub fn push(&mut self, audio: &[Frame]) -> io::Result<()> {
@@ -289,6 +294,8 @@ impl Writer {
 
 /// Decoded audio, in a folder that can be thrown away at any time. What it is called never stands
 /// for other audio, so files from earlier can be trusted.
+///
+/// Names are `<media id>.<audio stream>`, and every ending is put behind that.
 pub struct Store {
     folder: PathBuf,
     open: Mutex<HashMap<String, Arc<Pcm>>>,
@@ -432,11 +439,12 @@ impl Store {
         }
     }
 
-    /// Deletes a recording at all its speeds.
+    /// Deletes a recording at all its speeds. The id of a medium stands for all its audio streams.
     pub fn forget(&self, media: &str) {
         self.forget_all(|name| {
-            name.strip_prefix(media)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with("-s"))
+            name.strip_prefix(media).is_some_and(|rest| {
+                rest.is_empty() || rest.starts_with("-s") || rest.starts_with('.')
+            })
         });
     }
 
@@ -689,6 +697,53 @@ pub(crate) mod tests {
         store.forget("a");
         assert!(store.get("a").is_none());
         assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn audio_streams_of_one_file_are_told_apart() {
+        let folder = Folder::new("streams");
+        let store = Store::new(folder.0.clone()).unwrap();
+        for (name, level) in [("m1.1", 0.1), ("m1.10", 0.2), ("m1.2", 0.3), ("m10.1", 0.4)] {
+            store
+                .write(name, |writer| writer.push(&[[level; 2]; 48_000]))
+                .unwrap();
+            store.make_variant(name, 1.5, -2.0).unwrap();
+        }
+        let slow = Store::variant("m1.1", 1.5, -2.0);
+        assert_eq!(slow, "m1.1-s15000-p-200");
+        let split = |writer: &mut PartsWriter| {
+            let part = vec![[0.0; 2]; 48_000];
+            writer.push([&part; PARTS]).map(|()| true)
+        };
+        assert!(store.write_parts("m1.1", split).unwrap().is_some());
+
+        // As after a restart, when only the files are left.
+        let store = Store::new(folder.0.clone()).unwrap();
+        let level = |name: &str| {
+            let mut out = [[0.0; 2]];
+            store.get(name).unwrap().read(1000, &mut out);
+            out[0][0]
+        };
+        assert_eq!((level("m1.1"), level("m1.10")), (0.1, 0.2));
+        assert!(!store.overview("m1.1").unwrap().is_empty() && store.has_parts("m1.1"));
+        // Both are open and stay. What is made of them, and the others, are not.
+        store.tidy(0);
+        assert!(store.get("m1.1").is_some() && store.get("m1.10").is_some());
+        assert!(store.get(&slow).is_none() && store.get("m1.2").is_none());
+        for name in ["m1.2", "m10.1"] {
+            store
+                .write(name, |writer| writer.push(&[[0.5; 2]; 100]))
+                .unwrap();
+        }
+        store.make_variant("m1.1", 1.5, -2.0).unwrap();
+        store.forget("m1.1");
+        assert!(store.get("m1.1").is_none() && store.get(&slow).is_none());
+        assert!(!store.has_parts("m1.1") && store.get("m1.10").is_some());
+        store.forget("m1");
+        assert!(store.get("m1.10").is_none() && store.get("m1.2").is_none());
+        assert!(store.get("m10.1").is_some());
+        let left = fs::read_dir(&folder.0).unwrap().count();
+        assert_eq!(left, 2, "only the audio of the other file and its overview");
     }
 
     #[test]

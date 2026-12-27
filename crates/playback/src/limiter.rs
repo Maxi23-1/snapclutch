@@ -41,7 +41,8 @@ impl Limiter {
         }
     }
 
-    pub fn mono(&mut self, sample: f32) -> f32 {
+    #[cfg(test)]
+    fn mono(&mut self, sample: f32) -> f32 {
         sample * self.gain(sample.abs())
     }
 

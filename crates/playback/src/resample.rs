@@ -1,4 +1,4 @@
-//! Windowed-sinc sample rate conversion with a ratio that can change while running.
+//! Windowed-sinc sample rate conversion.
 
 use std::f64::consts::PI;
 
@@ -30,11 +30,6 @@ impl<const C: usize> Resampler<C> {
             step,
             phase: 1.0,
         }
-    }
-
-    /// Nudges the ratio, for following a clock that runs slightly fast or slow.
-    pub fn set_step(&mut self, step: f64) {
-        self.step = step;
     }
 
     /// True while more input is needed before the next output frame.

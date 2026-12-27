@@ -298,7 +298,7 @@ mod tests {
             .map(|(n, at)| (*at, n as f64 * 22_000.0))
             .collect();
         let output = warp(&input, 2, &map, Pitch::default(), Shape::fine(RATE));
-        for beat in 1..8 {
+        for (beat, at) in beats.iter().enumerate().take(8).skip(1) {
             // The middle of the energy near the beat, against that of the click itself.
             let centre = |samples: &[f32], at: usize| {
                 let around = &samples[(at - 2400) * 2..(at + 2400) * 2];
@@ -310,7 +310,7 @@ mod tests {
                 }
                 sum / all - 2400.0
             };
-            let wanted = centre(&input, beats[beat] as usize);
+            let wanted = centre(&input, *at as usize);
             let got = centre(&output, beat * 22_000);
             let off = (got - wanted) / 48.0;
             assert!(off.abs() < 6.0, "beat {beat} is {off:.1} ms off");
@@ -350,7 +350,7 @@ mod tests {
             let mut stretch = Stretch::new(2, shape);
             let mut out = [0.0; 256];
             let (mut worst, begin) = (0.0f64, std::time::Instant::now());
-            for piece in input.chunks_exact(256) {
+            for piece in input.as_chunks::<256>().0 {
                 let one = std::time::Instant::now();
                 stretch.process(piece, &mut out);
                 worst = worst.max(one.elapsed().as_secs_f64());

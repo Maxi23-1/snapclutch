@@ -9,7 +9,7 @@ use std::f32::consts::TAU;
 
 use common::{db, loudness, rms, speech, vowel, VOWELS};
 use measure::fundamental;
-use snapclutch_dsp::{clip_presets, render_clip, starter_sounds, ClipEdit, EffectConfig};
+use snapclutch_dsp::{clip_presets, render_clip, ClipEdit, EffectConfig};
 
 const RATE: f32 = 48_000.0;
 
@@ -160,10 +160,26 @@ fn tails_are_kept_and_then_cut() {
     assert!((1.0..1.1).contains(&dry), "{dry} s");
 }
 
+/// A new chord with a bass note every half second, as in simple music.
+fn chords(seconds: f32) -> Vec<f32> {
+    const CHORDS: [[f32; 4]; 3] =
+        [[55.0, 220.0, 277.2, 329.6], [73.4, 293.7, 370.0, 440.0], [41.2, 164.8, 207.7, 246.9]];
+    let note = |hz: f32, t: f32| {
+        let wave = |partial: f32| (t * hz * partial * std::f32::consts::TAU).sin() / partial;
+        (1..=6).map(|partial| wave(partial as f32)).sum::<f32>()
+    };
+    let sample = |i: usize| {
+        let t = i as f32 / RATE;
+        let since = t % 0.5;
+        let level = 0.12 * (since / 0.005).min(1.0) * (-since * 3.0).exp();
+        CHORDS[(t / 0.5) as usize % 3].iter().map(|hz| note(*hz, t)).sum::<f32>() * level
+    };
+    (0..(seconds * RATE) as usize).map(sample).collect()
+}
+
 #[test]
 fn clip_presets_render_music_and_speech_safely() {
-    let sting = starter_sounds().iter().find(|s| s.id == "dramatic-sting").unwrap();
-    let inputs = [speech(RATE, 1.5), (sting.render)(RATE)[..72_000].to_vec()];
+    let inputs = [speech(RATE, 1.5), chords(1.5)];
     std::thread::scope(|scope| {
         for input in &inputs {
             scope.spawn(move || {

@@ -3,7 +3,6 @@
 use crate::{
     decode::Decoder,
     feed::Shared,
-    mic::MicMessage,
     monitor::Monitor,
     outlet::{Voice, VoiceControl},
     priority, Event, NowPlaying, Play, RATE,
@@ -13,13 +12,13 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::Ordering::*,
-        mpsc::{Receiver, RecvTimeoutError, Sender},
+        mpsc::{Receiver, RecvTimeoutError},
         Arc, Mutex,
     },
     time::{Duration, Instant},
 };
 
-/// Audio decoded ahead of time, per sound and outlet.
+/// Audio decoded ahead of time, per sound.
 const AHEAD_SECONDS: f32 = 0.4;
 /// Rings are topped up this often while something plays.
 const TICK: Duration = Duration::from_millis(40);
@@ -91,21 +90,12 @@ pub enum PlayerMessage {
         sound: String,
         gain: f32,
     },
-    Volumes(Volumes),
+    Volume(f32),
     Output(Option<String>),
-    OwnVoice(Option<rtrb::Consumer<f32>>, u32),
     Quit,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Volumes {
-    /// Sounds in your headphones.
-    pub monitor: f32,
-    /// Sounds in the microphone.
-    pub mic: f32,
-}
-
-/// One copy of a sound on its way to one outlet.
+/// A sound on its way to the outlet.
 struct Feed {
     ring: Producer<f32>,
     control: Arc<VoiceControl>,
@@ -119,18 +109,16 @@ struct Playing {
     duration: f32,
     looping: bool,
     paused: bool,
-    to_monitor: bool,
-    to_mic: bool,
     /// Gone as soon as the sound is stopped, so that its file can be deleted.
     stream: Option<Box<dyn Stream>>,
     /// The stream has nothing more to give.
     over: bool,
     pending: Vec<f32>,
-    monitor: Option<Feed>,
-    mic: Option<Feed>,
-    /// Seconds to keep in the rings.
+    /// Gone while there is no device to play on.
+    feed: Option<Feed>,
+    /// Seconds to keep in the ring.
     ahead: f32,
-    /// Where in the file the current feeds started.
+    /// Where in the file the current feed started.
     origin: f32,
     last_heard: (u64, Instant),
     /// For the next start only.
@@ -142,9 +130,8 @@ struct Playing {
 
 pub struct Player {
     pub inbox: Receiver<PlayerMessage>,
-    pub mic: Sender<MicMessage>,
     pub monitor: Monitor,
-    pub volumes: Volumes,
+    pub volume: f32,
     pub now: Arc<Mutex<Vec<NowPlaying>>>,
     pub events: Box<dyn Fn(Event) + Send>,
     /// Seconds that this computer was found to need ahead of time.
@@ -189,7 +176,7 @@ impl Player {
             }
             feeds.retain(|feed| !feed.is_closed());
             playing.retain_mut(|sound| {
-                let alive = sound.feed();
+                let alive = sound.fill();
                 if !alive {
                     (self.events)(Event::Ended {
                         id: sound.id,
@@ -205,7 +192,7 @@ impl Player {
             if !self.monitor.tend(!playing.is_empty() || !feeds.is_empty()) {
                 // The headphones went away. Carry on through whatever the system uses now.
                 for sound in &mut playing {
-                    if sound.monitor.take().is_some() {
+                    if sound.feed.take().is_some() {
                         let at = sound.position();
                         self.start(sound, at);
                     }
@@ -213,7 +200,7 @@ impl Player {
                 feeds.iter().for_each(|feed| feed.unhook());
             }
             for feed in feeds.iter().filter(|feed| !feed.is_hooked()) {
-                let voice = feed.hook(self.volumes.monitor);
+                let voice = feed.hook(self.volume);
                 if !self.monitor.play(voice) {
                     feed.unhook();
                 }
@@ -256,9 +243,9 @@ impl Player {
                 for sound in playing.iter_mut().filter(|p| p.id == id) {
                     sound.paused = paused;
                     sound.last_heard.1 = Instant::now();
-                    sound
-                        .feeds()
-                        .for_each(|feed| feed.control.paused.store(paused, Relaxed));
+                    if let Some(feed) = &sound.feed {
+                        feed.control.paused.store(paused, Relaxed);
+                    }
                 }
             }
             PlayerMessage::Loop(id, looping) => playing
@@ -269,7 +256,9 @@ impl Player {
                 for sound in playing.iter_mut().filter(|p| p.id == id) {
                     sound.leaving = true;
                     sound.looping = false;
-                    sound.feeds().for_each(|feed| feed.control.fall(seconds));
+                    if let Some(feed) = &sound.feed {
+                        feed.control.fall(seconds);
+                    }
                 }
             }
             PlayerMessage::Cue(id, before) => playing
@@ -278,32 +267,33 @@ impl Player {
                 .for_each(|p| p.cue = before),
             PlayerMessage::Seek(id, seconds) => {
                 for sound in playing.iter_mut().filter(|p| p.id == id) {
-                    sound.feeds().for_each(|feed| feed.control.stop(0.02));
+                    if let Some(feed) = &sound.feed {
+                        feed.control.stop(0.02);
+                    }
                     self.start(sound, seconds);
                 }
             }
             PlayerMessage::SoundGain { sound, gain } => {
                 for playing in playing.iter_mut().filter(|p| p.sound == sound) {
                     playing.gain = gain;
-                    playing.apply(self.volumes);
+                    playing.apply(self.volume);
                 }
             }
-            PlayerMessage::Volumes(volumes) => {
-                self.volumes = volumes;
-                playing.iter_mut().for_each(|p| p.apply(volumes));
-                feeds.iter().for_each(|feed| feed.set_gain(volumes.monitor));
+            PlayerMessage::Volume(volume) => {
+                self.volume = volume;
+                playing.iter().for_each(|p| p.apply(volume));
+                feeds.iter().for_each(|feed| feed.set_gain(volume));
             }
             PlayerMessage::Output(device) => {
                 self.monitor.set_device(device);
                 feeds.iter().for_each(|feed| feed.unhook());
                 for sound in playing.iter_mut() {
-                    if sound.monitor.take().is_some() {
+                    if sound.feed.take().is_some() {
                         let at = sound.position();
                         self.start(sound, at);
                     }
                 }
             }
-            PlayerMessage::OwnVoice(ring, rate) => self.monitor.hear_own_voice(ring, rate),
             PlayerMessage::Feed(_) | PlayerMessage::Quit => {}
         }
     }
@@ -324,13 +314,10 @@ impl Player {
             duration,
             looping: play.looping,
             paused: false,
-            to_monitor: play.to_monitor,
-            to_mic: play.to_mic,
             stream: Some(stream),
             over: false,
             pending: Vec::new(),
-            monitor: None,
-            mic: None,
+            feed: None,
             ahead: AHEAD_SECONDS,
             origin: 0.0,
             last_heard: (0, Instant::now()),
@@ -349,7 +336,7 @@ impl Player {
         sound
     }
 
-    /// Points a sound at `seconds` and hooks fresh rings up to its outlets.
+    /// Points a sound at `seconds` and hooks a fresh ring up to the outlet.
     fn start(&mut self, sound: &mut Playing, seconds: f32) {
         if sound.leaving {
             // Its place is taken already.
@@ -361,8 +348,7 @@ impl Player {
         }
         if let Some(stream) = &mut sound.stream {
             // It may already be past this point, so even zero needs a seek.
-            if seconds > 0.0 || sound.origin > 0.0 || sound.monitor.is_some() || sound.mic.is_some()
-            {
+            if seconds > 0.0 || sound.origin > 0.0 || sound.feed.is_some() {
                 stream.seek(seconds);
             }
         }
@@ -372,24 +358,13 @@ impl Player {
         sound.last_heard = (0, Instant::now());
 
         let fade_in = std::mem::take(&mut sound.fade_in);
-        let gains = [self.volumes.monitor, self.volumes.mic].map(|volume| sound.gain * volume);
-        let (monitor, monitor_voice) = feed(gains[0], sound.to_monitor, fade_in);
-        let (mic, mic_voice) = feed(gains[1], sound.to_mic, fade_in);
-        (sound.monitor, sound.mic) = (monitor, mic);
-        if sound.paused {
-            sound
-                .feeds()
-                .for_each(|feed| feed.control.paused.store(true, Relaxed));
-        }
-        // Filled before the outlets see it, so the first block is never short.
-        sound.feed();
-        if let Some(voice) = monitor_voice {
-            if !self.monitor.play(voice) {
-                sound.monitor = None;
-            }
-        }
-        if let Some(voice) = mic_voice {
-            let _ = self.mic.send(MicMessage::Play(voice));
+        let (feed, voice) = feed(sound.gain * self.volume, fade_in);
+        feed.control.paused.store(sound.paused, Relaxed);
+        sound.feed = Some(feed);
+        // Filled before the outlet sees it, so the first block is never short.
+        sound.fill();
+        if !self.monitor.play(voice) {
+            sound.feed = None;
         }
     }
 
@@ -407,28 +382,26 @@ impl Player {
     }
 }
 
-fn feed(gain: f32, wanted: bool, fade_in: f32) -> (Option<Feed>, Option<Voice>) {
-    if !wanted {
-        return (None, None);
-    }
+fn feed(gain: f32, fade_in: f32) -> (Feed, Voice) {
     let (ring, rx) = RingBuffer::new((RATE as f32 * AHEAD_SECONDS) as usize * 2);
     let control = VoiceControl::new(gain);
     control.rise(fade_in);
     let voice = Voice::new(rx, control.clone());
-    (Some(Feed { ring, control }), Some(voice))
+    (Feed { ring, control }, voice)
 }
 
 impl Playing {
-    fn feeds(&mut self) -> impl Iterator<Item = &mut Feed> {
-        self.monitor.iter_mut().chain(self.mic.iter_mut())
+    fn frames_played(&self) -> u64 {
+        self.feed
+            .as_ref()
+            .map_or(0, |feed| feed.control.frames_played.load(Relaxed))
     }
 
-    fn frames_played(&self) -> u64 {
-        let played = |feed: &Option<Feed>| {
-            feed.as_ref()
-                .map_or(0, |feed| feed.control.frames_played.load(Relaxed))
-        };
-        played(&self.monitor).max(played(&self.mic))
+    /// The outlet is done with it, or there is none.
+    fn is_finished(&self) -> bool {
+        self.feed
+            .as_ref()
+            .is_none_or(|feed| feed.control.finished.load(Acquire))
     }
 
     fn position(&self) -> f32 {
@@ -464,34 +437,30 @@ impl Playing {
         self.over = true;
         self.looping = false;
         self.paused = false;
-        self.feeds().for_each(|feed| feed.control.stop(fade));
-    }
-
-    fn apply(&mut self, volumes: Volumes) {
-        let gain = self.gain;
-        if let Some(feed) = &self.monitor {
-            feed.control.gain.set(gain * volumes.monitor);
-        }
-        if let Some(feed) = &self.mic {
-            feed.control.gain.set(gain * volumes.mic);
+        if let Some(feed) = &self.feed {
+            feed.control.stop(fade);
         }
     }
 
-    /// Keeps more in the rings after they ran dry. Returns how much, or zero if all is well.
+    fn apply(&self, volume: f32) {
+        if let Some(feed) = &self.feed {
+            feed.control.gain.set(self.gain * volume);
+        }
+    }
+
+    /// Keeps more in the ring after it ran dry. Returns how much, or zero if all is well.
     fn learn(&mut self) -> f32 {
-        // The microphone's ring also empties when somebody starts to listen.
         let dry = |feed: &Feed| feed.control.ran_dry.swap(false, Relaxed);
-        if self.over || !self.monitor.as_ref().is_some_and(dry) {
+        if self.over || !self.feed.as_ref().is_some_and(dry) {
             return 0.0;
         }
         self.ahead = (self.ahead * 1.6).min(AHEAD_SECONDS);
         self.ahead
     }
 
-    /// Tops up the rings. Returns false once the sound is over everywhere.
-    fn feed(&mut self) -> bool {
-        let faded = |feed: &mut Feed| feed.control.finished.load(Acquire);
-        if self.leaving && self.feeds().any(faded) {
+    /// Tops up the ring. Returns false once the sound is over.
+    fn fill(&mut self) -> bool {
+        if self.leaving && self.is_finished() {
             self.stop(0.02);
         }
         while !self.over && (self.pending.is_empty() || self.deliver()) {
@@ -505,52 +474,29 @@ impl Playing {
             self.over = !(self.looping && self.duration > 0.0 && stream.seek(0.0));
         }
         if self.over && (self.pending.is_empty() || self.deliver()) {
-            self.feeds()
-                .for_each(|feed| feed.control.complete.store(true, Release));
+            if let Some(feed) = &self.feed {
+                feed.control.complete.store(true, Release);
+            }
         }
 
         let played = self.frames_played();
         if played != self.last_heard.0 || self.paused {
             self.last_heard = (played, Instant::now());
         }
-        let finished = |feed: &Option<Feed>| {
-            feed.as_ref()
-                .is_none_or(|f| f.control.finished.load(Acquire))
-        };
-        let over = finished(&self.monitor) && finished(&self.mic);
-        // The microphone copy has nobody to pull it unless some program is recording.
-        let monitor_done = self.monitor.is_some() && finished(&self.monitor);
-        !(over
-            || (monitor_done && self.over && self.mic_is_unheard())
-            || self.last_heard.1.elapsed() > UNHEARD)
+        !self.is_finished() && self.last_heard.1.elapsed() <= UNHEARD
     }
 
-    fn mic_is_unheard(&self) -> bool {
-        self.mic
-            .as_ref()
-            .is_some_and(|feed| feed.control.frames_played.load(Relaxed) == 0)
-    }
-
-    /// Moves pending audio into the rings. True when all of it fitted.
-    ///
-    /// Both rings advance together. One that nobody pulls must not hold back the other, so its
-    /// share is dropped once it is full and the other has room.
+    /// Moves pending audio into the ring. True when all of it fitted.
     fn deliver(&mut self) -> bool {
-        let wanted = (self.ahead * RATE as f32) as usize * 2;
-        let missing = |feed: &Feed| {
-            let whole = feed.ring.buffer().capacity();
-            wanted.min(whole).saturating_sub(whole - feed.ring.slots())
+        let Some(feed) = &mut self.feed else {
+            return false;
         };
-        let room = |feed: &Option<Feed>| feed.as_ref().map_or(0, missing);
-        let count = room(&self.monitor)
-            .max(room(&self.mic))
-            .min(self.pending.len())
-            & !1;
-        for feed in self.monitor.iter_mut().chain(self.mic.iter_mut()) {
-            let count = count.min(missing(feed)) & !1;
-            if let Ok(chunk) = feed.ring.write_chunk_uninit(count) {
-                chunk.fill_from_iter(self.pending[..count].iter().copied());
-            }
+        let wanted = (self.ahead * RATE as f32) as usize * 2;
+        let whole = feed.ring.buffer().capacity();
+        let missing = wanted.min(whole).saturating_sub(whole - feed.ring.slots());
+        let count = missing.min(self.pending.len()) & !1;
+        if let Ok(chunk) = feed.ring.write_chunk_uninit(count) {
+            chunk.fill_from_iter(self.pending[..count].iter().copied());
         }
         self.pending.drain(..count);
         self.pending.is_empty()
@@ -579,7 +525,7 @@ mod tests {
 
     #[test]
     fn keeps_little_ahead_until_that_was_too_little() {
-        let (monitor, voice) = feed(1.0, true, 0.0);
+        let (feed, voice) = feed(1.0, 0.0);
         let mut sound = Playing {
             id: 1,
             sound: String::new(),
@@ -588,13 +534,10 @@ mod tests {
             duration: 100.0,
             looping: false,
             paused: false,
-            to_monitor: true,
-            to_mic: false,
             stream: Some(Box::new(Tone)),
             over: false,
             pending: Vec::new(),
-            monitor,
-            mic: None,
+            feed: Some(feed),
             ahead: Tone.ahead(),
             origin: 0.0,
             last_heard: (0, Instant::now()),
@@ -603,13 +546,13 @@ mod tests {
             cue: None,
         };
         let mut outlet = Outlet::new();
-        outlet.add(voice.unwrap());
+        outlet.add(voice);
         let queued = |sound: &Playing| {
-            let ring = &sound.monitor.as_ref().unwrap().ring;
+            let ring = &sound.feed.as_ref().unwrap().ring;
             (ring.buffer().capacity() - ring.slots()) / 2
         };
         for _ in 0..5 {
-            assert!(sound.feed());
+            assert!(sound.fill());
             assert_eq!(queued(&sound), 4800);
             assert_eq!(sound.learn(), 0.0);
             outlet.mix(&mut [0.0; 960], drop);
@@ -617,7 +560,7 @@ mod tests {
         // The feeder came too late once.
         outlet.mix(&mut [0.0; 9600], drop);
         assert!(sound.learn() > 0.15);
-        assert!(sound.feed());
+        assert!(sound.fill());
         assert_eq!(queued(&sound), 7680);
         assert_eq!(sound.learn(), 0.0);
     }

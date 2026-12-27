@@ -20,7 +20,7 @@ impl Stretch {
     }
 }
 
-/// Keeps voices and drops everything else, with the same filters as the microphone.
+/// Keeps voices and drops everything else, with filters made for microphones.
 pub fn keep_voice(
     pcm: &Pcm,
     stretch: Stretch,
@@ -33,7 +33,7 @@ pub fn keep_voice(
         strength,
         quiet_pauses: false,
     };
-    let mut filters = [NoiseFilter::new(mode)?, NoiseFilter::new(mode)?];
+    let mut filters = [NoiseFilter::new(mode), NoiseFilter::new(mode)];
     // The filters need a while to get used to the noise, and answer a little late.
     let settling = frames(2.0);
     let skip = settling as usize + filters[0].latency();

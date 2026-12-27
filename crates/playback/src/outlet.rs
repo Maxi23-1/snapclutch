@@ -1,9 +1,9 @@
-//! One place sound comes out of: the headphones, or the microphone.
+//! The mix of everything that plays.
 //!
 //! An outlet is pulled by whoever owns its clock. It mixes the rings that the feeder keeps full and
 //! reports back through [`VoiceControl`].
 
-use crate::{resample::Resampler, RATE};
+use crate::RATE;
 use rtrb::Consumer;
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*},
@@ -152,16 +152,6 @@ impl Voice {
         let gone = ramp < 0.0 && self.level <= 0.0;
         !gone && !(complete && self.ring.is_empty())
     }
-
-    fn skip_backlog(&mut self) {
-        let count = self.ring.slots();
-        if let Ok(chunk) = self.ring.read_chunk(count) {
-            chunk.commit_all();
-        }
-        self.control
-            .frames_played
-            .fetch_add(count as u64 / 2, Relaxed);
-    }
 }
 
 impl Drop for Voice {
@@ -188,6 +178,7 @@ impl Outlet {
         }
     }
 
+    #[cfg(test)]
     pub fn is_silent(&self) -> bool {
         self.voices.is_empty()
     }
@@ -201,99 +192,6 @@ impl Outlet {
             } else {
                 retired(self.voices.swap_remove(index));
             }
-        }
-    }
-
-    /// Drops what piled up while nobody was listening, so sounds resume in step.
-    pub fn skip_backlog(&mut self) {
-        self.voices.iter_mut().for_each(Voice::skip_backlog);
-    }
-}
-
-/// What a [`LiveFeed`] is made of: single samples, or pairs of them for stereo.
-pub trait Frame<const C: usize>: Copy {
-    fn channels(self) -> [f32; C];
-}
-
-impl Frame<1> for f32 {
-    fn channels(self) -> [f32; 1] {
-        [self]
-    }
-}
-
-impl Frame<2> for [f32; 2] {
-    fn channels(self) -> [f32; 2] {
-        self
-    }
-}
-
-/// Live audio crossing from one device clock to another.
-///
-/// The two clocks never agree exactly. The reader therefore plays very slightly faster or slower,
-/// by an inaudible amount, to keep the queue at a steady length. Every time the queue runs dry it is
-/// allowed to grow, because some devices deliver in larger or less regular portions than others.
-pub struct LiveFeed<F = f32, const C: usize = 1> {
-    ring: Consumer<F>,
-    resampler: Resampler<C>,
-    step: f64,
-    /// Queue length to aim for, in input frames.
-    target: f64,
-    longest: f64,
-    fill: f64,
-    primed: bool,
-}
-
-impl<F: Frame<C>, const C: usize> LiveFeed<F, C> {
-    pub fn new(ring: Consumer<F>, from: u32, to: u32, delay: f32) -> Self {
-        let target = (delay * from as f32) as f64;
-        Self {
-            ring,
-            resampler: Resampler::new(from as f64, to as f64),
-            step: from as f64 / to as f64,
-            target,
-            longest: target.max(from as f64 * 0.08),
-            fill: target,
-            primed: false,
-        }
-    }
-
-    pub fn set_rates(&mut self, from: u32, to: u32) {
-        self.step = from as f64 / to as f64;
-        self.resampler = Resampler::new(from as f64, to as f64);
-    }
-
-    /// Calls `write` with each output frame.
-    pub fn pull(&mut self, frames: usize, mut write: impl FnMut(usize, [f32; C])) {
-        let queued = self.ring.slots() as f64;
-        if !self.primed {
-            if queued < self.target {
-                return;
-            }
-            self.primed = true;
-            self.fill = queued;
-        }
-        if queued > self.target * 6.0 {
-            let excess = (queued - self.target) as usize;
-            if let Ok(chunk) = self.ring.read_chunk(excess) {
-                chunk.commit_all();
-            }
-            self.fill = self.target;
-        }
-        self.fill += (self.ring.slots() as f64 - self.fill) * 0.02;
-        let error = ((self.fill - self.target) / self.target).clamp(-1.0, 1.0);
-        self.resampler.set_step(self.step * (1.0 + error * 0.004));
-        for frame in 0..frames {
-            while self.resampler.hungry() {
-                match self.ring.pop() {
-                    Ok(frame) => self.resampler.push(frame.channels()),
-                    Err(_) => {
-                        self.primed = false;
-                        self.target = (self.target * 1.4).min(self.longest);
-                        return;
-                    }
-                }
-            }
-            write(frame, self.resampler.pop());
         }
     }
 }
@@ -323,25 +221,6 @@ mod tests {
         assert!(outlet.is_silent());
         assert!(control.finished.load(Relaxed));
         assert_eq!(control.frames_played.load(Relaxed), 300);
-    }
-
-    #[test]
-    fn a_feed_adapts_to_irregular_deliveries() {
-        // 40 ms at once, read in portions of 10 ms.
-        let (mut tx, rx) = RingBuffer::new(12_000);
-        let mut feed = LiveFeed::new(rx, 48_000, 48_000, 0.015);
-        let mut gaps = Vec::new();
-        for turn in 0..400 {
-            if turn % 4 == 0 {
-                (0..1920).for_each(|_| tx.push(0.5).unwrap());
-            }
-            let mut written = 0;
-            feed.pull(480, |_, _| written += 1);
-            if written < 480 {
-                gaps.push(turn);
-            }
-        }
-        assert!(gaps.iter().all(|turn| *turn < 100), "{gaps:?}");
     }
 
     #[test]
@@ -409,28 +288,5 @@ mod tests {
             }
         }
         assert!(last < 0.001);
-    }
-
-    #[test]
-    fn live_feed_follows_a_drifting_clock() {
-        // The writer runs 0.1% fast. The queue must settle instead of growing or running dry.
-        let (mut tx, rx) = RingBuffer::new(48000);
-        let mut feed = LiveFeed::new(rx, 48000, 48000, 0.02);
-        let (mut owed, mut gaps) = (0.0, 0);
-        for block in 0..6000 {
-            owed += 480.48;
-            while owed >= 1.0 {
-                let _ = tx.push(0.5);
-                owed -= 1.0;
-            }
-            let mut written = 0;
-            feed.pull(480, |_, _| written += 1);
-            if block > 10 && written < 480 {
-                gaps += 1;
-            }
-        }
-        let queued = 48000 - tx.slots();
-        assert_eq!(gaps, 0);
-        assert!((400..2400).contains(&queued), "{queued} queued");
     }
 }

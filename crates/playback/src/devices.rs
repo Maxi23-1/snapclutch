@@ -5,7 +5,6 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
     BufferSize, Device, SampleFormat, Stream, StreamConfig,
 };
-use rtrb::Producer;
 use serde::Serialize;
 use std::{
     str::FromStr,
@@ -74,13 +73,11 @@ fn microphones(host: &cpal::Host) -> Vec<Device> {
     devices
 }
 
-/// Not the microphone Snapclutch makes, which would hear itself, nor what PulseAudio offers for every
-/// output: a recording of all that it plays.
+/// PulseAudio offers one for every output as well: a recording of all that it plays.
 fn is_microphone(device: &Device) -> bool {
     let recorded_output =
         cfg!(target_os = "linux") && device.id().is_ok_and(|id| id.id().ends_with(".monitor"));
-    let ours = name_of(device).is_some_and(|name| name.starts_with("Snapclutch"));
-    !recorded_output && !ours
+    !recorded_output
 }
 
 fn name_of(device: &Device) -> Option<String> {
@@ -94,13 +91,12 @@ fn name_of(device: &Device) -> Option<String> {
 }
 
 fn looks_virtual(name: &str) -> bool {
-    const HINTS: [&str; 8] = [
+    const HINTS: [&str; 7] = [
         "cable",
         "blackhole",
         "voicemeeter",
         "virtual",
         "loopback",
-        "snapclutch",
         "steam streaming",
         "null",
     ];
@@ -121,7 +117,7 @@ pub fn find(id: Option<&str>, direction: Direction) -> Option<Device> {
     }
 }
 
-/// The host's own part of the id, which on Windows is what the registry uses.
+/// The host's own part of the id, which on Windows is what the sound system uses.
 pub fn raw_id(id: Option<&str>, direction: Direction) -> Option<String> {
     Some(find(id, direction)?.id().ok()?.id().to_owned())
 }
@@ -129,7 +125,6 @@ pub fn raw_id(id: Option<&str>, direction: Direction) -> Option<String> {
 /// A running stream, and whether its device has gone away.
 pub struct OpenStream {
     _stream: Stream,
-    pub rate: u32,
     lost: Arc<AtomicBool>,
 }
 
@@ -166,49 +161,6 @@ fn raise_once(raised: &mut bool) {
     if !std::mem::replace(raised, true) {
         priority::raise();
     }
-}
-
-/// Sends the microphone to `ring` as mono.
-pub fn open_input(device: &Device, make_ring: impl FnOnce(u32) -> Producer<f32>) -> OpenResult {
-    let supported = device.default_input_config()?;
-    let mut config = supported.config();
-    let channels = config.channels as usize;
-    let mut ring = make_ring(config.sample_rate);
-    let lost = Arc::new(AtomicBool::new(false));
-    let mut push = move |frame: f32| {
-        let _ = ring.push(frame);
-    };
-    let mut raised = false;
-
-    macro_rules! build {
-        ($sample:ty, $scale:expr) => {{
-            let scale = 1.0 / channels as f32;
-            device.build_input_stream(
-                config,
-                move |data: &[$sample], _: &_| {
-                    raise_once(&mut raised);
-                    for frame in data.chunks_exact(channels) {
-                        push(frame.iter().map(|s| $scale(*s)).sum::<f32>() * scale);
-                    }
-                },
-                on_error(&lost),
-                None,
-            )
-        }};
-    }
-    config.buffer_size = buffer(config.sample_rate / 100);
-    let stream = match supported.sample_format() {
-        SampleFormat::F32 => build!(f32, |s| s),
-        SampleFormat::I16 => build!(i16, |s| s as f32 / 32768.0),
-        SampleFormat::I32 => build!(i32, |s| s as f32 / 2147483648.0),
-        _ => Err(cpal::ErrorKind::UnsupportedConfig.into()),
-    }?;
-    stream.play()?;
-    Ok(OpenStream {
-        _stream: stream,
-        rate: config.sample_rate,
-        lost,
-    })
 }
 
 /// Pulls interleaved stereo at the device's own rate from `fill`.
@@ -263,7 +215,6 @@ where
     stream.play()?;
     Ok(OpenStream {
         _stream: stream,
-        rate: config.sample_rate,
         lost,
     })
 }

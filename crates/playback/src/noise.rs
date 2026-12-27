@@ -1,8 +1,8 @@
-//! Takes background noise out of your voice, with a choice of three open-source technologies.
+//! Takes background noise out of your voice, with a choice of two open-source technologies.
 //!
-//! They all work on 10 ms of audio at 48 kHz; [`NoiseFilter`] adapts them to any microphone.
+//! They all work on 10 ms of audio at 48 kHz; [`NoiseFilter`] adapts them to any rate.
 
-use crate::{resample::Resampler, strong::Model, RATE};
+use crate::{resample::Resampler, RATE};
 use nnnoiseless::DenoiseState;
 use sonora::{
     config::{
@@ -10,7 +10,7 @@ use sonora::{
     },
     AudioProcessing, Config, StreamConfig,
 };
-use std::{collections::VecDeque, io};
+use std::collections::VecDeque;
 
 const FRAME: usize = RATE as usize / 100;
 
@@ -20,9 +20,6 @@ pub enum NoiseMode {
     Light,
     /// RNNoise, a small neural network that knows what voices sound like.
     Balanced,
-    /// DeepFilterNet 3, a larger one that also removes keyboards, dogs and traffic. It is a library
-    /// that has to be there first, see [`crate::set_strong_filter`].
-    Strong,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -184,32 +181,6 @@ impl Cleaner for Balanced {
     }
 }
 
-struct Strong {
-    model: Model,
-}
-
-impl Strong {
-    /// Signal to noise ratio, in dB, from which there is a voice. The model answers from -15 to 35.
-    const SPEECH: f32 = 0.0;
-}
-
-impl Cleaner for Strong {
-    fn delay(&self) -> usize {
-        self.model.delay()
-    }
-
-    fn set_strength(&mut self, strength: f32) {
-        let floor = noise_floor(strength);
-        self.model
-            .limit((-20.0 * floor.max(1e-5).log10()).min(100.0));
-    }
-
-    fn clean(&mut self, frame: &mut [f32; FRAME]) -> bool {
-        let ratio = self.model.clean(frame);
-        ratio.is_nan() || ratio > Self::SPEECH
-    }
-}
-
 /// Closes the microphone while nobody talks. Opens within one frame, so no word loses its start.
 struct Pauses {
     hold: u32,
@@ -257,15 +228,10 @@ pub struct NoiseFilter {
 }
 
 impl NoiseFilter {
-    /// Takes a good part of a second for [`NoiseMode::Strong`]: call it off the audio thread.
-    /// Fails only for that one, if its library is missing or damaged.
-    pub fn new(mode: NoiseMode) -> io::Result<Self> {
+    pub fn new(mode: NoiseMode) -> Self {
         let cleaner: Box<dyn Cleaner> = match mode {
             NoiseMode::Light => Box::new(Light::new()),
             NoiseMode::Balanced => Box::new(Balanced::new()),
-            NoiseMode::Strong => Box::new(Strong {
-                model: Model::new()?,
-            }),
         };
         let mut filter = Self {
             mode,
@@ -284,7 +250,7 @@ impl NoiseFilter {
             fade: 0.0,
         };
         filter.set_rate(RATE);
-        Ok(filter)
+        filter
     }
 
     pub fn mode(&self) -> NoiseMode {

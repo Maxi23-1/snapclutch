@@ -55,6 +55,7 @@ pub struct Clip {
     /// Clips with the same link belong together, such as a picture and its sound.
     pub link: Option<String>,
     pub name: String,
+    /// What [`crate::Store`] calls the audio: `<media id>.<audio stream>`.
     pub media: String,
     /// On the track.
     pub start: f64,
