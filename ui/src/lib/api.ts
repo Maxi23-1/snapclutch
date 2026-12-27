@@ -247,13 +247,16 @@ export interface Project {
   id: Id;
   name: string;
   clip: Id | null;
-  canvas: { width: number; height: number; fps: number; background: string };
+  /** `background` is `#rrggbb` or `blur`, and `blur` how strong that one is, 0 to 1. */
+  canvas: { width: number; height: number; fps: number; background: string; blur: number };
   pictures: PictureTrack[];
   sounds: SoundTrack[];
   media: Media[];
   volume: number;
   effects: EffectConfig[];
   markers: Marker[];
+  /** What beats and bars are drawn by. The first bar begins at `start`, in seconds. */
+  tempo: { bpm: number; start: number } | null;
 }
 export interface ProjectInfo { id: Id; name: string; clip: Id | null; duration: number; changed: Moment; thumbnail: string | null }
 
