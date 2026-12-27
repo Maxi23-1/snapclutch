@@ -33,7 +33,7 @@ export function startDrag(event: PointerEvent, ids: () => Id[]) {
       document.body.style.cursor = "grabbing";
     }
     const { clientX: x, clientY: y } = event;
-    if (x <= 0 || y <= 0 || x >= innerWidth - 1 || y >= innerHeight - 1) return leave();
+    if (x <= 0 || y <= 0 || x >= innerWidth - 1 || y >= innerHeight - 1) return leave(event.shiftKey);
     Object.assign(drag, { x, y, album: document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-album]")?.dataset.album ?? null });
   };
   const stop = () => {
@@ -57,11 +57,12 @@ export function startDrag(event: PointerEvent, ids: () => Id[]) {
     }
     stop();
   };
-  const leave = async () => {
+  // With Shift held, the files go out as they are, with every sound on a track of its own.
+  const leave = async (raw: boolean) => {
     const files = [...drag.ids];
     stop();
     out = true;
-    await attempt(call("drag_clips", { ids: files }));
+    await attempt(call("drag_clips", { ids: files, raw }));
     // A drop on our own window is reported a little later.
     setTimeout(() => (out = false), 200);
   };

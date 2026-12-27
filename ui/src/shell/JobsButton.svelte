@@ -14,7 +14,7 @@
   let button = $state<HTMLElement | null>(null);
   let open = $state(false);
 
-  const ICONS: Record<Job["kind"], [IconName, string]> = { export: ["export", "--export"], fit: ["copy", "--accent-text"], download: ["import", "--import"], import: ["import", "--import"], tools: ["import", "--dim"] };
+  const ICONS: Record<Job["kind"], [IconName, string]> = { export: ["export", "--export"], fit: ["copy", "--accent-text"], download: ["import", "--import"], import: ["import", "--import"], tools: ["import", "--dim"], save: ["save", "--accent-text"] };
   const shown = $derived(app.jobs.filter((job) => job.state !== "cancelled").toReversed());
   const busy = $derived(shown.filter((job) => job.state === "running" || job.state === "waiting"));
   const progress = $derived(busy.length ? busy.reduce((sum, job) => sum + job.progress, 0) / busy.length : 1);

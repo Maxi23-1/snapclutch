@@ -294,7 +294,7 @@ const answers: Answers = {
     await serve();
     return {
       settings: world, recording: situation(), clips, albums, games: known, jobs, version: "0.1.0",
-      platform: (options.get("platform") as Start["platform"]) ?? "windows", missing: [], toolsReady: options.get("tools") !== "missing",
+      platform: (options.get("platform") as Start["platform"]) ?? "windows", missing: [], toolsReady: options.get("tools") !== "missing", update: null,
     };
   },
   set_settings: ({ settings }) => void (world = settings),

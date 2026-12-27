@@ -75,7 +75,7 @@
     const command = commandKey(event);
     const { key, code } = event;
     if (command) {
-      if (code === "KeyC") event.shiftKey || !video ? copyFiles([clip.id]) : copyToFit(cut, undefined, (seconds) => player.shorten(seconds));
+      if (code === "KeyC") event.shiftKey || !video ? copyFiles([clip.id], true) : copyToFit(cut, undefined, (seconds) => player.shorten(seconds));
       else return;
     } else if (key === "Escape") close();
     else if (key === "PageUp") go(newer);

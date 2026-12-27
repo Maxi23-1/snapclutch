@@ -80,7 +80,7 @@
 
     if (event.altKey) return;
     if (command && event.code === "KeyA") library.all();
-    else if (command && event.code === "KeyC" && ids.length) event.shiftKey ? copyFiles(ids) : copyManyToFit(ids);
+    else if (command && event.code === "KeyC" && ids.length) event.shiftKey ? copyFiles(ids, true) : copyManyToFit(ids);
     else if (command) return;
     else if (step && library.shown.length) {
       const next = at < 0 ? 0 : walk(plan, at, step, Math.max(1, Math.floor(view / (shape.card + gap))));

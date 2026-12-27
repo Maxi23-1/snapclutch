@@ -357,7 +357,7 @@ export interface FitPlan {
 export type JobState = "waiting" | "running" | "done" | "failed" | "cancelled";
 export interface Job {
   id: Id;
-  kind: "export" | "fit" | "download" | "import" | "tools";
+  kind: "export" | "fit" | "download" | "import" | "tools" | "save";
   title: string;
   state: JobState;
   /** 0 to 1. */
@@ -413,6 +413,8 @@ export interface Start {
   /** What this system cannot do, so that the window does not offer it: `gameAudio`, `appAudio`, `voice`, `windowCapture`. */
   missing: string[];
   toolsReady: boolean;
+  /** A newer version that was found while the window was closed. */
+  update: { version: string; notes: string } | null;
 }
 
 /** Name: [arguments, answer] */
@@ -438,8 +440,12 @@ export interface Commands {
   restore_clips: [{ ids: Id[] }, void];
   delete_clips: [{ ids: Id[] }, void];
   import_clips: [{ paths: string[] }, LibraryClip[]];
-  copy_clips: [{ ids: Id[] }, void];
-  drag_clips: [{ ids: Id[] }, boolean];
+  /**
+   * Clips have a sound for each source, and chats only play the first one. So these hand over files with one
+   * mixed sound, unless `raw` asks for the files as they are.
+   */
+  copy_clips: [{ ids: Id[]; raw: boolean }, void];
+  drag_clips: [{ ids: Id[]; raw: boolean }, boolean];
   reveal_clip: [{ id: Id }, void];
   set_albums: [{ albums: Album[] }, void];
   storage: [{}, Storage];
@@ -514,6 +520,8 @@ export interface Events {
   games: GameInfo[];
   job: Job;
   settings: Settings;
+  /** A newer version was found. */
+  update: { version: string; notes: string };
   /** The editor's sound is the clock that the pictures follow. */
   playhead: { playing: boolean; at: number };
   /** `name` is `<media id>.<audio stream>`, or a media id for its preview file. */

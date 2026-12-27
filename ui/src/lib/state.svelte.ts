@@ -192,11 +192,31 @@ export function dismissJob(id: Id) {
   call("dismiss_job", { id }).catch(() => {});
 }
 
+const offerUpdate = ({ version }: { version: string }) =>
+  toast(t("about.new", { version }), { action: { label: t("about.install"), run: () => attempt(call("install_update")) } });
+
 // The beginning ----------------------------------------------------------------------------------------
 
 export async function start() {
   mark("page script");
-  const first = await call("start");
+  // The app looks for new clips as soon as it has answered, so what it says meanwhile waits here.
+  let early: (() => void)[] | null = [];
+  const hear = <K extends keyof Events>(event: K, handle: (news: Events[K]) => void) =>
+    listen(event, (news) => (early ? early.push(() => handle(news)) : handle(news)));
+  const [first] = await Promise.all([
+    call("start"),
+    hear("recording", (recording) => (app.recording = { ...recording, stats: recording.stats ?? (recording.active ? app.recording.stats : null) })),
+    hear("stats", (stats) => (app.recording = { ...app.recording, stats })),
+    hear("levels", (levels) => (app.levels = levels)),
+    hear("clips", changeClips),
+    hear("games", (games) => (app.games = games)),
+    hear("job", changeJob),
+    hear("settings", (settings) => {
+      // Our own change is on its way and newer.
+      if (saving === undefined) use(settings);
+    }),
+    hear("update", offerUpdate),
+  ]);
   mark("answer from the app");
   Object.assign(app, {
     version: first.version,
@@ -212,15 +232,9 @@ export async function start() {
   use(first.settings);
   await setLanguage(first.settings.language);
 
-  listen("recording", (recording) => (app.recording = { ...recording, stats: recording.stats ?? (recording.active ? app.recording.stats : null) }));
-  listen("stats", (stats) => (app.recording = { ...app.recording, stats }));
-  listen("levels", (levels) => (app.levels = levels));
-  listen("clips", changeClips);
-  listen("games", (games) => (app.games = games));
-  listen("job", changeJob);
-  listen("settings", (settings) => {
-    // Our own change is on its way and newer.
-    if (saving === undefined) use(settings);
-  });
+  const missed = early;
+  early = null;
+  missed.forEach((tell) => tell());
+  if (first.update) offerUpdate(first.update);
   addEventListener("pagehide", flushSettings);
 }

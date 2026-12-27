@@ -92,9 +92,9 @@ export async function copyManyToFit(ids: Id[]) {
   }, 250);
 }
 
-/** The files as they are. */
-export async function copyFiles(ids: Id[]) {
-  await attempt(call("copy_clips", { ids }).then(() => toast(tn("share.copied", ids.length), { tone: "good" })));
+/** In full quality, with all sounds mixed into one. `raw` keeps the files as they are. */
+export async function copyFiles(ids: Id[], raw = false) {
+  await attempt(call("copy_clips", { ids, raw }).then(() => toast(tn("share.copied", ids.length), { tone: "good" })));
 }
 
 export async function saveAs(cut: Cut, change: Partial<Output> = {}) {

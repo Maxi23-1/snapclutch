@@ -68,7 +68,7 @@ export function clipMenu(ids: Id[]): MenuItem[] {
             : []),
         ]
       : []),
-    { label: video ? t("clip.copyFile") : t("action.copy"), icon: "copy", divided: !video, run: () => copyFiles(ids) },
+    { label: video ? t("clip.copyFile") : t("action.copy"), icon: "copy", divided: !video, run: () => copyFiles(ids, true) },
     ...(one ? [{ label: t("action.saveAs"), icon: "save" as const, run: () => saveAs(whole(one)) }] : []),
     { label: favorite ? t("clip.unfavorite") : t("clip.favorite"), icon: favorite ? "starFull" : "star", colour: "--star", note: "F", divided: true, run: () => setFavorite(ids, !favorite) },
     { label: t("album.addTo"), icon: "albumAdd", items: () => albumItems(ids) },
