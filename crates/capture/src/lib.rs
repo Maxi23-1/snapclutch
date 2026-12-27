@@ -1,6 +1,35 @@
 //! Records games and sound with as little work as each system allows. `docs/ARCHITECTURE.md` has the rules.
 //!
 //! [`Recorder`] is the whole interface. Behind it is one backend per system.
+// macOS and Linux leave scaling and some other work to the system or to another program.
+#![cfg_attr(not(windows), allow(dead_code))]
+
+#[cfg(any(target_os = "linux", test))]
+mod linux;
+#[cfg(any(target_os = "macos", test))]
+mod macos;
+mod pace;
+mod sink;
+mod size;
+mod timeline;
+#[cfg(any(not(windows), test))]
+mod units;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+#[cfg(windows)]
+use windows as system;
+
+/// A recorder without a screen, for the tests.
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use macos::start_generated;
 
 use snapclutch_core::{CaptureConfig, CaptureStats, EncoderInfo, Hardware};
 use std::path::{Path, PathBuf};
@@ -62,17 +91,15 @@ pub type OnEvent = Box<dyn Fn(CaptureEvent) + Send + Sync>;
 
 /// Starts recording.
 pub fn start(config: CaptureConfig, on_event: OnEvent) -> Result<Box<dyn Recorder>, CaptureError> {
-    let _ = (config, on_event);
-    Err(CaptureError::Other("not built yet".into()))
+    system::start(config, on_event)
 }
 
 /// Looks at the computer. Takes well under a second and does not test the encoders.
 pub fn hardware(clips_folder: &Path) -> Hardware {
-    let _ = clips_folder;
-    Hardware::default()
+    system::hardware(clips_folder)
 }
 
 /// Encodes a short test with every encoder that the system lists. Takes a few seconds.
 pub fn test_encoders() -> Vec<EncoderInfo> {
-    Vec::new()
+    system::test_encoders()
 }
