@@ -53,9 +53,13 @@
   let ready = $state(false);
   let video = $state<HTMLVideoElement | null>(null);
   let rest: ReturnType<typeof setTimeout> | undefined;
+  let last = -1;
 
   function move(event: PointerEvent) {
     if (!moving || event.pointerType === "touch" || event.buttons) return;
+    // The browser repeats a move when something changes under a resting pointer.
+    if (event.clientX === last) return;
+    last = event.clientX;
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     share = Math.min(0.999, Math.max(0, (event.clientX - box.left) / box.width));
     playing = false;
@@ -66,6 +70,7 @@
 
   function leave() {
     clearTimeout(rest);
+    last = -1;
     share = null;
     playing = false;
     ready = false;

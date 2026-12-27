@@ -50,12 +50,11 @@
   };
 
   function close() {
-    const { clip: _, ...place } = nav.now;
+    const { clip: back, ...place } = nav.now;
     if (nav.canBack) nav.back();
     else nav.replace(place);
     // The keyboard goes on where it was.
-    const back = clip.id;
-    setTimeout(() => document.querySelector<HTMLElement>(`[data-clip="${CSS.escape(back)}"]`)?.focus());
+    setTimeout(() => back && document.querySelector<HTMLElement>(`[data-clip="${CSS.escape(back)}"]`)?.focus());
   }
 
   const leave = () => (older ? go(older) : newer ? go(newer) : close());

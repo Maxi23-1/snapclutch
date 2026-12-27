@@ -97,7 +97,7 @@
   }
   /* Room for the system's own window buttons. */
   .mac {
-    padding-inline-start: 74px;
+    padding-inline: 74px 10px;
   }
   .mac .logo {
     width: 40px;

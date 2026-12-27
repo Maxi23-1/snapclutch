@@ -154,7 +154,7 @@
     <div class="content" style:width="{width}px">
       <div class="ruler" style:background-size="{(step * perSecond) / 5}px 5px">
         {#each times as time (time)}
-          <span class="num" style:transform={place(time)}>{step < 1 ? time.toFixed(1) : clock(time)}</span>
+          <span class="num" style:transform={place(time)}>{(duration - time) * perSecond < 34 ? "" : step < 1 ? time.toFixed(1) : clock(time)}</span>
         {/each}
       </div>
       <div class="strip">

@@ -61,7 +61,7 @@
           </div>
           {#if same}<p class="same minor"><Icon name="warning" size={14} />{t("hotkey.same", { name: same })}</p>{/if}
         {:else}
-          <div class="key"><Shortcut keys="" label={name} onchange={(keys) => keys && add(action, keys)} /></div>
+          <div class="key empty"><Shortcut keys="" label={name} onchange={(keys) => keys && add(action, keys)} /></div>
         {/each}
       </div>
       <button class="btn icon bare" disabled={!mine.length} aria-label={t("hotkey.addFor", { name })} {@attach tip(t("hotkey.add"))} onclick={() => add(action)}><Icon name="plus" size={16} /></button>
@@ -97,6 +97,10 @@
   .key {
     display: flex;
     gap: 6px;
+  }
+  /* In line with the fields that have a key, a gesture and a way to remove them. */
+  .empty {
+    margin-inline-end: calc(122px + 12px + var(--control));
   }
   .length {
     width: 128px;

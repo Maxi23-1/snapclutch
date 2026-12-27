@@ -331,6 +331,11 @@ h3 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A name in another direction still lines up with what is around it. */
+[dir="auto"] {
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+}
 .grow {
   flex: 1;
   min-width: 0;
