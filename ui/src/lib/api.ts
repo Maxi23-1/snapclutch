@@ -34,6 +34,8 @@ export interface CaptureStats {
   memoryBytes: number;
   diskBytes: number;
   recording: number | null;
+  /** The recording waits. `recording` does not count this time. */
+  paused: boolean;
 }
 
 export type ClipKind = "replay" | "recording" | "export" | "imported" | "screenshot";
@@ -97,8 +99,9 @@ export interface GameProfile {
   events: string[];
 }
 
-export type Action = "clip" | "toggleRecording" | "bookmark" | "screenshot" | "toggleReplay" | "toggleMic" | "openWindow";
+export type Action = "clip" | "toggleRecording" | "pauseRecording" | "bookmark" | "screenshot" | "snip" | "toggleReplay" | "toggleMic" | "openWindow";
 export type Gesture = "tap" | "doubleTap" | "hold";
+/** `keys` are joined with `+` and can be several normal keys at once, such as `Ctrl+KeyA+KeyS` or `KeyQ+KeyE`. At most 4 besides the modifiers. */
 export interface Hotkey { action: Action; keys: string; gesture: Gesture; seconds: number | null }
 
 export type Effort = "fast" | "balanced" | "best";
@@ -110,6 +113,18 @@ export interface ExportSettings {
   effort: Effort;
   presets: { name: string; mb: number }[];
   copyWhenDone: boolean;
+}
+
+export interface ScreenshotSettings {
+  /** Put every screenshot and snip on the clipboard as a picture. */
+  copy: boolean;
+  /** Keep them in the library too. */
+  save: boolean;
+  /** What happens after one: nothing more, a small preview in the corner that opens the image editor, or the editor itself. */
+  after: "nothing" | "preview" | "editor";
+  format: "png" | "jpg" | "webp";
+  /** Whether the snipping tool shows a magnifier with the colour under the pointer. */
+  magnifier: boolean;
 }
 
 export interface Settings {
@@ -138,6 +153,7 @@ export interface Settings {
   sound: boolean;
   soundVolume: number;
   notice: boolean;
+  screenshots: ScreenshotSettings;
   voice: { enabled: boolean; phrases: { text: string; seconds: number | null }[]; confidence: number };
   export: ExportSettings;
   seen: string[];
@@ -317,6 +333,21 @@ export interface Hit {
 }
 export interface SearchPage { hits: Hit[]; next: number | null }
 
+/** A picture found online, for the image editor. */
+export interface ImageHit {
+  source: string;
+  id: string;
+  title: string;
+  author: string | null;
+  license: string | null;
+  pageUrl: string;
+  thumbnail: string;
+  /** The full picture. Load it through `image_fetch`. */
+  url: string;
+  width: number;
+  height: number;
+}
+
 // Work that takes a while -----------------------------------------------------------------------------
 
 /** What a finished video should be. */
@@ -436,6 +467,10 @@ export interface Commands {
   save_clip: [{ seconds: number | null }, LibraryClip];
   toggle_recording: [{}, void];
   take_screenshot: [{}, LibraryClip];
+  pause_recording: [{ paused: boolean }, void];
+  add_marker: [{ label: string }, void];
+  /** Opens the snipping tool over the whole screen, like its shortcut does. */
+  snip: [{}, void];
   mute_mic: [{ muted: boolean }, void];
 
   update_clip: [{ id: Id; change: Partial<Pick<LibraryClip, "title" | "favorite" | "albums" | "game" | "markers">> }, LibraryClip];
@@ -500,6 +535,16 @@ export interface Commands {
   sound_silences: [{ media: string; from: number; to: number; below: number; shortest: number }, [number, number][]];
   sound_beats: [{ media: string }, { bpm: number; beats: number[] }];
 
+  /** The layers that the image editor left for a screenshot or picture. Text that only the window understands. */
+  image_document: [{ id: Id }, string | null];
+  /** `png` is base64. The first save keeps the original file, so that every change can be taken back. */
+  image_save: [{ id: Id | null; png: string; document: string; asNew: boolean; title: string | null }, LibraryClip];
+  image_copy: [{ png: string }, void];
+  image_export: [{ png: string; path: string; quality: number }, void];
+  /** A picture from the clipboard, a file or the internet, as an address that may be drawn on a canvas. */
+  image_fetch: [{ from: { type: "clipboard" } | { type: "file"; path: string } | { type: "url"; url: string } }, string | null];
+  search_images: [{ query: string; page: number }, { hits: ImageHit[]; next: number | null }];
+
   sources: [{}, SourceInfo[]];
   search: [{ source: SourceId; query: string; page: number }, SearchPage];
   resolve: [{ url: string }, { title: string; hits: Hit[] }];
@@ -515,6 +560,8 @@ export interface Commands {
 }
 
 export interface Events {
+  /** The user wants to edit this picture: from the preview after a snip, or because the settings say so. */
+  editImage: { id: Id };
   recording: Recording;
   /** Sent only while the window is open. */
   stats: CaptureStats;
