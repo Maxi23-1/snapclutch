@@ -89,7 +89,9 @@ pub fn is_supported() -> bool {
     use std::sync::OnceLock;
     static SUPPORTED: OnceLock<bool> = OnceLock::new();
     *SUPPORTED.get_or_init(|| {
-        let find = || with_com(|| unsafe { tokens(RECOGNIZERS) }).is_ok_and(|all| !all.is_empty());
+        // The list has to be gone before COM is.
+        let count = || with_com(|| unsafe { tokens(RECOGNIZERS) }.map(|all| all.len()));
+        let find = move || count().is_ok_and(|count| count > 0);
         // Commands run on threads that may have their own idea of COM.
         std::thread::spawn(find).join().unwrap_or(false)
     })
@@ -238,9 +240,98 @@ impl Recognizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::{
+        core::GUID,
+        Win32::{
+            Foundation::HGLOBAL,
+            Media::{
+                Audio::WAVEFORMATEX,
+                Speech::{ISpStream, ISpVoice, SpStream, SpVoice},
+            },
+            System::Com::{StructuredStorage::CreateStreamOnHGlobal, STREAM_SEEK_SET},
+        },
+    };
 
     #[test]
     fn asking_for_a_recogniser_does_no_harm() {
         println!("a recogniser is installed: {}", is_supported());
+    }
+
+    /// A voice that speaks the language of the recogniser. The usual one may speak another.
+    unsafe fn native_voice() -> Result<ISpObjectToken> {
+        const VOICES: &str = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices";
+        let languages = |token: &ISpObjectToken| -> Result<String> {
+            let about = token.OpenKey(&HSTRING::from("Attributes"))?;
+            Ok(Text(about.GetStringValue(&HSTRING::from("Language"))?).get())
+        };
+        let known = languages(&default_token(RECOGNIZERS)?)?;
+        for voice in tokens(VOICES)? {
+            let own = languages(&voice)?;
+            if known
+                .split(';')
+                .any(|known| own.split(';').any(|own| own == known))
+            {
+                return Ok(voice);
+            }
+        }
+        Err(windows::Win32::Foundation::ERROR_NOT_FOUND.into())
+    }
+
+    /// Lets Windows say something into memory. Nobody hears it.
+    unsafe fn spoken(text: &str) -> Result<ISpStream> {
+        const WAVE_FORMAT: GUID = GUID::from_u128(0xC31ADBAE_527F_4FF5_A230_F62BB61FF70C);
+        let format = WAVEFORMATEX {
+            wFormatTag: 1,
+            nChannels: 1,
+            nSamplesPerSec: 16_000,
+            nAvgBytesPerSec: 32_000,
+            nBlockAlign: 2,
+            wBitsPerSample: 16,
+            cbSize: 0,
+        };
+        let stream: ISpStream = CoCreateInstance(&SpStream, None, CLSCTX_INPROC_SERVER)?;
+        let memory = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
+        stream.SetBaseStream(&memory, &WAVE_FORMAT, &format)?;
+        let voice: ISpVoice = CoCreateInstance(&SpVoice, None, CLSCTX_INPROC_SERVER)?;
+        voice.SetVoice(&native_voice()?)?;
+        voice.SetOutput(&stream, false)?;
+        // The recogniser needs to hear a quiet room first, as it does with a microphone.
+        let hiss = |at: u32| (at.wrapping_mul(2_654_435_761) >> 27) as i16 - 16;
+        let room: Vec<u8> = (0..16_000).flat_map(|at| hiss(at).to_le_bytes()).collect();
+        memory
+            .Write(room.as_ptr().cast(), room.len() as u32, None)
+            .ok()?;
+        voice.Speak(&HSTRING::from(text), 0, None)?;
+        // Some silence, so that the end of the sentence is noticed.
+        memory
+            .Write([0u8; 32_000].as_ptr().cast(), 32_000, None)
+            .ok()?;
+        memory.Seek(0, STREAM_SEEK_SET, None)?;
+        Ok(stream)
+    }
+
+    #[test]
+    #[ignore = "needs a voice and a recogniser of the same language"]
+    fn a_spoken_phrase_is_told_from_others() {
+        let phrases = ["otra cosa", "guarda este momento", "abre la ventana"].map(str::to_owned);
+        let hear = |text: &str| {
+            with_com(|| unsafe {
+                let recognizer = Recognizer::new(&spoken(text)?, &phrases)?;
+                let mut heard = Vec::new();
+                for _ in 0..20 {
+                    heard.extend(recognizer.next(Duration::from_millis(250))?);
+                }
+                Ok(heard)
+            })
+            .unwrap()
+        };
+        let heard = hear("guarda este momento");
+        println!("{heard:?}");
+        assert!(heard
+            .iter()
+            .any(|(phrase, sure)| *phrase == 1 && *sure > 0.5));
+        let chatter = hear("mañana vamos a comer pizza con mis amigos");
+        println!("{chatter:?}");
+        assert!(chatter.iter().all(|(_, sure)| *sure < 0.5));
     }
 }

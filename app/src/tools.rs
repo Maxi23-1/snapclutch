@@ -30,6 +30,13 @@ fn is_there(tools: &Path, name: &str) -> bool {
     })
 }
 
+/// Whether the user has a program of this name.
+fn is_installed(name: &str) -> bool {
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&folders).any(|folder| folder.join(&file).is_file())
+}
+
 impl App {
     /// Not on a thread of the runtime.
     pub fn ffmpeg(&self) -> Result<Ffmpeg> {
@@ -47,7 +54,13 @@ impl App {
         Ok(ffmpeg)
     }
 
-    pub fn has_tools(&self) -> bool {
+    /// Whether the tools seem to be there, for a window that must not wait. Asking them takes a while.
+    pub fn seems_to_have_tools(&self) -> bool {
+        let folder = self.paths.root.join("tools");
+        is_there(&folder, "yt-dlp") && (is_there(&folder, "ffmpeg") || is_installed("ffmpeg"))
+    }
+
+    fn has_tools(&self) -> bool {
         // What downloads needs a network client to be asked, which most starts can do without.
         let folder = self.paths.root.join("tools");
         let has_all = is_there(&folder, "yt-dlp") && is_there(&folder, "ffmpeg");

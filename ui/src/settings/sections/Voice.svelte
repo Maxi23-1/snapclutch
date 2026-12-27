@@ -36,7 +36,7 @@
       {#snippet below()}<div><button class="btn" onclick={() => change({ phrases: [...voice.phrases, { text: "", seconds: 30 }] })}><Icon name="plus" size={16} />{t("voice.add")}</button></div>{/snippet}
     </Row>
     <Row id="confidence">
-      <div style:width="200px"><Slider value={voice.confidence} min={0.2} max={0.95} step={0.05} reset={0.6} label={t("set.confidence")} text={percent(voice.confidence)} oninput={(confidence) => change({ confidence })} /></div>
+      <div style:width="200px"><Slider value={voice.confidence} min={0.2} max={0.95} step={0.05} reset={0.5} label={t("set.confidence")} text={percent(voice.confidence)} oninput={(confidence) => change({ confidence })} /></div>
       <span class="num" style:width="42px" style:text-align="end">{percent(voice.confidence)}</span>
     </Row>
   </Card>

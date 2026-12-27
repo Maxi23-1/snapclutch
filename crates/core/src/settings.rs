@@ -270,7 +270,7 @@ impl Default for VoiceSettings {
                     seconds: Some(30),
                 })
                 .into(),
-            confidence: 0.6,
+            confidence: 0.5,
         }
     }
 }

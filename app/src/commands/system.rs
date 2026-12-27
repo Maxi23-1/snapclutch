@@ -66,7 +66,7 @@ pub async fn start(handle: AppHandle) -> Result<Start> {
                 _ => "linux",
             },
             missing: missing(),
-            tools_ready: app.has_tools(),
+            tools_ready: app.seems_to_have_tools(),
             update: app.updates.found(),
         };
         app.scan_library_aside();

@@ -175,7 +175,7 @@ export const settings: Settings = {
       { text: "clip that", seconds: 30 },
       { text: "clip it", seconds: 30 },
     ],
-    confidence: 0.6,
+    confidence: 0.5,
   },
   export: {
     targetMb: 20,
