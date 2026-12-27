@@ -2,12 +2,14 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// A place sounds come from. `Link` covers anything the user pasted that no other source owns.
+/// A place sounds and videos come from. `Link` covers anything the user pasted that no other source owns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceId {
     YouTube,
     YouTubeMusic,
+    TikTok,
+    Instagram,
     Spotify,
     Tidal,
     Deezer,
@@ -23,11 +25,26 @@ pub struct SourceInfo {
     pub id: SourceId,
     pub name: &'static str,
     pub has_trending: bool,
+    /// Its hits are videos. The music services can still answer [`Want::Video`], if the song has one.
+    pub has_video: bool,
+    /// Without it only pasted links work, because the site hides its search from strangers.
+    pub has_search: bool,
+}
+
+/// What to download of a hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Want {
+    Sound,
+    Video {
+        /// Of the shorter side, so that 1080 means the same for upright videos. If there is nothing
+        /// that small, the smallest is taken.
+        max_height: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SoundHit {
+pub struct Hit {
     pub source: SourceId,
     pub id: String,
     pub title: String,
@@ -44,7 +61,7 @@ pub struct SoundHit {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchPage {
-    pub hits: Vec<SoundHit>,
+    pub hits: Vec<Hit>,
     /// The next page number, if there is one.
     pub next: Option<u32>,
 }
@@ -53,7 +70,10 @@ pub struct SearchPage {
 #[serde(rename_all = "camelCase")]
 pub struct Fetched {
     pub path: PathBuf,
-    pub hit: SoundHit,
+    /// The sound of a video whose own file has none. Both start at the same moment, and joining them
+    /// needs no conversion.
+    pub sound: Option<PathBuf>,
+    pub hit: Hit,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,7 +85,7 @@ pub struct ImportTrack {
     pub duration: Option<f32>,
     pub thumbnail: Option<String>,
     /// `None` means the service only gave metadata: use `Sources::match_track`.
-    pub hit: Option<SoundHit>,
+    pub hit: Option<Hit>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,7 +111,7 @@ pub struct LinkImport {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Match {
-    pub hit: SoundHit,
+    pub hit: Hit,
     /// 0 to 1.
     pub confidence: f32,
 }
@@ -103,5 +123,8 @@ pub struct ToolsStatus {
     pub ytdlp: Option<String>,
     /// JavaScript runtime name and version, e.g. "quickjs-ng 0.19.0".
     pub js_runtime: Option<String>,
+    /// yt-dlp and what it needs. FFmpeg is not part of that.
     pub ready: bool,
+    /// FFmpeg version, see `Sources::ffmpeg`.
+    pub ffmpeg: Option<String>,
 }

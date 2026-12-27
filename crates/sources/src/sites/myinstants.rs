@@ -3,7 +3,7 @@ use reqwest::Url;
 use super::{host_is, path_parts, with_query, Context, Counter, LinkReader, Site, Task};
 use crate::net::parse_public;
 use crate::text::{between, decode_entities};
-use crate::{LinkImport, SearchPage, SoundHit, SourceError, SourceId, SourceInfo};
+use crate::{Hit, LinkImport, SearchPage, SourceError, SourceId, SourceInfo};
 
 const NAME: &str = "MyInstants";
 const SITE: &str = "https://www.myinstants.com";
@@ -18,6 +18,8 @@ impl Site for MyInstants {
             id: SourceId::MyInstants,
             name: NAME,
             has_trending: true,
+            has_video: false,
+            has_search: true,
         }
     }
 
@@ -53,12 +55,12 @@ async fn load(ctx: &Context, url: Url, page: u32) -> Result<SearchPage, SourceEr
     })
 }
 
-fn parse_buttons(html: &str) -> Vec<SoundHit> {
+fn parse_buttons(html: &str) -> Vec<Hit> {
     let blocks = html.split("<div class=\"instant\">").skip(1);
     blocks.filter_map(parse_button).collect()
 }
 
-fn parse_button(block: &str) -> Option<SoundHit> {
+fn parse_button(block: &str) -> Option<Hit> {
     let audio = between(block, "play('", "'")?;
     let link = &block[block.find("<a href=\"")?..];
     let page = between(link, "<a href=\"", "\"")?;
@@ -66,11 +68,11 @@ fn parse_button(block: &str) -> Option<SoundHit> {
     hit(page, audio, title)
 }
 
-fn hit(page: &str, audio: &str, title: &str) -> Option<SoundHit> {
+fn hit(page: &str, audio: &str, title: &str) -> Option<Hit> {
     let site = Url::parse(SITE).ok()?;
     let page = site.join(&decode_entities(page)).ok()?;
     let title = decode_entities(title);
-    Some(SoundHit {
+    Some(Hit {
         source: SourceId::MyInstants,
         id: path_parts(&page).last()?.to_string(),
         title: title.trim().to_owned(),

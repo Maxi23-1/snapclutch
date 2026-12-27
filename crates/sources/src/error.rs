@@ -15,6 +15,7 @@ pub enum SourceError {
     Unsupported(String),
     /// The site changed its layout and the parser needs an update.
     Changed(String),
+    DiskFull,
     Io(String),
     Other(String),
 }
@@ -29,6 +30,7 @@ impl fmt::Display for SourceError {
             Self::NeedsTools => f.write_str("the download tools are not installed"),
             Self::Unsupported(what) => write!(f, "not supported: {what}"),
             Self::Changed(what) => write!(f, "unexpected answer from {what}"),
+            Self::DiskFull => f.write_str("the disk is full"),
             Self::Io(what) => write!(f, "file error: {what}"),
             Self::Other(what) => f.write_str(what),
         }
@@ -39,7 +41,11 @@ impl std::error::Error for SourceError {}
 
 impl From<std::io::Error> for SourceError {
     fn from(error: std::io::Error) -> Self {
-        Self::Io(error.to_string())
+        use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+        match error.kind() {
+            StorageFull | QuotaExceeded => Self::DiskFull,
+            _ => Self::Io(error.to_string()),
+        }
     }
 }
 

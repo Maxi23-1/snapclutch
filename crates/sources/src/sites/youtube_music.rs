@@ -3,10 +3,10 @@
 
 use serde_json::{json, Value};
 
-use super::{list_at, text_at, youtube, Audio, Context, Site, Task};
+use super::{find_music_video, list_at, text_at, youtube, Context, Place, Site, Task};
 use crate::net::parse_public;
 use crate::text::parse_clock;
-use crate::{SearchPage, SoundHit, SourceError, SourceId, SourceInfo};
+use crate::{Hit, SearchPage, SourceError, SourceId, SourceInfo, Want};
 
 const NAME: &str = "YouTube Music";
 const SEARCH: &str = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
@@ -23,6 +23,8 @@ impl Site for YouTubeMusic {
             id: SourceId::YouTubeMusic,
             name: NAME,
             has_trending: false,
+            has_video: false,
+            has_search: true,
         }
     }
 
@@ -33,8 +35,15 @@ impl Site for YouTubeMusic {
         )
     }
 
-    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a SoundHit) -> Task<'a, Audio> {
-        Box::pin(youtube::audio(ctx, &hit.id))
+    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a Hit, want: Want) -> Task<'a, Place> {
+        Box::pin(async move {
+            if want == Want::Sound {
+                return youtube::place(ctx, &hit.id, want).await;
+            }
+            // The song itself only shows its cover.
+            let video = find_music_video(ctx, &hit.clone().into()).await?;
+            youtube::place(ctx, &video.id, want).await
+        })
     }
 }
 
@@ -42,7 +51,7 @@ async fn request(
     ctx: &Context,
     query: &str,
     continuation: Option<String>,
-) -> Result<(Vec<SoundHit>, Option<String>), SourceError> {
+) -> Result<(Vec<Hit>, Option<String>), SourceError> {
     let mut body = match continuation {
         Some(token) => json!({ "continuation": token }),
         None => json!({ "query": query, "params": ONLY_SONGS }),
@@ -55,7 +64,7 @@ async fn request(
 }
 
 /// Songs and the token of the next page. `None` when the answer has an unknown shape.
-fn parse_results(answer: &Value) -> Option<(Vec<SoundHit>, Option<String>)> {
+fn parse_results(answer: &Value) -> Option<(Vec<Hit>, Option<String>)> {
     let sections = "/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content\
                     /sectionListRenderer/contents";
     let shelf = match answer.pointer("/continuationContents/musicShelfContinuation") {
@@ -75,7 +84,7 @@ fn parse_results(answer: &Value) -> Option<(Vec<SoundHit>, Option<String>)> {
     Some((songs.collect(), next))
 }
 
-fn parse_song(item: &Value) -> Option<SoundHit> {
+fn parse_song(item: &Value) -> Option<Hit> {
     let song = item.get("musicResponsiveListItemRenderer")?;
     let id = text_at(song, "/playlistItemData/videoId").filter(|id| youtube::is_video_id(id))?;
     let column = |at: usize| {
@@ -99,7 +108,7 @@ fn parse_song(item: &Value) -> Option<SoundHit> {
         Some((image, _)) => format!("{image}{COVER_SIZE}"),
         None => url,
     });
-    (!title.trim().is_empty()).then(|| SoundHit {
+    (!title.trim().is_empty()).then(|| Hit {
         source: SourceId::YouTubeMusic,
         title: title.trim().to_owned(),
         author: author.map(str::to_owned),

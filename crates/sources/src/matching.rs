@@ -1,7 +1,7 @@
 //! Finds the audio of a track known only by name: searches YouTube and scores the results.
 
 use crate::text::words;
-use crate::{ImportTrack, Match, SoundHit};
+use crate::{Hit, ImportTrack, Match};
 
 const MAX_MATCHES: usize = 5;
 const MIN_CONFIDENCE: f32 = 0.25;
@@ -71,7 +71,7 @@ pub(crate) fn search_query(track: &ImportTrack) -> String {
 }
 
 /// Best first, without the ones that are clearly something else.
-pub(crate) fn rank(track: &ImportTrack, hits: Vec<SoundHit>) -> Vec<Match> {
+pub(crate) fn rank(track: &ImportTrack, hits: Vec<Hit>) -> Vec<Match> {
     let mut matches: Vec<Match> = hits
         .into_iter()
         .map(|hit| Match {
@@ -86,7 +86,27 @@ pub(crate) fn rank(track: &ImportTrack, hits: Vec<SoundHit>) -> Vec<Match> {
     matches
 }
 
-fn score(track: &ImportTrack, hit: &SoundHit) -> f32 {
+/// Whether a result shows more than a cover or the words of the song. Only for ones that fit.
+pub(crate) fn is_music_video(track: &ImportTrack, hit: &Hit) -> bool {
+    const STILL: [&str; 9] = [
+        "audio",
+        "lyric",
+        "lyrics",
+        "letra",
+        "letras",
+        "visualizer",
+        "visualiser",
+        "cover",
+        "topic",
+    ];
+    const MOVING: [&str; 6] = ["video", "videoclip", "clip", "mv", "4k", "hd"];
+    let title = words(&hit.title);
+    let says = |list: &[&str]| title.iter().any(|word| list.contains(&word.as_str()));
+    // Songs that YouTube got from the label have the bare title and show the cover.
+    !says(&STILL) && (says(&MOVING) || title != words(&track.title))
+}
+
+fn score(track: &ImportTrack, hit: &Hit) -> f32 {
     let title = words(&track.title);
     let artist = words(track.artist.as_deref().unwrap_or(""));
     let hit_title = words(&hit.title);
@@ -188,8 +208,8 @@ mod tests {
         }
     }
 
-    fn hit(title: &str, author: &str, duration: f32) -> SoundHit {
-        SoundHit {
+    fn hit(title: &str, author: &str, duration: f32) -> Hit {
+        Hit {
             source: SourceId::YouTube,
             id: title.into(),
             title: title.into(),
@@ -202,7 +222,7 @@ mod tests {
         }
     }
 
-    fn best(track: &ImportTrack, hits: Vec<SoundHit>) -> Match {
+    fn best(track: &ImportTrack, hits: Vec<Hit>) -> Match {
         rank(track, hits).remove(0)
     }
 
@@ -263,6 +283,17 @@ mod tests {
             vec![hit("誰か「夜の歌」Official Music Video", "誰か", 90.0)],
         );
         assert!(found.confidence > 0.5, "{}", found.confidence);
+    }
+
+    #[test]
+    fn tells_music_videos_from_covers() {
+        let song = track("Blue Door", "The Lamps", 200.0);
+        let is_video = |title| is_music_video(&song, &hit(title, "The Lamps", 200.0));
+        assert!(is_video("The Lamps - Blue Door (Official Video)"));
+        assert!(is_video("The Lamps - Blue Door"));
+        assert!(!is_video("Blue Door"));
+        assert!(!is_video("The Lamps - Blue Door (Official Audio)"));
+        assert!(!is_video("The Lamps - Blue Door (Lyric Video)"));
     }
 
     #[test]

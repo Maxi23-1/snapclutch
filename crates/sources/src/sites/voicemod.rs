@@ -7,7 +7,7 @@ use super::{
     host_is, list_at, number_at, path_parts, seconds_from_ms, text_at, with_query, Context,
     Counter, LinkReader, Site, Task,
 };
-use crate::{LinkImport, SearchPage, SoundHit, SourceError, SourceId, SourceInfo};
+use crate::{Hit, LinkImport, SearchPage, SourceError, SourceId, SourceInfo};
 
 const NAME: &str = "Voicemod";
 const API: &str = "https://tuna-api.voicemod.net/v1/sounds";
@@ -21,6 +21,8 @@ impl Site for Voicemod {
             id: SourceId::Voicemod,
             name: NAME,
             has_trending: true,
+            has_video: false,
+            has_search: true,
         }
     }
 
@@ -50,12 +52,12 @@ async fn load(ctx: &Context, what: (&str, &str), page: u32) -> Result<SearchPage
     })
 }
 
-fn parse_sound(sound: &Value) -> Option<SoundHit> {
+fn parse_sound(sound: &Value) -> Option<Hit> {
     if sound["dmca"] == true {
         return None;
     }
     let id = text_at(sound, "/id")?;
-    Some(SoundHit {
+    Some(Hit {
         source: SourceId::Voicemod,
         title: text_at(sound, "/title")?,
         author: text_at(sound, "/owner/name"),

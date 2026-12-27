@@ -1,14 +1,20 @@
 //! Runs yt-dlp. Links always follow `--`, so nothing the user types can become an option, and
 //! no shell is involved.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::Url;
 use serde_json::Value;
 use tokio::sync::Semaphore;
 
+use crate::files::Room;
+use crate::formats::{self, Choice, Format};
+use crate::net::Cache;
 use crate::process;
+use crate::quality::MAX_VIDEO_BYTES;
 use crate::tools::Tools;
 use crate::SourceError;
 
@@ -44,9 +50,30 @@ const YOUTUBE_CLIENTS: [&str; 3] = [
     "youtube:player_client=tv_simply,web_embedded,android_vr",
 ];
 
+/// Sites hand out addresses that work for hours. This is for a link that was just looked at.
+const KEEP_INFO: Duration = Duration::from_secs(600);
+
 pub(crate) struct YtDlp {
     tools: Tools,
     slots: Semaphore,
+    /// What was said about single videos, by address. Downloading then does not have to ask again.
+    known: Cache<String, Arc<Value>>,
+}
+
+/// What to download: a page, or what was already said about it, in a file.
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Page(&'a Url),
+    Info(&'a Path),
+}
+
+/// One file to download.
+struct Job<'a> {
+    format: &'a str,
+    /// Name without extension.
+    stem: &'a str,
+    folder: &'a Path,
+    limit: u64,
 }
 
 impl YtDlp {
@@ -54,6 +81,7 @@ impl YtDlp {
         Self {
             tools,
             slots: Semaphore::new(MAX_PROCESSES),
+            known: Cache::new(10, KEEP_INFO),
         }
     }
 
@@ -71,9 +99,9 @@ impl YtDlp {
     ) -> Result<Vec<Value>, SourceError> {
         let mut args = vec!["--dump-json", "--no-warnings", "--ignore-errors"];
         args.extend(extra);
-        let mut items = Vec::new();
+        let mut items: Vec<Value> = Vec::new();
         let finished = self
-            .run(&args, target, LIST_SILENCE, &mut |line| {
+            .run(&args, Some(target), LIST_SILENCE, &mut |line| {
                 if let Ok(item) = serde_json::from_str(line) {
                     items.push(item);
                     found(items.len());
@@ -83,6 +111,15 @@ impl YtDlp {
             .await?;
         if items.is_empty() && !finished.success {
             return Err(classify(&finished.stderr));
+        }
+        if let [item] = &items[..] {
+            if item["formats"].as_array().is_some_and(|it| !it.is_empty()) {
+                let item = Arc::new(item.clone());
+                if let Some(page) = item["webpage_url"].as_str() {
+                    self.known.put(page.to_owned(), item.clone());
+                }
+                self.known.put(target.to_owned(), item);
+            }
         }
         Ok(items)
     }
@@ -94,16 +131,109 @@ impl YtDlp {
         folder: &Path,
         progress: &(dyn Fn(f32) + Send + Sync),
     ) -> Result<PathBuf, SourceError> {
-        let is_youtube = url
-            .host_str()
-            .is_some_and(|host| host.ends_with("youtube.com"));
-        if !is_youtube {
-            return self.download_with(url, folder, &[], progress).await;
+        let formats = audio_formats();
+        let job = Job {
+            format: &formats,
+            stem: "sound",
+            folder,
+            limit: MAX_AUDIO_BYTES,
+        };
+        if !is_youtube(url) {
+            if let Some(info) = self.known.get(&url.to_string()) {
+                let info = write_info(&info, folder)?;
+                let known = self.download_with(Target::Info(&info), &job, &[], progress);
+                if let Ok(file) = known.await {
+                    return Ok(file);
+                }
+            }
+            return self
+                .download_with(Target::Page(url), &job, &[], progress)
+                .await;
         }
+        let job = &job;
+        self.as_each_client(|extra| async move {
+            self.download_with(Target::Page(url), job, &extra, progress)
+                .await
+        })
+        .await
+    }
+
+    /// Downloads a video into `folder` and returns its file, and that of its sound if it is apart.
+    pub async fn download_video(
+        &self,
+        url: &Url,
+        max_height: u32,
+        folder: &Path,
+        progress: &(dyn Fn(f32) + Send + Sync),
+    ) -> Result<(PathBuf, Option<PathBuf>), SourceError> {
+        if is_youtube(url) {
+            let client = |extra: [&'static str; 2]| async move {
+                let info = self.info(url, &extra).await?;
+                self.save_video(&info, max_height, folder, progress).await
+            };
+            return self.as_each_client(client).await;
+        }
+        if let Some(info) = self.known.get(&url.to_string()) {
+            match self.save_video(&info, max_height, folder, progress).await {
+                Err(SourceError::Blocked | SourceError::NotFound | SourceError::Other(_)) => {}
+                result => return result,
+            }
+        }
+        let info = self.info(url, &[]).await?;
+        self.save_video(&info, max_height, folder, progress).await
+    }
+
+    async fn info(&self, url: &Url, extra: &[&str]) -> Result<Arc<Value>, SourceError> {
+        let mut args = vec!["--no-playlist", "--playlist-items", "1"];
+        args.extend(extra);
+        let items = self.list(url.as_str(), &args, &|_| ()).await?;
+        let item = items.into_iter().next().ok_or(SourceError::NotFound)?;
+        Ok(Arc::new(item))
+    }
+
+    async fn save_video(
+        &self,
+        info: &Value,
+        max_height: u32,
+        folder: &Path,
+        progress: &(dyn Fn(f32) + Send + Sync),
+    ) -> Result<(PathBuf, Option<PathBuf>), SourceError> {
+        let Choice { picture, sound } = formats::choose(info, max_height)?;
+        let info = write_info(info, folder)?;
+        let job = |stem: &'static str, format| Job {
+            format,
+            stem,
+            folder,
+            limit: MAX_VIDEO_BYTES,
+        };
+        let target = Target::Info(&info);
+        let job_of_picture = job("video", picture.id.as_str());
+        let Some(sound) = sound else {
+            let file = self.download_with(target, &job_of_picture, &[], progress);
+            return Ok((file.await?, None));
+        };
+        let job_of_sound = job("sound", sound.id.as_str());
+        let bytes = |format: &Format| format.bytes.unwrap_or(0);
+        let shares = Shares::new([bytes(&picture), bytes(&sound)], progress);
+        let (of_picture, of_sound) = (|part| shares.set(0, part), |part| shares.set(1, part));
+        let (picture, sound) = tokio::try_join!(
+            self.download_with(target, &job_of_picture, &[], &of_picture),
+            self.download_with(target, &job_of_sound, &[], &of_sound),
+        )?;
+        Ok((picture, Some(sound)))
+    }
+
+    /// Tries to get something out of YouTube in each way there is, while it refuses.
+    async fn as_each_client<T, F>(
+        &self,
+        attempt: impl Fn([&'static str; 2]) -> F,
+    ) -> Result<T, SourceError>
+    where
+        F: Future<Output = Result<T, SourceError>>,
+    {
         let mut failure = None;
         for client in YOUTUBE_CLIENTS {
-            let extra = ["--extractor-args", client];
-            match self.download_with(url, folder, &extra, progress).await {
+            match attempt(["--extractor-args", client]).await {
                 // Once refused, the other clients fail in odd ways that would hide the reason.
                 Err(error) if may_depend_on_client(&error) => {
                     if failure != Some(SourceError::Blocked) {
@@ -118,19 +248,20 @@ impl YtDlp {
 
     async fn download_with(
         &self,
-        url: &Url,
-        folder: &Path,
+        target: Target<'_>,
+        job: &Job<'_>,
         extra: &[&str],
         progress: &(dyn Fn(f32) + Send + Sync),
     ) -> Result<PathBuf, SourceError> {
-        let formats = formats();
         let template = format!(
             "download:{PROGRESS_MARK}%(progress.downloaded_bytes)s %(progress.total_bytes)s \
              %(progress.total_bytes_estimate)s %(progress.fragment_index)s \
              %(progress.fragment_count)s"
         );
         // A path cannot go through the output template, where % has a meaning.
-        let folder_arg = format!("home:{}", folder.display());
+        let folder_arg = format!("home:{}", job.folder.display());
+        let output = format!("{}.%(ext)s", job.stem);
+        let info;
         let mut args = vec![
             "--quiet",
             "--no-warnings",
@@ -144,7 +275,7 @@ impl YtDlp {
             "--match-filters",
             "!is_live & !is_upcoming",
             "--format",
-            &formats,
+            job.format,
             // Everything below keeps ffmpeg out of the picture.
             "--fixup",
             "never",
@@ -157,18 +288,28 @@ impl YtDlp {
             "--paths",
             &folder_arg,
             "--output",
-            "audio.%(ext)s",
+            &output,
         ];
         args.extend(extra);
+        let page = match target {
+            Target::Page(url) => Some(url.as_str()),
+            Target::Info(file) => {
+                info = file.to_string_lossy();
+                args.extend(["--load-info-json", &info]);
+                None
+            }
+        };
+        let mut room = Room::new(&job.folder.join(job.stem), 0)?;
         let finished = self
-            .run(&args, url.as_str(), DOWNLOAD_SILENCE, &mut |line| {
+            .run(&args, page, DOWNLOAD_SILENCE, &mut |line| {
                 let Some(state) = line.trim().strip_prefix(PROGRESS_MARK) else {
                     return Ok(());
                 };
                 let state = Progress::parse(state);
-                if state.bytes > MAX_AUDIO_BYTES as f64 {
-                    return Err(crate::net::too_large(MAX_AUDIO_BYTES));
+                if state.bytes > job.limit as f64 {
+                    return Err(crate::net::too_large(job.limit));
                 }
+                room.written(state.bytes as u64)?;
                 if let Some(fraction) = state.fraction() {
                     progress(fraction);
                 }
@@ -178,20 +319,20 @@ impl YtDlp {
         if !finished.success {
             return Err(classify(&finished.stderr));
         }
-        let files = std::fs::read_dir(folder)?
+        let files = std::fs::read_dir(job.folder)?
             .flatten()
             .map(|entry| entry.path());
-        let audio = files.filter(|path| path.file_stem().is_some_and(|stem| stem == "audio"));
+        let mut files = files.filter(|path| path.file_stem().is_some_and(|stem| stem == job.stem));
         // yt-dlp counts a video skipped by a filter as a success.
-        audio
-            .last()
+        files
+            .next()
             .ok_or_else(|| SourceError::Unsupported("live streams".into()))
     }
 
     async fn run(
         &self,
         args: &[&str],
-        target: &str,
+        target: Option<&str>,
         silence: Duration,
         on_line: &mut (dyn FnMut(&str) -> Result<(), SourceError> + Send),
     ) -> Result<process::Finished, SourceError> {
@@ -206,9 +347,52 @@ impl YtDlp {
             all.extend(["--js-runtimes", js]);
         }
         all.extend(args);
-        all.extend(["--", target]);
+        if let Some(target) = target {
+            all.extend(["--", target]);
+        }
         process::run(&ytdlp.path, &all, silence, on_line).await
     }
+}
+
+/// Joins the progress of two files that arrive at the same time, by how large they are.
+pub(crate) struct Shares<'a> {
+    weights: [f32; 2],
+    done: Mutex<[f32; 2]>,
+    progress: &'a (dyn Fn(f32) + Send + Sync),
+}
+
+impl<'a> Shares<'a> {
+    pub fn new(bytes: [u64; 2], progress: &'a (dyn Fn(f32) + Send + Sync)) -> Self {
+        let total = (bytes[0] + bytes[1]) as f32;
+        let weights = if bytes.contains(&0) {
+            // What picture and sound usually are.
+            [0.9, 0.1]
+        } else {
+            bytes.map(|bytes| bytes as f32 / total)
+        };
+        Self {
+            weights,
+            done: Mutex::default(),
+            progress,
+        }
+    }
+
+    pub fn set(&self, file: usize, part: f32) {
+        let mut done = self.done.lock().unwrap_or_else(|e| e.into_inner());
+        done[file] = part;
+        (self.progress)(done[0] * self.weights[0] + done[1] * self.weights[1]);
+    }
+}
+
+fn is_youtube(url: &Url) -> bool {
+    let host = url.host_str();
+    host.is_some_and(|host| host.ends_with("youtube.com"))
+}
+
+fn write_info(info: &Value, folder: &Path) -> Result<PathBuf, SourceError> {
+    let file = folder.join("info.json");
+    std::fs::write(&file, info.to_string())?;
+    Ok(file)
 }
 
 /// YouTube refuses some clients and not others, and not all of them get every format.
@@ -222,7 +406,7 @@ fn may_depend_on_client(error: &SourceError) -> bool {
 
 /// AAC in MP4 first, then Opus in WebM, then MP3. Files known to be too large are skipped in
 /// favour of a lower quality. The last entry covers sites that only have video files.
-fn formats() -> String {
+fn audio_formats() -> String {
     [
         "140",
         "bestaudio[ext=m4a][acodec^=mp4a.40.2]",
@@ -286,6 +470,9 @@ fn classify(stderr: &str) -> SourceError {
     if has(&["unsupported url", "no suitable extractor"]) {
         return SourceError::Unsupported("this site".into());
     }
+    if has(&["no space left", "errno 28", "not enough space"]) {
+        return SourceError::DiskFull;
+    }
     if has(&["requested format is not available"]) {
         return SourceError::Unsupported(NO_AUDIO.into());
     }
@@ -301,6 +488,16 @@ fn classify(stderr: &str) -> SourceError {
         "from your location",
     ]) {
         return SourceError::Blocked;
+    }
+    if has(&[
+        "login required",
+        "need to log in",
+        "requires authentication",
+        "account authentication is required",
+        "requires login",
+        "registered users",
+    ]) {
+        return SourceError::Unsupported("needs an account".into());
     }
     if has(&[
         "http error 404",
@@ -355,6 +552,19 @@ mod tests {
     }
 
     #[test]
+    fn joins_the_progress_of_two_files() {
+        let last = Mutex::new(0.0);
+        let keep = |part| *last.lock().unwrap() = part;
+        let shares = Shares::new([300, 100], &keep);
+        shares.set(1, 1.0);
+        assert_eq!(*last.lock().unwrap(), 0.25);
+        shares.set(0, 0.5);
+        assert_eq!(*last.lock().unwrap(), 0.625);
+        shares.set(0, 1.0);
+        assert_eq!(*last.lock().unwrap(), 1.0);
+    }
+
+    #[test]
     fn classifies_failures() {
         let cases = [
             (
@@ -393,6 +603,14 @@ mod tests {
             (
                 "WARNING: a\nERROR: something new\n",
                 SourceError::Other("something new".into()),
+            ),
+            (
+                "ERROR: [twitter] 1: NSFW tweet requires authentication. Use --cookies",
+                SourceError::Unsupported("needs an account".into()),
+            ),
+            (
+                "ERROR: unable to write data: [Errno 28] No space left on device",
+                SourceError::DiskFull,
             ),
             ("", SourceError::Other("yt-dlp failed".into())),
         ];

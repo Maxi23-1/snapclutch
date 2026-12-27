@@ -4,11 +4,11 @@ use reqwest::Url;
 use serde_json::Value;
 
 use super::super::{
-    host_is, list_at, number_at, text_at, with_query, Audio, Context, Counter, LinkReader, Site,
+    host_is, list_at, number_at, text_at, with_query, Context, Counter, LinkReader, Place, Site,
     Task,
 };
 use super::{as_hit, kind_and_id, song_elsewhere};
-use crate::{ImportTrack, LinkImport, SearchPage, SoundHit, SourceError, SourceId, SourceInfo};
+use crate::{Hit, ImportTrack, LinkImport, SearchPage, SourceError, SourceId, SourceInfo, Want};
 
 const NAME: &str = "Deezer";
 const API: &str = "https://api.deezer.com";
@@ -25,6 +25,8 @@ impl Site for Deezer {
             id: SourceId::Deezer,
             name: NAME,
             has_trending: true,
+            has_video: false,
+            has_search: true,
         }
     }
 
@@ -36,8 +38,8 @@ impl Site for Deezer {
         Box::pin(songs(ctx, "chart/0/tracks", None, page))
     }
 
-    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a SoundHit) -> Task<'a, Audio> {
-        Box::pin(song_elsewhere(ctx, hit))
+    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a Hit, want: Want) -> Task<'a, Place> {
+        Box::pin(song_elsewhere(ctx, hit, want))
     }
 }
 
@@ -70,7 +72,7 @@ pub(super) async fn load_songs(
     Ok((songs, next))
 }
 
-fn parse_hit(song: &Value) -> Option<SoundHit> {
+fn parse_hit(song: &Value) -> Option<Hit> {
     let id = song["id"].as_u64()?.to_string();
     let page = text_at(song, "/link")?;
     Some(as_hit(SourceId::Deezer, id, page, parse_track(song, None)?))

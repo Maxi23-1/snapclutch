@@ -10,11 +10,11 @@ use reqwest::Url;
 use serde_json::Value;
 
 use super::{
-    direct, host_is, is_final, list_at, number_at, seconds_from_ms, text_at, Audio, Context,
-    Counter, LinkReader, Site, Task,
+    direct, host_is, is_final, list_at, number_at, only_sound, seconds_from_ms, text_at, Context,
+    Counter, LinkReader, Pieces, Place, Site, Task,
 };
 use crate::net::{parse_public, Cache};
-use crate::{ImportTrack, LinkImport, SearchPage, SoundHit, SourceError, SourceId, SourceInfo};
+use crate::{Hit, ImportTrack, LinkImport, SearchPage, SourceError, SourceId, SourceInfo, Want};
 
 const NAME: &str = "SoundCloud";
 const HOME: &str = "https://soundcloud.com/";
@@ -71,6 +71,8 @@ impl Site for SoundCloud {
             id: SourceId::SoundCloud,
             name: NAME,
             has_trending: false,
+            has_video: false,
+            has_search: true,
         }
     }
 
@@ -94,20 +96,23 @@ impl Site for SoundCloud {
         })
     }
 
-    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a SoundHit) -> Task<'a, Audio> {
+    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a Hit, want: Want) -> Task<'a, Place> {
         Box::pin(async move {
+            only_sound(want)?;
             let page = parse_public(&hit.page_url)?;
             if !host_is(&page, "soundcloud.com") {
                 return Err(SourceError::NotFound);
             }
             match files(ctx, &hit.id).await {
-                Ok(urls) => Ok(Audio::Pieces {
-                    urls,
+                Ok(urls) => Ok(Place::Pieces {
+                    // How large they are only shows on the way.
+                    file: Pieces { urls, bytes: 0 },
+                    sound: None,
                     page,
                     visitor: None,
                 }),
                 Err(error) if is_final(&error) => Err(error),
-                Err(error) => Ok(Audio::YtDlp {
+                Err(error) => Ok(Place::YtDlp {
                     page,
                     because: Some(error),
                 }),
@@ -175,7 +180,7 @@ fn is_client_id(text: &str) -> bool {
 }
 
 /// Turns tracks into hits and remembers them for the download.
-fn keep(ctx: &Context, tracks: &[Value]) -> Vec<SoundHit> {
+fn keep(ctx: &Context, tracks: &[Value]) -> Vec<Hit> {
     let hits = tracks.iter().filter_map(|track| {
         let hit = parse_track(track)?;
         ctx.soundcloud.tracks.put(hit.id.clone(), track.clone());
@@ -185,13 +190,13 @@ fn keep(ctx: &Context, tracks: &[Value]) -> Vec<SoundHit> {
 }
 
 /// `None` for tracks that cannot be had in full.
-fn parse_track(track: &Value) -> Option<SoundHit> {
+fn parse_track(track: &Value) -> Option<Hit> {
     if matches!(track["policy"].as_str(), Some("SNIP" | "BLOCK")) {
         return None;
     }
     let image = text_at(track, "/artwork_url").or_else(|| text_at(track, "/user/avatar_url"));
     let duration = number_at(track, "/full_duration").or_else(|| number_at(track, "/duration"));
-    Some(SoundHit {
+    Some(Hit {
         source: SourceId::SoundCloud,
         id: track["id"].as_u64()?.to_string(),
         title: text_at(track, "/title")?,

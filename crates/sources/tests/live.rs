@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use snapclutch_sources::{
-    ImportTrack, LinkImport, LinkKind, SoundHit, SourceError, SourceId, Sources,
+    Fetched, Hit, ImportTrack, LinkImport, LinkKind, SourceError, SourceId, Sources, Want,
 };
 
 /// Sources whose audio comes from YouTube.
@@ -42,7 +42,7 @@ async fn search_and_fetch(app: &Sources, source: SourceId, query: &str) {
     let progress = AtomicU32::new(0);
     let dir = folder().join(format!("{source:?}"));
     let report = |fraction: f32| progress.store(fraction.to_bits(), Ordering::Relaxed);
-    let fetched = app.fetch(hit, &dir, report).await.unwrap();
+    let fetched = app.fetch(hit, &dir, Want::Sound, report).await.unwrap();
     let size = std::fs::metadata(&fetched.path).unwrap().len();
     let total = started.elapsed();
     println!("{source:?}: search {searched:.1?}, total {total:.1?}, {size} bytes");
@@ -50,6 +50,138 @@ async fn search_and_fetch(app: &Sources, source: SourceId, query: &str) {
     assert_eq!(f32::from_bits(progress.into_inner()), 1.0);
     assert!(fetched.path.starts_with(&dir));
     std::fs::remove_file(fetched.path).unwrap();
+}
+
+const FULL_HD: Want = Want::Video { max_height: 1080 };
+
+/// Reads a link and downloads it, tells how long both took, and deletes the files.
+async fn follow(app: &Sources, link: &str, want: Want) -> Result<Fetched, SourceError> {
+    let started = Instant::now();
+    let import = app.resolve(link, |_| ()).await?;
+    let resolved = started.elapsed();
+    let hit = import.tracks[0].hit.as_ref().expect("a hit");
+    let dir = folder().join("links");
+    let fetched = app.fetch(hit, &dir, want, |_| ()).await?;
+    let total = started.elapsed();
+    let files = [Some(&fetched.path), fetched.sound.as_ref()];
+    for file in files.into_iter().flatten() {
+        let size = std::fs::metadata(file).unwrap().len();
+        let kind = file.extension().unwrap().to_string_lossy();
+        println!("{want:?} {link}: link {resolved:.1?}, total {total:.1?}, {size} bytes of {kind}");
+        assert!(size > 10_000);
+        std::fs::remove_file(file).unwrap();
+    }
+    Ok(fetched)
+}
+
+#[tokio::test]
+#[ignore = "needs the network"]
+async fn videos_without_tools() {
+    let app = Sources::new(folder().join("without-tools"));
+    let hit = {
+        let started = Instant::now();
+        let page = app
+            .search(SourceId::YouTube, "me at the zoo", 1)
+            .await
+            .unwrap();
+        println!("search {:.1?}", started.elapsed());
+        page.hits
+            .into_iter()
+            .find(|hit| hit.id == "jNQXAC9IVRw")
+            .unwrap()
+    };
+    let video = follow(&app, &hit.page_url, FULL_HD).await.unwrap();
+    assert!(video.path.extension().unwrap() == "mp4" && video.sound.is_some());
+    let link = "https://www.tiktok.com/@patroxofficial/video/6742501081818877190";
+    let video = follow(&app, link, FULL_HD).await.unwrap();
+    assert_eq!(video.hit.source, SourceId::TikTok);
+    assert!(video.path.extension().unwrap() == "mp4" && video.sound.is_none());
+    follow(&app, link, Want::Sound).await.unwrap();
+}
+
+/// 32 MB, which only those visitors get that YouTube likes.
+#[tokio::test]
+#[ignore = "needs the network"]
+async fn longer_videos_arrive_quickly() {
+    let app = Sources::new(folder().join("without-tools"));
+    let link = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
+    let video = follow(&app, link, Want::Video { max_height: 480 }).await;
+    assert!(video.unwrap().sound.is_some());
+}
+
+/// While our own is not published, this is the one in the system.
+#[tokio::test]
+#[ignore = "needs a recent FFmpeg"]
+async fn finds_ffmpeg() {
+    let app = Sources::new(folder().join("without-tools"));
+    let started = Instant::now();
+    let status = app.tools_status().await;
+    println!(
+        "{:.1?}: {status:?}, {:?}",
+        started.elapsed(),
+        app.ffmpeg().await
+    );
+    assert!(status.ffmpeg.is_some());
+    assert_eq!(app.install_ffmpeg(|_| ()).await.ok(), app.ffmpeg().await);
+}
+
+/// Install the tools first, with the test for that.
+#[tokio::test]
+#[ignore = "needs the network and yt-dlp"]
+async fn videos_with_ytdlp() {
+    let app = app();
+    // The first one is silent.
+    for (reel, sounds) in [
+        ("https://www.instagram.com/reel/Chunk8-jurw/", false),
+        ("https://www.instagram.com/reel/CDUMkliABpa/", true),
+    ] {
+        let video = follow(&app, reel, FULL_HD).await.unwrap();
+        assert_eq!(video.hit.source, SourceId::Instagram);
+        assert_eq!(video.sound.is_some(), sounds, "{reel}");
+    }
+}
+
+const STREAMABLE: &str = "https://streamable.com/dnd1";
+
+/// One clip of each site. All are tried before any failure counts. Reddit is not among them, because it
+/// asks for an account.
+#[tokio::test]
+#[ignore = "needs the network and yt-dlp"]
+async fn other_links() {
+    let app = app();
+    let mut failed = Vec::new();
+    for link in [
+        STREAMABLE,
+        "https://clips.twitch.tv/FaintLightGullWholeWheat",
+        "https://twitter.com/captainamerica/status/719944021058060289",
+        "https://medal.tv/games/valorant/clips/jTBFnLKdLy15K",
+    ] {
+        if let Err(error) = follow(&app, link, FULL_HD).await {
+            println!("{link}: {error}");
+            failed.push(link);
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs the network"]
+async fn songs_have_music_videos() {
+    let app = app();
+    let dir = folder().join("music");
+    let want = Want::Video { max_height: 240 };
+    let query = "rick astley never gonna give you up";
+    for source in [SourceId::Spotify, SourceId::YouTubeMusic] {
+        let page = app.search(source, query, 1).await.unwrap();
+        let started = Instant::now();
+        let fetched = app.fetch(&page.hits[0], &dir, want, |_| ()).await.unwrap();
+        println!("{source:?}: {:.1?}, {:?}", started.elapsed(), fetched.path);
+        assert!(fetched.sound.is_some());
+    }
+    let page = app.search(SourceId::MyInstants, "horn", 1).await.unwrap();
+    let nothing = app.fetch(&page.hits[0], &dir, want, |_| ()).await;
+    assert!(matches!(nothing, Err(SourceError::Unsupported(_))));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 async fn resolve(link: &str, service: &str, kind: LinkKind, at_least: usize) -> LinkImport {
@@ -87,12 +219,12 @@ async fn youtube_keeps_working() {
         // Whole songs, because short sounds arrive even when the rest is refused.
         let source = [SourceId::YouTube, SourceId::YouTubeMusic][hits.len() / 3 % 2];
         let page = app.search(source, query, 1).await.unwrap();
-        let fits = |hit: &SoundHit| hit.duration.is_some_and(|seconds| seconds < 300.0);
+        let fits = |hit: &Hit| hit.duration.is_some_and(|seconds| seconds < 300.0);
         hits.extend(page.hits.into_iter().filter(fits).take(3));
     }
     let downloads = hits.into_iter().map(|hit| {
         let (app, dir) = (app.clone(), dir.clone());
-        tokio::spawn(async move { app.fetch(&hit, &dir, |_| ()).await.map(drop) })
+        tokio::spawn(async move { app.fetch(&hit, &dir, Want::Sound, |_| ()).await.map(drop) })
     });
     for download in downloads.collect::<Vec<_>>() {
         assert_eq!(download.await.unwrap(), Ok(()));
@@ -198,9 +330,12 @@ async fn refuses_redirects_to_private_addresses() {
 #[ignore = "needs the network"]
 async fn cancelling_leaves_nothing_behind() {
     let app = app();
-    for source in [SourceId::SoundCloud, SourceId::YouTubeMusic] {
-        let page = app.search(source, "rain", 1).await.unwrap();
-        let length = |hit: &&SoundHit| hit.duration.unwrap_or(0.0) as u32;
+    for (source, want) in [
+        (SourceId::SoundCloud, Want::Sound),
+        (SourceId::YouTube, Want::Video { max_height: 480 }),
+    ] {
+        let page = app.search(source, "rain song", 1).await.unwrap();
+        let length = |hit: &&Hit| hit.duration.unwrap_or(0.0) as u32;
         let songs = page
             .hits
             .iter()
@@ -209,7 +344,7 @@ async fn cancelling_leaves_nothing_behind() {
         let dir = folder().join("cancelled");
         let begun = tokio::sync::Notify::new();
         tokio::select! {
-            result = app.fetch(longest, &dir, |_| begun.notify_one()) => {
+            result = app.fetch(longest, &dir, want, |_| begun.notify_one()) => {
                 panic!("{source:?} finished: {result:?}")
             }
             () = begun.notified() => {}
@@ -217,4 +352,16 @@ async fn cancelling_leaves_nothing_behind() {
         std::thread::sleep(Duration::from_millis(1500));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{source:?}");
     }
+    let import = app.resolve(STREAMABLE, |_| ()).await.unwrap();
+    let hit = import.tracks[0].hit.as_ref().unwrap();
+    let dir = folder().join("cancelled");
+    let begun = tokio::sync::Notify::new();
+    tokio::select! {
+        result = app.fetch(hit, &dir, FULL_HD, |_| begun.notify_one()) => {
+            panic!("yt-dlp finished: {result:?}")
+        }
+        () = begun.notified() => {}
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "yt-dlp");
 }

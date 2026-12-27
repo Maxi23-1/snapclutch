@@ -32,7 +32,7 @@ pub(super) async fn js_runtime() -> Option<JsRuntime> {
 
 /// Finds a real executable. Script wrappers are skipped on Windows, because starting one goes
 /// through `cmd.exe` and its quoting rules.
-fn on_path(name: &str) -> Option<PathBuf> {
+pub(super) fn on_path(name: &str) -> Option<PathBuf> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     std::env::split_paths(&std::env::var_os("PATH")?)
         .filter(|folder| folder.is_absolute())

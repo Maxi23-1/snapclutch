@@ -8,13 +8,14 @@ use reqwest::Url;
 use serde_json::{json, Value};
 
 use super::{
-    host_is, is_final, list_at, number_at, path_parts, text_at, Audio, Context, Counter,
-    LinkReader, Site, Task,
+    host_is, is_final, list_at, number_at, path_parts, text_at, Context, Counter, LinkReader,
+    Pieces, Place, Site, Task,
 };
 use crate::net::{parse_public, too_large};
+use crate::quality::{Codec, Quality, MAX_VIDEO_BYTES};
 use crate::text::parse_clock;
 use crate::ytdlp::MAX_AUDIO_BYTES;
-use crate::{ImportTrack, LinkImport, SearchPage, SoundHit, SourceError, SourceId, SourceInfo};
+use crate::{Hit, ImportTrack, LinkImport, SearchPage, SourceError, SourceId, SourceInfo, Want};
 
 const NAME: &str = "YouTube";
 const SERVICE: &str = "https://www.youtube.com/youtubei/v1/";
@@ -29,7 +30,7 @@ const FORMATS: [u64; 5] = [140, 251, 250, 249, 139];
 const PIECE_BYTES: u64 = 1024 * 1024;
 
 /// The anonymous visitor YouTube makes of everyone. Without one it takes us for a robot. It is
-/// only shown when asking for audio: once used for a search, the answer names another one, and
+/// only shown when asking for files: once used for a search, the answer names another one, and
 /// that is refused. About one in four only ever gets the first megabyte of anything, and the others
 /// everything, so one that works is kept.
 #[derive(Default)]
@@ -61,6 +62,8 @@ impl Site for YouTube {
             id: SourceId::YouTube,
             name: NAME,
             has_trending: false,
+            has_video: true,
+            has_search: true,
         }
     }
 
@@ -77,24 +80,25 @@ impl Site for YouTube {
         })
     }
 
-    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a SoundHit) -> Task<'a, Audio> {
-        Box::pin(audio(ctx, &hit.id))
+    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a Hit, want: Want) -> Task<'a, Place> {
+        Box::pin(place(ctx, &hit.id, want))
     }
 }
 
-pub(super) async fn audio(ctx: &Context, id: &str) -> Result<Audio, SourceError> {
+pub(super) async fn place(ctx: &Context, id: &str, want: Want) -> Result<Place, SourceError> {
     if !is_video_id(id) {
         return Err(SourceError::NotFound);
     }
     let page = parse_public(&watch_url(id))?;
-    match files(ctx, id).await {
-        Ok((urls, visitor)) => Ok(Audio::Pieces {
-            urls,
+    match files(ctx, id, want).await {
+        Ok((Files { file, sound }, visitor)) => Ok(Place::Pieces {
+            file,
+            sound,
             page,
             visitor: Some(visitor),
         }),
         Err(error @ (SourceError::Offline | SourceError::Unsupported(_))) => Err(error),
-        Err(error) => Ok(Audio::YtDlp {
+        Err(error) => Ok(Place::YtDlp {
             page,
             because: Some(error),
         }),
@@ -102,19 +106,28 @@ pub(super) async fn audio(ctx: &Context, id: &str) -> Result<Audio, SourceError>
 }
 
 /// New addresses after those that `visitor` got were refused.
-pub(crate) async fn audio_for_another(
+pub(crate) async fn place_for_another(
     ctx: &Context,
     page: &Url,
     visitor: &str,
-) -> Result<Audio, SourceError> {
+    want: Want,
+) -> Result<Place, SourceError> {
     ctx.youtube_visitor.forget(visitor);
-    audio(ctx, &video_id(page).ok_or(SourceError::NotFound)?).await
+    let id = video_id(page).ok_or(SourceError::NotFound)?;
+    place(ctx, &id, want).await
 }
 
-/// Addresses that make up the audio of a video, in order, and the visitor they were given to.
-async fn files(ctx: &Context, id: &str) -> Result<(Vec<Url>, String), SourceError> {
+#[derive(Debug)]
+struct Files {
+    file: Pieces,
+    /// Apart from the picture, unless only sound is wanted.
+    sound: Option<Pieces>,
+}
+
+/// Addresses of what is wanted, and the visitor they were given to.
+async fn files(ctx: &Context, id: &str, want: Want) -> Result<(Files, String), SourceError> {
     if let Some(visitor) = ctx.youtube_visitor.get() {
-        match parse_player(&player(ctx, id, &visitor).await?) {
+        match parse_player(&player(ctx, id, &visitor).await?, want) {
             // A visitor wears out after a while, so a refusal deserves a new one.
             Err(SourceError::Blocked) => ctx.youtube_visitor.forget(&visitor),
             result => return Ok((result?, visitor)),
@@ -123,12 +136,12 @@ async fn files(ctx: &Context, id: &str) -> Result<(Vec<Url>, String), SourceErro
     let answer = ask(ctx, "visitor_id", json!({})).await?;
     let visitor = text_at(&answer, "/responseContext/visitorData")
         .ok_or_else(|| SourceError::Changed(NAME.into()))?;
-    let urls = parse_player(&player(ctx, id, &visitor).await?)?;
+    let files = parse_player(&player(ctx, id, &visitor).await?, want)?;
     ctx.youtube_visitor.set(visitor.clone());
-    Ok((urls, visitor))
+    Ok((files, visitor))
 }
 
-/// The app for this headset gets plain audio files, where the website needs a script to be run.
+/// The app for this headset gets plain files, where the website needs a script to be run.
 async fn player(ctx: &Context, id: &str, visitor: &str) -> Result<Value, SourceError> {
     let body = json!({
         "context": { "client": {
@@ -142,7 +155,7 @@ async fn player(ctx: &Context, id: &str, visitor: &str) -> Result<Value, SourceE
     post(ctx, "player", &body).await
 }
 
-fn parse_player(answer: &Value) -> Result<Vec<Url>, SourceError> {
+fn parse_player(answer: &Value, want: Want) -> Result<Files, SourceError> {
     let reason = text_at(answer, "/playabilityStatus/reason").unwrap_or_default();
     let reason = reason.to_lowercase();
     match answer
@@ -162,6 +175,20 @@ fn parse_player(answer: &Value) -> Result<Vec<Url>, SourceError> {
         return Err(live());
     }
     let formats = list_at(answer, "/streamingData/adaptiveFormats");
+    match want {
+        Want::Sound => Ok(Files {
+            file: find_sound(formats)?.ok_or_else(|| SourceError::Changed(NAME.into()))?,
+            sound: None,
+        }),
+        Want::Video { max_height } => Ok(Files {
+            file: find_picture(formats, max_height)?,
+            sound: find_sound(formats)?,
+        }),
+    }
+}
+
+/// `None` for a silent video.
+fn find_sound(formats: &[Value]) -> Result<Option<Pieces>, SourceError> {
     let mut usable: Vec<_> = formats
         .iter()
         .filter_map(|format| {
@@ -173,25 +200,61 @@ fn parse_player(answer: &Value) -> Result<Vec<Url>, SourceError> {
             Some(((dubbed, flat, quality), size, format["url"].as_str()?))
         })
         .collect();
-    usable.sort_unstable();
     if usable.is_empty() {
-        return Err(SourceError::Changed(NAME.into()));
+        return Ok(None);
     }
+    usable.sort_unstable();
     let fits = |(_, size, _): &&(_, u64, _)| *size <= MAX_AUDIO_BYTES;
     let (_, size, link) = usable
         .iter()
         .find(fits)
         .ok_or_else(|| too_large(MAX_AUDIO_BYTES))?;
+    pieces(link, *size).map(Some)
+}
+
+fn find_picture(formats: &[Value], max_height: u32) -> Result<Pieces, SourceError> {
+    let pictures = formats.iter().filter_map(|format| {
+        let codec = format["mimeType"].as_str()?.strip_prefix("video/")?;
+        let codec = codec.split_once("codecs=\"")?.1;
+        let transfer = text_at(format, "/colorInfo/transferCharacteristics").unwrap_or_default();
+        let number = |key: &str| format[key].as_u64().unwrap_or(0);
+        let quality = Quality {
+            codec: Codec::named(codec),
+            width: number("width"),
+            height: number("height"),
+            fps: number("fps"),
+            bitrate: number("bitrate"),
+            in_pieces: false,
+            hdr: transfer.contains("SMPTEST2084") || transfer.contains("ARIB_STD_B67"),
+        };
+        let size: u64 = format["contentLength"].as_str()?.parse().ok()?;
+        Some((quality, size, format["url"].as_str()?))
+    });
+    let mut pictures = pictures.peekable();
+    if pictures.peek().is_none() {
+        return Err(SourceError::Changed(NAME.into()));
+    }
+    let (_, size, link) = pictures
+        .filter(|(_, size, _)| *size <= MAX_VIDEO_BYTES)
+        .min_by_key(|(quality, ..)| quality.rank(max_height))
+        .ok_or_else(|| too_large(MAX_VIDEO_BYTES))?;
+    pieces(link, size)
+}
+
+fn pieces(link: &str, bytes: u64) -> Result<Pieces, SourceError> {
     let link = parse_public(link)?;
-    let pieces = (0..*size).step_by(PIECE_BYTES as usize).map(|start| {
-        let end = (start + PIECE_BYTES).min(*size) - 1;
+    let urls = (0..bytes).step_by(PIECE_BYTES as usize).map(|start| {
+        let end = (start + PIECE_BYTES).min(bytes) - 1;
         let mut piece = link.clone();
         piece
             .query_pairs_mut()
             .append_pair("range", &format!("{start}-{end}"));
         piece
     });
-    Ok(pieces.collect())
+    Ok(Pieces {
+        urls: urls.collect(),
+        bytes,
+    })
 }
 
 fn live() -> SourceError {
@@ -227,7 +290,7 @@ pub(super) async fn walk<F>(
     request: impl Fn(Option<String>) -> F,
 ) -> Result<SearchPage, SourceError>
 where
-    F: Future<Output = Result<(Vec<SoundHit>, Option<String>), SourceError>>,
+    F: Future<Output = Result<(Vec<Hit>, Option<String>), SourceError>>,
 {
     let mut current = page;
     let mut token = None;
@@ -259,7 +322,7 @@ async fn request(
     ctx: &Context,
     query: &str,
     continuation: Option<String>,
-) -> Result<(Vec<SoundHit>, Option<String>), SourceError> {
+) -> Result<(Vec<Hit>, Option<String>), SourceError> {
     let body = match continuation {
         Some(token) => json!({ "continuation": token }),
         None => json!({ "query": query, "params": ONLY_VIDEOS }),
@@ -269,7 +332,7 @@ async fn request(
 }
 
 /// Hits and the token of the next page. `None` when the answer has an unknown shape.
-fn parse_results(answer: &Value) -> Option<(Vec<SoundHit>, Option<String>)> {
+fn parse_results(answer: &Value) -> Option<(Vec<Hit>, Option<String>)> {
     let first =
         "/contents/twoColumnSearchResultsRenderer/primaryContents/sectionListRenderer/contents";
     let later = "/onResponseReceivedCommands/0/appendContinuationItemsAction/continuationItems";
@@ -289,7 +352,7 @@ fn parse_results(answer: &Value) -> Option<(Vec<SoundHit>, Option<String>)> {
     Some((hits, next))
 }
 
-fn parse_video(video: &Value) -> Option<SoundHit> {
+fn parse_video(video: &Value) -> Option<Hit> {
     let id = text_at(video, "/videoId")?;
     // Live streams and premieres have no length, and cannot be downloaded either.
     let duration = parse_clock(&text_at(video, "/lengthText/simpleText")?)?;
@@ -311,7 +374,7 @@ async fn search_ytdlp(ctx: &Context, query: &str, page: u32) -> Result<SearchPag
 }
 
 /// One entry of a yt-dlp listing. Private and deleted videos have no length.
-fn parse_item(item: &Value) -> Option<SoundHit> {
+fn parse_item(item: &Value) -> Option<Hit> {
     let id = text_at(item, "/id").filter(|id| is_video_id(id))?;
     let author = text_at(item, "/uploader").or_else(|| text_at(item, "/channel"));
     let duration = number_at(item, "/duration")?;
@@ -323,8 +386,8 @@ fn parse_item(item: &Value) -> Option<SoundHit> {
     ))
 }
 
-fn hit(id: String, title: String, author: Option<String>, duration: Option<f32>) -> SoundHit {
-    SoundHit {
+fn hit(id: String, title: String, author: Option<String>, duration: Option<f32>) -> Hit {
+    Hit {
         source: SourceId::YouTube,
         title,
         // Channels YouTube creates for artists are called "Name - Topic".
@@ -396,7 +459,7 @@ impl LinkReader for YouTube {
     }
 }
 
-async fn video(ctx: &Context, id: &str) -> Result<SoundHit, SourceError> {
+async fn video(ctx: &Context, id: &str) -> Result<Hit, SourceError> {
     // Searching for an id finds that video, and unlike oEmbed it includes the length.
     if let Ok((hits, _)) = request(ctx, id, None).await {
         if let Some(hit) = hits.into_iter().find(|hit| hit.id == id) {
@@ -432,7 +495,7 @@ async fn playlist(ctx: &Context, id: &str, found: Counter<'_>) -> Result<LinkImp
     let mut answer = ask(ctx, "browse", json!({ "browseId": format!("VL{id}") })).await?;
     let title = text_at(&answer, "/metadata/playlistMetadataRenderer/title");
     let title = title.ok_or_else(|| SourceError::Changed(NAME.into()))?;
-    let mut hits: Vec<SoundHit> = Vec::new();
+    let mut hits: Vec<Hit> = Vec::new();
     let mut truncated = false;
     loop {
         let (more, next) = parse_playlist(&answer);
@@ -460,7 +523,7 @@ async fn playlist(ctx: &Context, id: &str, found: Counter<'_>) -> Result<LinkImp
 }
 
 /// Videos of a playlist page and the token of the next one.
-fn parse_playlist(answer: &Value) -> (Vec<SoundHit>, Option<String>) {
+fn parse_playlist(answer: &Value) -> (Vec<Hit>, Option<String>) {
     let first = "/contents/twoColumnBrowseResultsRenderer/tabs/0/tabRenderer/content\
                  /sectionListRenderer/contents/0/itemSectionRenderer/contents";
     let later = "/onResponseReceivedActions/0/appendContinuationItemsAction/continuationItems";
@@ -477,7 +540,7 @@ fn parse_playlist(answer: &Value) -> (Vec<SoundHit>, Option<String>) {
 }
 
 /// One video of a playlist. Private, deleted and live ones show no length.
-fn parse_lockup(item: &Value) -> Option<SoundHit> {
+fn parse_lockup(item: &Value) -> Option<Hit> {
     let video = item.get("lockupViewModel")?;
     let id = text_at(video, "/contentId").filter(|id| is_video_id(id))?;
     let about = video.pointer("/metadata/lockupMetadataViewModel")?;
@@ -580,8 +643,8 @@ mod tests {
             dubbed,
             format(140, PIECE_BYTES + 2)
         ]);
-        let urls = parse_player(&player_json(formats)).unwrap();
-        let urls: Vec<_> = urls.iter().map(Url::as_str).collect();
+        let files = parse_player(&player_json(formats), Want::Sound).unwrap();
+        let urls: Vec<_> = files.file.urls.iter().map(Url::as_str).collect();
         assert_eq!(
             urls,
             [
@@ -591,21 +654,57 @@ mod tests {
         );
         // One that is too large gives way to a smaller one.
         let formats = json!([format(140, MAX_AUDIO_BYTES + 1), format(249, 10)]);
-        assert!(parse_player(&player_json(formats)).unwrap()[0]
+        assert!(parse_player(&player_json(formats), Want::Sound)
+            .unwrap()
+            .file
+            .urls[0]
             .as_str()
             .contains("249"));
         let formats = json!([format(140, MAX_AUDIO_BYTES + 1)]);
         assert!(matches!(
-            parse_player(&player_json(formats)),
+            parse_player(&player_json(formats), Want::Sound),
             Err(SourceError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn picks_picture_and_sound_of_a_video() {
+        let picture = |itag: u64, codec: &str, height: u64, transfer: &str| {
+            json!({ "itag": itag, "contentLength": "20", "width": height * 16 / 9,
+                    "height": height, "fps": 60, "bitrate": 1, "mimeType":
+                    format!("video/mp4; codecs=\"{codec}\""),
+                    "colorInfo": { "transferCharacteristics": transfer },
+                    "url": format!("https://a.googlevideo.com/v?itag={itag}") })
+        };
+        let normal = "COLOR_TRANSFER_CHARACTERISTICS_BT709";
+        let bright = "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084";
+        let mut formats = vec![
+            picture(337, "vp09.02.51.10", 2160, bright),
+            picture(315, "vp9", 2160, normal),
+            picture(303, "vp9", 1080, normal),
+            picture(299, "avc1.64002A", 1080, normal),
+            picture(298, "avc1.4D4020", 720, normal),
+        ];
+        let silent = player_json(formats.clone().into());
+        formats.push(
+            json!({ "itag": 140, "contentLength": "10", "mimeType": "audio/mp4",
+                             "url": "https://a.googlevideo.com/v?itag=140" }),
+        );
+        let answer = player_json(formats.into());
+        for (max_height, itag) in [(1080, "299"), (2160, "315"), (720, "298"), (900, "298")] {
+            let files = parse_player(&answer, Want::Video { max_height }).unwrap();
+            assert!(files.file.urls[0].as_str().contains(itag), "{max_height}");
+            assert!(files.sound.unwrap().urls[0].as_str().contains("140"));
+        }
+        let files = parse_player(&silent, Want::Video { max_height: 1080 }).unwrap();
+        assert!(files.sound.is_none() && files.file.bytes == 20);
     }
 
     #[test]
     fn understands_refusals() {
         let refuse = |status: &str, reason: &str| {
             let status = json!({ "status": status, "reason": reason });
-            parse_player(&json!({ "playabilityStatus": status })).unwrap_err()
+            parse_player(&json!({ "playabilityStatus": status }), Want::Sound).unwrap_err()
         };
         let robot = refuse("LOGIN_REQUIRED", "Sign in to confirm you’re not a bot");
         assert_eq!(robot, SourceError::Blocked);
@@ -617,7 +716,7 @@ mod tests {
         );
         assert_eq!(refuse("UNPLAYABLE", "Not available"), SourceError::NotFound);
         assert!(matches!(
-            parse_player(&json!({})),
+            parse_player(&json!({}), Want::Sound),
             Err(SourceError::Changed(_))
         ));
     }

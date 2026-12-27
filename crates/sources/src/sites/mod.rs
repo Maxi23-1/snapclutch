@@ -2,9 +2,11 @@
 //! one that changes its layout only breaks itself.
 
 mod direct;
+mod instagram;
 mod myinstants;
 mod playlists;
 mod soundcloud;
+mod tiktok;
 mod voicemod;
 pub(crate) mod youtube;
 mod youtube_music;
@@ -17,12 +19,12 @@ use reqwest::Url;
 use serde_json::Value;
 
 use crate::matching;
-use crate::net::{has_suffix, Cache, Http};
+use crate::net::{has_suffix, Cache, Headers, Http};
 use crate::tools::Tools;
 use crate::ytdlp::YtDlp;
 use crate::{
-    ImportTrack, LinkImport, LinkKind, Match, SearchPage, SoundHit, SourceError, SourceId,
-    SourceInfo,
+    Hit, ImportTrack, LinkImport, LinkKind, Match, SearchPage, SourceError, SourceId, SourceInfo,
+    Want,
 };
 
 pub(crate) type Task<'a, T> = Pin<Box<dyn Future<Output = Result<T, SourceError>> + Send + 'a>>;
@@ -38,6 +40,7 @@ pub(crate) struct Context {
     pub youtube_visitor: youtube::Visitor,
     pub soundcloud: soundcloud::Session,
     pub spotify: playlists::SpotifySession,
+    pub tiktok: tiktok::Posts,
 }
 
 impl Context {
@@ -45,6 +48,7 @@ impl Context {
         Self {
             youtube_visitor: Default::default(),
             spotify: Default::default(),
+            tiktok: Default::default(),
             soundcloud: soundcloud::Session::new(tools.cache_dir()),
             http: Http::new(),
             ytdlp: YtDlp::new(tools),
@@ -53,14 +57,29 @@ impl Context {
     }
 }
 
-/// Where the audio of a hit can be had.
-pub(crate) enum Audio {
-    Http(Url),
-    /// The site's own files, to be joined in this order. yt-dlp gets `page` if that fails.
+/// A file in pieces, to be joined in this order.
+#[derive(Debug)]
+pub(crate) struct Pieces {
+    pub urls: Vec<Url>,
+    /// 0 if nobody knows.
+    pub bytes: u64,
+}
+
+/// Where the files of a hit can be had.
+pub(crate) enum Place {
+    /// One file. yt-dlp gets `page`, if there is one, if that fails.
+    Http {
+        url: Url,
+        headers: Headers,
+        page: Option<Url>,
+    },
+    /// The site's own files. yt-dlp gets `page` if that fails.
     Pieces {
-        urls: Vec<Url>,
+        file: Pieces,
+        /// The sound of a video, which some sites keep apart.
+        sound: Option<Pieces>,
         page: Url,
-        /// Who YouTube gave them to, see `youtube::audio_for_another`.
+        /// Who YouTube gave them to, see `youtube::place_for_another`.
         visitor: Option<String>,
     },
     /// `because` is why the site could not be asked directly.
@@ -70,7 +89,7 @@ pub(crate) enum Audio {
     },
 }
 
-/// A place that can be searched.
+/// A place that sounds and videos come from.
 pub(crate) trait Site: Send + Sync {
     fn info(&self) -> SourceInfo;
 
@@ -81,11 +100,24 @@ pub(crate) trait Site: Send + Sync {
         Box::pin(async { Err(SourceError::Unsupported("trending".into())) })
     }
 
-    fn locate<'a>(&'a self, _ctx: &'a Context, hit: &'a SoundHit) -> Task<'a, Audio> {
+    fn locate<'a>(&'a self, _ctx: &'a Context, hit: &'a Hit, want: Want) -> Task<'a, Place> {
         Box::pin(async move {
+            only_sound(want)?;
             let link = hit.audio_url.as_deref().ok_or(SourceError::NotFound)?;
-            Ok(Audio::Http(crate::net::parse_public(link)?))
+            Ok(Place::Http {
+                url: crate::net::parse_public(link)?,
+                headers: Headers::new(),
+                page: None,
+            })
         })
+    }
+}
+
+/// For sites without videos.
+fn only_sound(want: Want) -> Result<(), SourceError> {
+    match want {
+        Want::Sound => Ok(()),
+        Want::Video { .. } => Err(SourceError::Unsupported("no video here".into())),
     }
 }
 
@@ -103,9 +135,11 @@ pub(crate) trait LinkReader: Send + Sync {
 /// Confidence that makes looking for a better match unnecessary.
 const SURE: f32 = 0.6;
 
-const SITES: [&dyn Site; 8] = [
+const SITES: [&dyn Site; 10] = [
     &youtube::YouTube,
     &youtube_music::YouTubeMusic,
+    &tiktok::TikTok,
+    &instagram::Instagram,
     &playlists::Spotify,
     &playlists::Tidal,
     &playlists::Deezer,
@@ -114,8 +148,10 @@ const SITES: [&dyn Site; 8] = [
     &voicemod::Voicemod,
 ];
 
-const LINK_READERS: [&dyn LinkReader; 8] = [
+const LINK_READERS: [&dyn LinkReader; 10] = [
     &youtube::YouTube,
+    &tiktok::TikTok,
+    &instagram::Instagram,
     &soundcloud::SoundCloud,
     &myinstants::MyInstants,
     &voicemod::Voicemod,
@@ -133,9 +169,9 @@ pub(crate) fn site(id: SourceId) -> Option<&'static dyn Site> {
     all().find(|site| site.info().id == id)
 }
 
-pub(crate) async fn locate(ctx: &Context, hit: &SoundHit) -> Result<Audio, SourceError> {
+pub(crate) async fn locate(ctx: &Context, hit: &Hit, want: Want) -> Result<Place, SourceError> {
     match site(hit.source) {
-        Some(site) => site.locate(ctx, hit).await,
+        Some(site) => site.locate(ctx, hit, want).await,
         None => direct::locate(hit),
     }
 }
@@ -166,6 +202,17 @@ pub(crate) async fn find_song(
     }
 }
 
+/// The music video of a song, if there is one without a doubt.
+async fn find_music_video(ctx: &Context, track: &ImportTrack) -> Result<Hit, SourceError> {
+    let query = format!("{} official video", matching::search_query(track));
+    let found = youtube::YouTube.search(ctx, &query, 1).await?;
+    let videos = matching::rank(track, found.hits).into_iter();
+    let mut videos =
+        videos.filter(|it| it.confidence >= SURE && matching::is_music_video(track, &it.hit));
+    let video = videos.next().map(|found| found.hit);
+    video.ok_or_else(|| SourceError::Unsupported("this song has no video".into()))
+}
+
 pub(crate) async fn read_link(
     ctx: &Context,
     url: &Url,
@@ -177,8 +224,8 @@ pub(crate) async fn read_link(
     }
 }
 
-impl From<SoundHit> for ImportTrack {
-    fn from(hit: SoundHit) -> Self {
+impl From<Hit> for ImportTrack {
+    fn from(hit: Hit) -> Self {
         Self {
             title: hit.title.clone(),
             artist: hit.author.clone(),

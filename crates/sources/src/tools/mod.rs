@@ -1,9 +1,10 @@
-//! yt-dlp and the JavaScript runtime it needs for some YouTube videos.
+//! yt-dlp, the JavaScript runtime it needs for some YouTube videos, and FFmpeg.
 //!
 //! Managed copies live in one folder per version, `tools/<tool>/<version>/`. A folder only gets
 //! its final name after the download was verified and the program ran, so the newest folder is
 //! always usable, and updating never touches files that are in use.
 
+mod ffmpeg;
 mod install;
 mod system;
 
@@ -30,6 +31,7 @@ pub(crate) struct JsRuntime {
 struct Found {
     ytdlp: Option<Tool>,
     js: Option<JsRuntime>,
+    ffmpeg: Option<Tool>,
 }
 
 pub(crate) struct Tools {
@@ -58,6 +60,7 @@ impl Tools {
             ready: found.ytdlp.is_some() && found.js.is_some(),
             ytdlp: found.ytdlp.map(|tool| tool.version),
             js_runtime: found.js.map(js),
+            ffmpeg: found.ffmpeg.map(|tool| tool.version),
         }
     }
 
@@ -67,12 +70,17 @@ impl Tools {
         Ok((found.ytdlp.ok_or(SourceError::NeedsTools)?, found.js))
     }
 
+    pub async fn ffmpeg(&self) -> Option<Tool> {
+        self.find().await.ffmpeg
+    }
+
     async fn find(&self) -> Found {
         let known = self.lock().clone();
         let still_there = |tool: &Tool| tool.path.is_file();
         if let Some(found) = known {
-            let ytdlp = found.ytdlp.as_ref().is_none_or(still_there);
-            if ytdlp && found.js.as_ref().is_none_or(|js| still_there(&js.tool)) {
+            let js = found.js.as_ref().map(|js| &js.tool);
+            let tools = [found.ytdlp.as_ref(), js, found.ffmpeg.as_ref()];
+            if tools.into_iter().flatten().all(still_there) {
                 return found;
             }
         }
@@ -87,7 +95,8 @@ impl Tools {
             }),
             None => system::js_runtime().await,
         };
-        let found = Found { ytdlp, js };
+        let ffmpeg = ffmpeg::find(&self.root).await;
+        let found = Found { ytdlp, js, ffmpeg };
         *self.lock() = Some(found.clone());
         found
     }

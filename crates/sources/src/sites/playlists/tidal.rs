@@ -9,12 +9,12 @@ use reqwest::Url;
 use serde_json::Value;
 
 use super::super::{
-    host_is, list_at, number_at, text_at, with_query, Audio, Context, Counter, LinkReader, Site,
+    host_is, list_at, number_at, text_at, with_query, Context, Counter, LinkReader, Place, Site,
     Task,
 };
 use super::{as_hit, deezer, join_names, kind_and_id, song_elsewhere};
 use crate::text::{between, parse_clock, plain};
-use crate::{ImportTrack, LinkImport, SearchPage, SoundHit, SourceError, SourceId, SourceInfo};
+use crate::{Hit, ImportTrack, LinkImport, SearchPage, SourceError, SourceId, SourceInfo, Want};
 
 const NAME: &str = "TIDAL";
 const KINDS: [&str; 3] = ["playlist", "album", "track"];
@@ -38,6 +38,8 @@ impl Site for Tidal {
             id: SourceId::Tidal,
             name: "Tidal",
             has_trending: true,
+            has_video: false,
+            has_search: true,
         }
     }
 
@@ -61,8 +63,8 @@ impl Site for Tidal {
         })
     }
 
-    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a SoundHit) -> Task<'a, Audio> {
-        Box::pin(song_elsewhere(ctx, hit))
+    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a Hit, want: Want) -> Task<'a, Place> {
+        Box::pin(song_elsewhere(ctx, hit, want))
     }
 }
 
@@ -73,7 +75,7 @@ async fn search_songs(ctx: &Context, query: &str, page: u32) -> Result<SearchPag
         return Err(SourceError::Changed(NAME.into()));
     }
     let lookups: Vec<_> = codes.iter().map(|code| recording(ctx, code)).collect();
-    let found: Vec<Option<SoundHit>> = stream::iter(lookups)
+    let found: Vec<Option<Hit>> = stream::iter(lookups)
         .buffered(LOOKUPS_AT_ONCE)
         .try_collect()
         .await?;
@@ -94,7 +96,7 @@ fn codes_of(songs: &[Value]) -> Vec<&str> {
 }
 
 /// `None` when Tidal does not have it.
-async fn recording(ctx: &Context, code: &str) -> Result<Option<SoundHit>, SourceError> {
+async fn recording(ctx: &Context, code: &str) -> Result<Option<Hit>, SourceError> {
     let found = ask(ctx, "tracks", &[("isrc", code), ("limit", "1")]).await?;
     Ok(list_at(&found, "/items").first().and_then(parse_hit))
 }
@@ -105,7 +107,7 @@ async fn ask(ctx: &Context, path: &str, query: &[(&str, &str)]) -> Result<Value,
     ctx.http.json_as(&url, ("x-tidal-token", PLAYER_ID)).await
 }
 
-fn parse_hit(song: &Value) -> Option<SoundHit> {
+fn parse_hit(song: &Value) -> Option<Hit> {
     let id = song["id"].as_u64()?.to_string();
     let title = text_at(song, "/title")?;
     let cover = text_at(song, "/album/cover").map(|cover| cover.replace('-', "/"));

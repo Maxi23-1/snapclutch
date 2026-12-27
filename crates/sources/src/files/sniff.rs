@@ -14,6 +14,24 @@ pub(crate) fn extension_for(head: &[u8]) -> Option<&'static str> {
     untagged(head).or_else(|| late_mp3(head).then_some("mp3"))
 }
 
+/// The same for video files. Sound alone does not count, as far as the start of a file tells.
+pub(crate) fn video_extension_for(head: &[u8]) -> Option<&'static str> {
+    const PACKET: usize = 188;
+    let has = |text: &[u8]| head.windows(text.len()).any(|part| part == text);
+    match untagged(head) {
+        Some("m4a") => match head.get(8..12) {
+            Some(b"M4A " | b"M4B ") => None,
+            Some(b"qt  ") => Some("mov"),
+            _ => Some("mp4"),
+        },
+        Some("webm") if has(b"matroska") => Some("mkv"),
+        Some("webm") => Some("webm"),
+        // Streams that come in pieces are sometimes only put together, whatever they are called.
+        _ if head.first() == Some(&0x47) && head.get(PACKET) == Some(&0x47) => Some("ts"),
+        _ => None,
+    }
+}
+
 fn untagged(head: &[u8]) -> Option<&'static str> {
     let at = |offset: usize, magic: &[u8]| {
         head.get(offset..offset + magic.len())
@@ -97,6 +115,25 @@ mod tests {
         ];
         for (head, extension) in cases {
             assert_eq!(extension_for(head), Some(extension), "{head:?}");
+        }
+    }
+
+    #[test]
+    fn tells_videos_from_sounds() {
+        let mut stream = vec![0; 200];
+        (stream[0], stream[188]) = (0x47, 0x47);
+        let cases: [(&[u8], Option<&str>); 8] = [
+            (b"\x00\x00\x00\x20ftypisom", Some("mp4")),
+            (b"\x00\x00\x00\x14ftypqt  ", Some("mov")),
+            (b"\x00\x00\x00\x20ftypM4A ", None),
+            (b"\x1A\x45\xDF\xA3\x9F\x42\x82\x84webm", Some("webm")),
+            (b"\x1A\x45\xDF\xA3\x9F\x42\x82\x88matroska", Some("mkv")),
+            (&stream, Some("ts")),
+            (b"\xFF\xFB\x90\x00", None),
+            (b"<!DOCTYPE html>", None),
+        ];
+        for (head, extension) in cases {
+            assert_eq!(video_extension_for(head), extension, "{head:?}");
         }
     }
 

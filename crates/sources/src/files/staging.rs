@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
-use super::{extension_for, safe_stem};
+use super::{extension_for, safe_stem, video_extension_for};
 use crate::SourceError;
 
 const PREFIX: &str = ".snapclutch-";
@@ -37,14 +37,21 @@ impl Staging {
         &self.folder
     }
 
-    /// Moves a finished download out under a free name and the extension its content calls for.
-    pub fn publish(self, file: &Path, title: &str) -> Result<PathBuf, SourceError> {
-        let mut head = Vec::new();
-        fs::File::open(file)?
-            .take(HEAD_BYTES)
-            .read_to_end(&mut head)?;
-        let extension = extension_for(&head)
+    /// Moves a finished sound out under a free name and the extension its content calls for.
+    pub fn publish(&self, file: &Path, title: &str) -> Result<PathBuf, SourceError> {
+        let extension = extension_for(&head(file)?)
             .ok_or_else(|| SourceError::Unsupported("not a playable audio file".into()))?;
+        self.move_out(file, title, extension)
+    }
+
+    /// The same for a video.
+    pub fn publish_video(&self, file: &Path, title: &str) -> Result<PathBuf, SourceError> {
+        let extension = video_extension_for(&head(file)?)
+            .ok_or_else(|| SourceError::Unsupported("no video here".into()))?;
+        self.move_out(file, title, extension)
+    }
+
+    fn move_out(&self, file: &Path, title: &str, extension: &str) -> Result<PathBuf, SourceError> {
         let stem = safe_stem(title);
         for number in 1..10_000 {
             let name = match number {
@@ -67,6 +74,14 @@ impl Staging {
         }
         Err(SourceError::Io("too many files with the same name".into()))
     }
+}
+
+fn head(file: &Path) -> std::io::Result<Vec<u8>> {
+    let mut head = Vec::new();
+    fs::File::open(file)?
+        .take(HEAD_BYTES)
+        .read_to_end(&mut head)?;
+    Ok(head)
 }
 
 impl Drop for Staging {
@@ -134,6 +149,8 @@ mod tests {
         let file = staging.folder().join("audio");
         fs::write(&file, "<html>").unwrap();
         assert!(staging.publish(&file, "page").is_err());
+        assert!(staging.publish_video(&file, "page").is_err());
+        drop(staging);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

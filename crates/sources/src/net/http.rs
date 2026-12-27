@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::{stream, StreamExt, TryStreamExt};
-use reqwest::header::{ACCEPT_LANGUAGE, CONTENT_TYPE};
+use reqwest::header::{ACCEPT_LANGUAGE, CONTENT_TYPE, SET_COOKIE};
 use reqwest::{redirect, Client, RequestBuilder, Url};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -13,13 +13,10 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::guard::{is_public, PrivateAddress, PublicDns};
+use crate::files::Room;
 use crate::SourceError;
 
-const USER_AGENT: &str = concat!(
-    "Snapclutch/",
-    env!("CARGO_PKG_VERSION"),
-    " (https://github.com/Maxi23-1/snapclutch)"
-);
+const USER_AGENT: &str = concat!("Snapclutch/", env!("CARGO_PKG_VERSION"));
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest silence tolerated between two pieces of an answer.
 const READ_TIMEOUT: Duration = Duration::from_secs(20);
@@ -32,6 +29,25 @@ const RETRY_DELAYS: [Duration; 2] = [Duration::from_millis(400), Duration::from_
 pub(crate) struct Http {
     client: Client,
     lanes: Mutex<HashMap<String, Arc<Semaphore>>>,
+}
+
+/// Names and values of headers.
+pub(crate) type Headers = Vec<(&'static str, String)>;
+
+/// A web page, and what it hands to every visitor.
+pub(crate) struct Page {
+    /// Address after redirects.
+    pub url: Url,
+    pub html: String,
+    cookies: Vec<String>,
+}
+
+impl Page {
+    /// The cookie of this name, as `name=value`.
+    pub fn cookie(&self, name: &str) -> Option<&str> {
+        let is_it = |cookie: &&str| cookie.split_once('=').is_some_and(|(key, _)| key == name);
+        self.cookies.iter().map(String::as_str).find(is_it)
+    }
 }
 
 /// An open answer. Holds the host's lane until it is dropped.
@@ -65,6 +81,7 @@ impl Response {
         if total.is_some_and(|total| total > limit) {
             return Err(too_large(limit));
         }
+        let mut room = Room::new(file, total.unwrap_or(0))?;
         let mut output = tokio::io::BufWriter::new(tokio::fs::File::create(file).await?);
         let mut hasher = Sha256::new();
         let mut written = 0u64;
@@ -73,6 +90,7 @@ impl Response {
             if written > limit {
                 return Err(too_large(limit));
             }
+            room.written(written)?;
             hasher.update(&chunk);
             output.write_all(&chunk).await?;
             if let Some(total) = total.filter(|total| *total > 0) {
@@ -134,7 +152,38 @@ impl Http {
     }
 
     pub async fn open(&self, url: &Url) -> Result<Response, SourceError> {
-        self.send(url, |client| client.get(url.clone())).await
+        self.open_with(url, &Vec::new()).await
+    }
+
+    pub async fn open_with(&self, url: &Url, headers: &Headers) -> Result<Response, SourceError> {
+        self.send(url, |client| {
+            let request = client.get(url.clone());
+            headers.iter().fold(request, |request, (name, value)| {
+                request.header(*name, value)
+            })
+        })
+        .await
+    }
+
+    /// Opens a page as a browser does, with everything that comes with it.
+    pub async fn visit(&self, url: &Url) -> Result<Page, SourceError> {
+        let visit = async {
+            let request = |client: &Client| client.get(url.clone()).header(ACCEPT_LANGUAGE, "en");
+            let answer = self.send(url, request).await?;
+            let cookies = answer.inner.headers().get_all(SET_COOKIE).iter();
+            let cookies = cookies.filter_map(|cookie| cookie.to_str().ok()?.split(';').next());
+            let cookies = cookies.map(|cookie| cookie.trim().to_owned()).collect();
+            let url = answer.url().clone();
+            let html = answer.bytes(MAX_PAGE_BYTES).await?;
+            Ok(Page {
+                url,
+                html: String::from_utf8_lossy(&html).into_owned(),
+                cookies,
+            })
+        };
+        tokio::time::timeout(PAGE_TIMEOUT, visit)
+            .await
+            .map_err(|_| SourceError::Timeout)?
     }
 
     pub async fn text(&self, url: &Url) -> Result<String, SourceError> {
@@ -197,6 +246,7 @@ impl Http {
             let answer = self.open(only).await?;
             return answer.save(file, limit, progress).await.map(drop);
         }
+        let mut room = Room::new(file, 0)?;
         let mut output = tokio::io::BufWriter::new(tokio::fs::File::create(file).await?);
         let pieces: Vec<_> = urls.iter().map(|url| self.piece(url, limit)).collect();
         let mut pieces = stream::iter(pieces).buffered(MAX_REQUESTS_PER_HOST);
@@ -206,6 +256,7 @@ impl Http {
             if written > limit {
                 return Err(too_large(limit));
             }
+            room.written(written)?;
             output.write_all(&piece).await?;
             done += 1;
             progress(done as f32 / urls.len() as f32);

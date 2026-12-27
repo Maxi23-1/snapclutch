@@ -15,23 +15,27 @@ pub(super) use tidal::Tidal;
 use reqwest::Url;
 use serde_json::Value;
 
-use super::{find_song, locate, path_parts, text_at, Audio, Context};
-use crate::{ImportTrack, SoundHit, SourceError, SourceId};
+use super::{find_music_video, find_song, locate, path_parts, text_at, Context, Place};
+use crate::{Hit, ImportTrack, SourceError, SourceId, Want};
 
-/// The audio of the song that a hit names.
-async fn song_elsewhere(ctx: &Context, hit: &SoundHit) -> Result<Audio, SourceError> {
+/// The audio or the music video of the song that a hit names.
+async fn song_elsewhere(ctx: &Context, hit: &Hit, want: Want) -> Result<Place, SourceError> {
     let track = ImportTrack {
         hit: None,
         ..hit.clone().into()
     };
+    if want != Want::Sound {
+        let video = find_music_video(ctx, &track).await?;
+        return locate(ctx, &video, want).await;
+    }
     let found = find_song(ctx, &track).await?.into_iter().next();
     let found = found.ok_or(SourceError::NotFound)?;
-    locate(ctx, &found.hit).await
+    locate(ctx, &found.hit, want).await
 }
 
 /// A search result for a song without audio of its own.
-fn as_hit(source: SourceId, id: String, page_url: String, track: ImportTrack) -> SoundHit {
-    SoundHit {
+fn as_hit(source: SourceId, id: String, page_url: String, track: ImportTrack) -> Hit {
+    Hit {
         source,
         id,
         title: track.title,

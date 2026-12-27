@@ -7,12 +7,12 @@ use reqwest::Url;
 use serde_json::{json, Value};
 
 use super::super::{
-    host_is, list_at, number_at, seconds_from_ms, text_at, with_query, Audio, Context, Counter,
-    LinkReader, Site, Task,
+    host_is, list_at, number_at, seconds_from_ms, text_at, with_query, Context, Counter,
+    LinkReader, Place, Site, Task,
 };
 use super::{as_hit, join_names, kind_and_id, song_elsewhere};
 use crate::text::between;
-use crate::{ImportTrack, LinkImport, SearchPage, SoundHit, SourceError, SourceId, SourceInfo};
+use crate::{Hit, ImportTrack, LinkImport, SearchPage, SourceError, SourceId, SourceInfo, Want};
 
 const NAME: &str = "Spotify";
 const KINDS: [&str; 4] = ["playlist", "album", "track", "artist"];
@@ -57,6 +57,8 @@ impl Site for Spotify {
             id: SourceId::Spotify,
             name: NAME,
             has_trending: true,
+            has_video: false,
+            has_search: true,
         }
     }
 
@@ -76,8 +78,8 @@ impl Site for Spotify {
         })
     }
 
-    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a SoundHit) -> Task<'a, Audio> {
-        Box::pin(song_elsewhere(ctx, hit))
+    fn locate<'a>(&'a self, ctx: &'a Context, hit: &'a Hit, want: Want) -> Task<'a, Place> {
+        Box::pin(song_elsewhere(ctx, hit, want))
     }
 }
 
@@ -136,7 +138,7 @@ async fn open_chart(ctx: &Context) -> Result<String, SourceError> {
     Ok(page)
 }
 
-fn parse_chart(html: &str) -> Result<Vec<SoundHit>, SourceError> {
+fn parse_chart(html: &str) -> Result<Vec<Hit>, SourceError> {
     let list = parse_entity(html)?;
     let songs = list_at(&list, "/trackList").iter();
     let hits: Vec<_> = songs
@@ -149,7 +151,7 @@ fn parse_chart(html: &str) -> Result<Vec<SoundHit>, SourceError> {
 }
 
 /// Lists come without covers. They are nice to have, so failing to get them does not matter.
-async fn add_covers(ctx: &Context, hits: &mut [SoundHit]) {
+async fn add_covers(ctx: &Context, hits: &mut [Hit]) {
     let songs = hits.iter().map(|hit| format!("spotify:track:{}", hit.id));
     let songs: Vec<_> = songs.collect();
     let body = json!({ "variables": { "uris": songs }, "extensions": known_query(LOOKUP) });
@@ -166,7 +168,7 @@ async fn add_covers(ctx: &Context, hits: &mut [SoundHit]) {
 }
 
 /// The songs, and whether there may be more. `None` when the answer has an unknown shape.
-fn parse_results(answer: &Value) -> Option<(Vec<SoundHit>, bool)> {
+fn parse_results(answer: &Value) -> Option<(Vec<Hit>, bool)> {
     let items = answer.pointer("/data/searchV2/tracksV2/items")?;
     let items = items.as_array()?;
     let songs = items.iter().filter_map(|item| item.pointer("/item/data"));
@@ -175,7 +177,7 @@ fn parse_results(answer: &Value) -> Option<(Vec<SoundHit>, bool)> {
     Some((hits, items.len() >= RESULTS))
 }
 
-fn parse_song(song: &Value) -> Option<SoundHit> {
+fn parse_song(song: &Value) -> Option<Hit> {
     let covers = list_at(song, "/albumOfTrack/coverArt/sources");
     let fits = |cover: &&Value| cover["height"].as_u64() == Some(COVER_SIZE);
     let cover = covers.iter().find(fits).or(covers.first());
@@ -190,7 +192,7 @@ fn parse_song(song: &Value) -> Option<SoundHit> {
 }
 
 /// `None` for anything that is not a song, such as an episode.
-fn song_hit(song: &Value, track: ImportTrack) -> Option<SoundHit> {
+fn song_hit(song: &Value, track: ImportTrack) -> Option<Hit> {
     let address = text_at(song, "/uri")?;
     let id = address.strip_prefix("spotify:track:")?;
     let page = format!("https://open.spotify.com/track/{id}");
