@@ -1,0 +1,374 @@
+/* The look of everything. Colours, sizes and the few classes that many places share.
+   What they are for is in ui/README.md. */
+
+:root {
+  /* From the darkest, where pictures lie, to the lightest, what the pointer is on. */
+  --stage: #0b0c0d;
+  --chrome: #141517;
+  --card: #191b1d;
+  --raised: #222427;
+  --hover: #2c2f33;
+  --line: rgb(255 255 255 / 0.08);
+  --edge: rgb(255 255 255 / 0.14);
+  --text: #f0f1f1;
+  --dim: #a7abb0;
+  --faint: #83888f;
+  --bad: #ff8b78;
+  --bad-fill: #d8452f;
+  --good: #6fd08c;
+  --shade: rgb(4 5 6 / 0.76);
+  --shadow: 0 16px 44px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.35);
+
+  /* `lib/look.ts` replaces these with the chosen colour, in versions that can be read. */
+  --accent: #e8a401;
+  --on-accent: #191203;
+  --accent-text: #e8a401;
+  --accent-line: #e8a401;
+
+  /* 0 to 1, from the settings. */
+  --round: 0.6;
+  --r1: calc(var(--round) * 9px);
+  --r2: calc(var(--round) * 14px);
+  --r3: calc(var(--round) * 24px);
+
+  --control: 34px;
+  --row: 34px;
+  --gap: 16px;
+
+  --quick: 0.12s;
+  --slow: 0.2s;
+  --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --side: 1;
+
+  color-scheme: dark;
+  font-family: "Sofia Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme="light"] {
+  --stage: #f7f8f8;
+  --chrome: #e9ebec;
+  --card: #ffffff;
+  --raised: #e4e7e8;
+  --hover: #d6dadc;
+  --line: rgb(16 20 24 / 0.11);
+  --edge: rgb(16 20 24 / 0.2);
+  --text: #16181a;
+  --dim: #50565c;
+  --faint: #656b72;
+  --bad: #b8301b;
+  --bad-fill: #c83a24;
+  --good: #1b7a3b;
+  --shade: rgb(30 34 38 / 0.62);
+  --shadow: 0 16px 44px rgb(25 32 38 / 0.2), 0 2px 6px rgb(25 32 38 / 0.12);
+  color-scheme: light;
+}
+
+:root[data-density="compact"] {
+  --control: 30px;
+  --row: 29px;
+  --gap: 12px;
+}
+
+:root[dir="rtl"] {
+  --side: -1;
+}
+
+/* Until the settings are known, the window shows its own background, which has the right colour. */
+:root[data-theme] body {
+  background: var(--chrome);
+}
+
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  color: var(--text);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: start;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+h1 {
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: 18px;
+  font-weight: 680;
+  letter-spacing: -0.006em;
+  line-height: 1.25;
+}
+
+h3 {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--hover);
+  border: 3px solid transparent;
+  border-radius: 9px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--faint);
+}
+::-webkit-scrollbar-corner {
+  background: none;
+}
+
+/* Buttons. Plain ones are quiet, `main` is the one thing to do here and there is at most one of it. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  height: var(--control);
+  padding: 0 13px;
+  border-radius: var(--r1);
+  background: var(--raised);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background var(--quick),
+    color var(--quick),
+    transform var(--quick) var(--ease);
+}
+.btn:hover {
+  background: var(--hover);
+}
+.btn:active {
+  transform: scale(0.975);
+}
+.btn:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.btn.main {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.btn.main:hover {
+  background: color-mix(in srgb, var(--accent), white 16%);
+}
+.btn.bare {
+  background: none;
+  color: var(--dim);
+}
+.btn.bare:hover,
+.btn.bare[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--raised);
+}
+.btn.danger {
+  color: var(--bad);
+}
+.btn.icon {
+  width: var(--control);
+  padding: 0;
+}
+.btn.big {
+  height: 44px;
+  padding: 0 20px;
+  font-size: 16px;
+}
+
+/* Fields */
+.field {
+  height: var(--control);
+  width: 100%;
+  min-width: 0;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--r1);
+  background: var(--raised);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.field::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
+.field:focus {
+  outline: 2px solid var(--accent-line);
+  outline-offset: -2px;
+}
+
+/* A line in a side list. */
+.item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: var(--row);
+  padding: 0 10px;
+  border-radius: var(--r1);
+  color: var(--dim);
+  font-weight: 560;
+  transition:
+    background var(--quick),
+    color var(--quick);
+}
+.item:hover {
+  color: var(--text);
+  background: var(--card);
+}
+.item[aria-current] {
+  color: var(--text);
+  background: var(--raised);
+}
+
+.label {
+  color: var(--faint);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dim {
+  color: var(--dim);
+}
+.faint {
+  color: var(--faint);
+}
+.bad {
+  color: var(--bad);
+}
+.minor {
+  font-size: 13.5px;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hidden-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Arrows that point along the line of reading. */
+:root[dir="rtl"] .mirror {
+  transform: scaleX(-1);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes grow {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

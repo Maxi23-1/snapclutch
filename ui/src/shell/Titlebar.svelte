@@ -1,0 +1,240 @@
+<script lang="ts">
+  import Icon from "../components/Icon.svelte";
+  import Keys from "../components/Keys.svelte";
+  import Logo from "../components/Logo.svelte";
+  import { clipSeconds, saveClip, toggleRecording } from "../lib/actions";
+  import { onMaximized, windowAction } from "../lib/bridge";
+  import { clock, shortSpan } from "../lib/format";
+  import { t } from "../lib/i18n.svelte";
+  import { commandName, fromKeyboard, fromMouse } from "../lib/keys";
+  import { nav } from "../lib/nav.svelte";
+  import { app } from "../lib/state.svelte";
+  import { tip } from "../lib/tip.svelte";
+  import JobsButton from "./JobsButton.svelte";
+  import Status from "./Status.svelte";
+
+  let maximized = $state(false);
+  onMaximized((now) => (maximized = now));
+
+  const keysOf = (action: string) => app.settings.hotkeys.find((key) => key.action === action)?.keys ?? "";
+  const clipKeys = $derived(keysOf("clip"));
+  const recordKeys = $derived(keysOf("toggleRecording"));
+  const seconds = $derived(clipSeconds());
+  const recording = $derived(app.recording.stats?.recording ?? null);
+
+  // The caps on screen go down together with the real ones.
+  let pressed = $state<string | null>(null);
+  let release: ReturnType<typeof setTimeout> | undefined;
+  function press(keys: string | null) {
+    if (!keys || (keys !== clipKeys && keys !== recordKeys)) return;
+    pressed = keys;
+    clearTimeout(release);
+    release = setTimeout(() => (pressed = null), 180);
+  }
+
+  let snaps = $state(0);
+  function clip() {
+    press(clipKeys);
+    snaps++;
+    saveClip();
+  }
+</script>
+
+<svelte:window onkeydown={(event) => press(fromKeyboard(event))} onmousedown={(event) => press(fromMouse(event))} />
+
+<header class={{ mac: app.platform === "macos" }} data-tauri-drag-region>
+  <div class="logo" data-tauri-drag-region>{#key snaps}<Logo size={24} closing={snaps > 0} />{/key}</div>
+  <div class="steps">
+    <button class="btn icon bare" aria-label={t("shell.back")} disabled={!nav.canBack} {@attach tip(t("shell.back"), "Alt+ArrowLeft")} onclick={() => nav.back()}><span class="mirror"><Icon name="back" /></span></button>
+    <button class="btn icon bare" aria-label={t("shell.forward")} disabled={!nav.canForward} {@attach tip(t("shell.forward"), "Alt+ArrowRight")} onclick={() => nav.forward()}><span class="mirror"><Icon name="forward" /></span></button>
+  </div>
+
+  <Status />
+
+  <div class="keys" data-tour="keys">
+    <button class="key" disabled={!app.recording.active} {@attach tip(seconds ? t("shell.clipHint", { length: shortSpan(seconds) }) : t("shell.clipAllHint"))} onclick={clip}>
+      {#if clipKeys}<Keys keys={clipKeys} down={pressed === clipKeys} />{:else}<Icon name="clip" />{/if}
+      <span class="name">{seconds ? t("shell.clip", { length: shortSpan(seconds) }) : t("shell.clipAll")}</span>
+    </button>
+    <button class={["key", { on: recording !== null }]} disabled={!app.recording.active} {@attach tip(recording === null ? t("shell.recordHint") : t("shell.stopHint"))} onclick={() => (press(recordKeys), toggleRecording())}>
+      {#if recordKeys}<Keys keys={recordKeys} down={pressed === recordKeys} />{:else}<Icon name="recording" />{/if}
+      <span class="name">{recording === null ? t("shell.record") : t("shell.stop")}</span>
+      {#if recording !== null}<span class="time num"><i></i>{clock(recording)}</span>{/if}
+    </button>
+  </div>
+
+  <div class="space" data-tauri-drag-region></div>
+
+  <JobsButton />
+  <button class="find" aria-label={t("shell.find")} data-tour="find" onclick={() => (app.finding = true)}>
+    <Icon name="search" /><span class="name grow cut">{t("shell.find")}</span><span class="name"><Keys keys="{commandName()}+KeyK" small /></span>
+  </button>
+
+  {#if app.platform !== "macos"}
+    <div class={["window", app.platform]}>
+      <button aria-label={t("shell.minimize")} onclick={() => windowAction("minimize")}><Icon name="minimize" size={16} /></button>
+      <button aria-label={maximized ? t("shell.restore") : t("shell.maximize")} onclick={() => windowAction("toggleMaximize")}><Icon name={maximized ? "restore" : "maximize"} size={16} /></button>
+      <button class="close" aria-label={t("action.close")} onclick={() => windowAction("close")}><Icon name="close" size={16} /></button>
+    </div>
+  {/if}
+</header>
+
+<style>
+  header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 60px;
+    flex: none;
+  }
+  .logo :global(svg) {
+    pointer-events: none;
+  }
+  /* Room for the system's own window buttons. */
+  .mac {
+    padding-inline-start: 74px;
+  }
+  .mac .logo {
+    width: 40px;
+  }
+  .steps {
+    display: flex;
+    flex: none;
+    margin-inline-end: 4px;
+  }
+  .keys {
+    display: flex;
+    gap: 2px;
+    flex: none;
+    margin-inline-start: 10px;
+  }
+  .key {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: var(--r1);
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background var(--quick);
+  }
+  .key:hover {
+    background: var(--raised);
+    --key: var(--hover);
+  }
+  .key:disabled {
+    color: var(--faint);
+    pointer-events: none;
+  }
+  .time {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent-text);
+  }
+  .time i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent-line);
+    animation: beat 1.6s ease-in-out infinite;
+  }
+  @keyframes beat {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  .space {
+    flex: 1;
+    align-self: stretch;
+    min-width: 0;
+  }
+  .find {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 220px;
+    height: var(--control);
+    padding: 0 9px;
+    border-radius: var(--r1);
+    background: var(--card);
+    color: var(--faint);
+    white-space: nowrap;
+    transition:
+      background var(--quick),
+      color var(--quick);
+  }
+  .find:hover {
+    background: var(--raised);
+    color: var(--dim);
+  }
+  .window {
+    display: flex;
+    flex: none;
+    align-self: stretch;
+    margin-inline-start: 8px;
+  }
+  .window button {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    color: var(--dim);
+    transition: background 0.08s;
+  }
+  .window button:hover {
+    background: var(--raised);
+    color: var(--text);
+  }
+  .window .close:hover {
+    background: #c42b1c;
+    color: #fff;
+  }
+  .window :focus-visible {
+    outline-offset: -3px;
+  }
+  /* Round buttons, as on most Linux desktops. */
+  .linux {
+    align-items: center;
+    gap: 6px;
+    padding-inline-end: 10px;
+  }
+  .linux button {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--raised);
+  }
+  .linux button:hover {
+    background: var(--hover);
+  }
+
+  @media (max-width: 1080px) {
+    .find {
+      width: auto;
+      background: none;
+    }
+    .find .name {
+      display: none;
+    }
+  }
+  @media (max-width: 860px) {
+    .key > .name {
+      display: none;
+    }
+    .key {
+      padding: 0 6px;
+    }
+    .window:not(.linux) button {
+      width: 40px;
+    }
+    .logo {
+      width: 50px;
+    }
+  }
+</style>

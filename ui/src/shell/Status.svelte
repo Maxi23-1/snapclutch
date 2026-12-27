@@ -1,0 +1,165 @@
+<script lang="ts">
+  // What is being recorded right now, and everything about it one click away.
+  import GameIcon from "../components/GameIcon.svelte";
+  import Icon from "../components/Icon.svelte";
+  import Popover from "../components/Popover.svelte";
+  import Ticks from "../components/Ticks.svelte";
+  import Toggle from "../components/Toggle.svelte";
+  import { muteMic, setReplay, takeScreenshot } from "../lib/actions";
+  import { bytes, clock, codecName, encoderName, span } from "../lib/format";
+  import { number, t } from "../lib/i18n.svelte";
+  import { nav } from "../lib/nav.svelte";
+  import { app, describe } from "../lib/state.svelte";
+
+  let button = $state<HTMLElement | null>(null);
+  let open = $state(false);
+
+  const now = $derived(app.recording);
+  const stats = $derived(now.stats);
+  const length = $derived((now.game && app.gameById.get(now.game.id)?.record?.replaySeconds) || app.settings.record.replaySeconds);
+  const buffered = $derived(Math.min(length, stats?.buffered ?? 0));
+  const mood = $derived(now.problem ? "problem" : now.active ? "on" : now.game || app.settings.mode === "manual" ? "off" : "waiting");
+  const title = $derived(now.active && now.target === "screen" ? t("status.screen") : (now.game?.name ?? t(mood === "waiting" ? "status.waiting" : "status.noGame")));
+  const line = $derived(
+    mood === "problem" ? t("status.problem") : mood === "on" ? t("status.ready", { time: clock(buffered) }) : mood === "off" ? t("status.off") : t("status.waitingText"),
+  );
+</script>
+
+<button class={["status", mood]} bind:this={button} data-tour="status" aria-expanded={open} aria-label="{title}. {line}" onclick={() => (open = !open)}>
+  {#if now.game}<GameIcon id={now.game.id} size={30} />
+  {:else}<span class="sign"><Icon name={now.target === "screen" ? "system" : "games"} /></span>{/if}
+  <span class="words">
+    <strong class="cut">{title}</strong>
+    {#if mood === "on"}
+      <span class="gauge"><span><Ticks value={buffered / length} height={7} tone={buffered >= length ? "text" : "accent"} alive /></span><small class="num">{clock(buffered)}</small></span>
+    {:else}
+      <small class="cut">{#if mood === "problem"}<Icon name="warning" size={13} />{/if}{line}</small>
+    {/if}
+  </span>
+</button>
+
+{#if open && button}
+  <Popover anchor={button} label={title} width={330} onclose={() => (open = false)}>
+    <div class="about">
+      {#if now.problem}<p class="trouble"><Icon name="warning" />{describe(now.problem)}</p>{/if}
+      <div class="line">
+        <span class="grow"><strong>{t("status.replay")}</strong><small class="dim">{now.active ? t("status.replayOn", { length: span(length) }) : t("status.replayOff")}</small></span>
+        <Toggle on={now.active} label={t("status.replay")} onchange={setReplay} />
+      </div>
+      <div class="line">
+        <span class="grow"><strong>{t("status.mic")}</strong><small class="dim">{now.micMuted ? t("status.micOff") : t("status.micOn")}</small></span>
+        <Toggle on={!now.micMuted} label={t("status.mic")} onchange={(on) => muteMic(!on)} />
+      </div>
+      {#if stats}
+        <dl class="num">
+          <div><dt>{t("status.picture")}</dt><dd>{stats.height}p · {number(stats.fps)} fps</dd></div>
+          <div><dt>{t("status.encoder")}</dt><dd>{codecName(stats.codec)}{stats.encoder ? ` · ${encoderName(stats.encoder)}` : ""}</dd></div>
+          <div><dt>{t("status.memory")}</dt><dd>{bytes(stats.memoryBytes)}{stats.diskBytes ? ` + ${t("status.onDisk", { size: bytes(stats.diskBytes) })}` : ""}</dd></div>
+          <div><dt>{t("status.dropped")}</dt><dd>{number(stats.dropped)}</dd></div>
+        </dl>
+      {/if}
+      <div class="row">
+        <button class="btn grow" disabled={!now.active} onclick={takeScreenshot}><Icon name="screenshot" />{t("shell.screenshot")}</button>
+        <button class="btn icon" aria-label={t("status.settings")} onclick={() => ((open = false), nav.go({ page: "settings", section: "recording" }))}><Icon name="settings" /></button>
+      </div>
+    </div>
+  </Popover>
+{/if}
+
+<style>
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 1 auto;
+    min-width: 0;
+    height: 42px;
+    padding-inline: 6px 12px;
+    border-radius: var(--r2);
+    transition: background var(--quick);
+  }
+  .status:hover,
+  .status[aria-expanded="true"] {
+    background: var(--raised);
+  }
+  .sign {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border-radius: var(--r1);
+    background: var(--raised);
+    color: var(--faint);
+  }
+  .words {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+    max-width: 190px;
+    line-height: 1.2;
+  }
+  strong {
+    font-weight: 660;
+  }
+  small {
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .words small {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .problem small {
+    color: var(--bad);
+  }
+  .gauge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .gauge > span {
+    width: 92px;
+  }
+  .about {
+    display: grid;
+    gap: 14px;
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .line small {
+    display: block;
+  }
+  dl {
+    display: grid;
+    gap: 5px;
+    padding: 12px 0;
+    border-block: 1px solid var(--line);
+    font-size: 14px;
+  }
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  dt {
+    color: var(--dim);
+  }
+  .trouble {
+    display: flex;
+    gap: 9px;
+    color: var(--bad);
+  }
+  @media (max-width: 860px) {
+    .words {
+      max-width: 130px;
+    }
+    .gauge > span {
+      width: 60px;
+    }
+  }
+</style>

@@ -1,0 +1,542 @@
+// The Rust side for a browser, only while developing. `?` options in the address choose a situation:
+// clips=10000, state=waiting|recording|problem|off, welcome, theme=light, seen=no, tools=missing, slow
+
+import type { AppError, CaptureStats, Commands, Events, FitPlan, GameInfo, Hardware, Job, LibraryClip, Media, Output, Project, ProjectInfo, RecordSettings, Start } from "../lib/api";
+import type { Order } from "./artist";
+import { SCENE_OF, albums, dice, games, hits, makeClip, makeClips, settings, sources } from "./data";
+import { SCENES, type SceneName } from "./scenes";
+
+const options = new URLSearchParams(location.search);
+const now = Date.now();
+const random = dice(99);
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const fail = (kind: AppError["kind"], detail?: string): never => {
+  throw { kind, detail } satisfies AppError;
+};
+
+// Events -----------------------------------------------------------------------------------------------
+
+const listeners = new Map<string, Set<(payload: never) => void>>();
+
+export function onMock<K extends keyof Events>(event: K, handle: (payload: Events[K]) => void): () => void {
+  const all = listeners.get(event) ?? new Set();
+  listeners.set(event, all.add(handle as never));
+  return () => all.delete(handle as never);
+}
+function emit<K extends keyof Events>(event: K, payload: Events[K]) {
+  listeners.get(event)?.forEach((handle) => handle(structuredClone(payload) as never));
+}
+
+// What there is ----------------------------------------------------------------------------------------
+
+let clips = makeClips(Number(options.get("clips") ?? 118), now);
+let world = structuredClone(settings);
+if (options.get("theme")) world.theme = options.get("theme") as "light";
+if (options.has("welcome")) world.welcomed = false;
+if (options.get("seen") !== "no") world.seen = ["library", "editor", "discover"];
+if (options.get("accent")) world.accent = `#${options.get("accent")}`;
+if (options.has("compact")) world.compact = true;
+
+const state = options.get("state") ?? "playing";
+let replay = state !== "off";
+let jobs: Job[] = [];
+let nextId = 1;
+
+const known: GameInfo[] = games.map((game) => ({ ...game, running: state !== "waiting" && state !== "off" && game.id === "blockhaven" }));
+known[1].record = { ...world.record, automatic: false, quality: "custom", fps: 120, bitrate: 45_000, replaySeconds: 120 };
+known[2].events = ["multiKill"];
+known[6].ignored = true;
+
+function count() {
+  for (const game of known) {
+    const own = clips.filter((clip) => clip.game === game.id && !clip.trashed);
+    game.clips = own.length;
+    game.lastPlayed = own[0]?.created ?? null;
+  }
+}
+count();
+
+const stats: CaptureStats = {
+  encoder: "nvenc", codec: "h264", width: 1920, height: 1080, fps: 60, frames: 0, dropped: 0, bitrate: 19_600,
+  buffered: state === "playing" ? 41 : 60, memoryBytes: 0, diskBytes: 0, recording: state === "recording" ? 134 : null,
+};
+let muted = false;
+
+const situation = (): Events["recording"] => {
+  const active = replay && state !== "waiting" && state !== "problem";
+  return {
+    active,
+    problem: state === "problem" ? { kind: "noEncoder" } : null,
+    game: state === "waiting" || state === "off" ? null : { id: "blockhaven", name: "Blockhaven" },
+    target: active ? "game" : null,
+    micMuted: muted,
+    stats: active ? { ...stats } : null,
+  };
+};
+
+setInterval(() => {
+  if (!situation().active) return;
+  stats.buffered = Math.min(world.record.replaySeconds, stats.buffered + 1);
+  stats.memoryBytes = (stats.buffered * stats.bitrate * 1000) / 8;
+  stats.frames += 60;
+  stats.fps = 59.4 + Math.random();
+  stats.bitrate = 19_000 + Math.round(Math.random() * 1800);
+  if (stats.recording !== null) stats.recording += 1;
+  emit("stats", stats);
+}, 1000);
+
+let levelTimer: ReturnType<typeof setInterval> | undefined;
+
+const hardware: Hardware = {
+  cpu: "AMD Ryzen 7 5800X",
+  cores: 8,
+  threads: 16,
+  memory: 16_384,
+  gpus: [{ name: "NVIDIA GeForce RTX 3070", vendor: "NVIDIA", memory: 8192, integrated: false, driver: "591.44" }],
+  monitors: [
+    { id: "m1", name: "27G2W", width: 2560, height: 1440, refresh: 165, primary: true, hdr: false },
+    { id: "m2", name: "P2419H", width: 1920, height: 1080, refresh: 60, primary: false, hdr: false },
+  ],
+  encoders: [
+    { kind: "nvenc", codec: "h264", gpu: "NVIDIA GeForce RTX 3070", tested: true, speed: 742 },
+    { kind: "nvenc", codec: "hevc", gpu: "NVIDIA GeForce RTX 3070", tested: true, speed: 598 },
+    { kind: "software", codec: "h264", gpu: "", tested: true, speed: 164 },
+  ],
+  freeDisk: 233,
+  onBattery: false,
+};
+
+// Jobs -------------------------------------------------------------------------------------------------
+
+function run(job: Omit<Job, "id" | "state" | "progress" | "left" | "files" | "quality" | "error">, seconds: number, done: (job: Job) => void, error?: AppError): string {
+  const id = `job${nextId++}`;
+  let current: Job = { ...job, id, state: "running", progress: 0, left: null, files: [], quality: null, error: null };
+  jobs.push(current);
+  const tell = (change: Partial<Job>) => {
+    current = { ...current, ...change };
+    jobs = jobs.map((one) => (one.id === id ? current : one));
+    emit("job", current);
+  };
+  const began = performance.now();
+  tell({});
+  const timer = setInterval(() => {
+    if (jobs.find((one) => one.id === id)?.state === "cancelled") return clearInterval(timer);
+    const progress = (performance.now() - began) / 1000 / seconds;
+    if (progress < 1) return tell({ progress, left: Math.ceil(seconds * (1 - progress)) });
+    clearInterval(timer);
+    if (error) return tell({ state: "failed", error, left: null });
+    done(current);
+    tell({ state: "done", progress: 1, left: 0, quality: 84 });
+  }, 120);
+  return id;
+}
+
+function add(clip: LibraryClip) {
+  clips = [clip, ...clips];
+  count();
+  emit("clips", { added: [clip], changed: [], removed: [] });
+  emit("games", known);
+}
+
+function change(ids: string[], how: (clip: LibraryClip) => LibraryClip) {
+  const changed: LibraryClip[] = [];
+  clips = clips.map((clip) => {
+    if (!ids.includes(clip.id)) return clip;
+    changed.push(how(clip));
+    return changed.at(-1)!;
+  });
+  count();
+  emit("clips", { added: [], changed, removed: [] });
+  emit("games", known);
+  return changed;
+}
+
+const find = (id: string) => clips.find((clip) => clip.id === id) ?? fail("missing");
+
+/** Something like what the real one works out: picture size and frame rate go down until the bits suffice. */
+function plan(seconds: number, targetMb: number, floor = world.export.floor): FitPlan {
+  const targetBytes = targetMb * 1024 * 1024 * (1 - world.export.margin);
+  const bitrate = Math.min(20_000, Math.round((targetBytes * 8) / seconds / 1000));
+  const forms = [[1080, 60, 9000], [1080, 30, 6200], [720, 60, 4600], [720, 30, 3000], [540, 30, 1700], [480, 30, 1200]];
+  const [height, fps, wants] = forms.find(([, , wants]) => bitrate >= wants) ?? forms.at(-1)!;
+  const quality = Math.max(4, Math.min(98, 62 + ((height - 720) / 360) * 16 + (fps - 30) / 4 + Math.min(12, ((bitrate - wants) / wants) * 14) + Math.min(0, ((bitrate - wants) / wants) * 90)));
+  const minimumBytes = Math.round((seconds * 1050 * 1000) / 8);
+  const fits = quality >= floor;
+  return { fits, targetBytes, minimumBytes, parts: fits ? 1 : Math.ceil(minimumBytes / targetBytes), height, fps, bitrate, quality: Math.round(quality) };
+}
+
+function exported(source: LibraryClip, from: number, to: number, output: Output): string {
+  const [seconds, target] = [to - from, output.targetMb];
+  return run({ kind: target ? "fit" : "export", title: source.title, clips: [source.id] }, options.has("slow") ? 60 : 1.6 + Math.min(6, seconds / 40), (job) => {
+    job.files = [source.path];
+    if (output.path) return;
+    if (!output.copy) {
+      const made = makeClip(`x${nextId++}`, source.game, "export", Date.now(), seconds, random);
+      add({ ...made, title: source.title, bytes: (target ?? 60) * 1e6 });
+    }
+  });
+}
+
+// The editor -------------------------------------------------------------------------------------------
+
+const still = (value: number) => ({ value, keys: [] });
+let project: Project | null = null;
+const projects = new Map<string, { project: Project; changed: number }>();
+
+const mediaOf = (clip: LibraryClip): Media => ({
+  id: `clip-${clip.id}`, name: clip.title, path: clip.path, kind: clip.kind === "screenshot" ? "image" : "video",
+  duration: clip.duration, width: clip.width, height: clip.height, fps: clip.fps, sounds: clip.tracks.map((track) => track.role ?? ""),
+});
+
+function makeProject(clip: LibraryClip | null): Project {
+  const media = clip ? mediaOf(clip) : null;
+  const link = `link${nextId++}`;
+  return {
+    version: 1,
+    id: `p${nextId++}`,
+    name: clip?.title ?? "",
+    clip: clip?.id ?? null,
+    canvas: { width: 1920, height: 1080, fps: 60, background: "#000000" },
+    pictures: [
+      {
+        id: `t${nextId++}`, name: "", hidden: false, locked: false,
+        clips: media
+          ? [{
+              id: `pc${nextId++}`, link, name: media.name, content: { type: "media", media: media.id }, start: 0, length: media.duration || 5, from: 0, speed: 1,
+              reverse: false, freeze: false, crop: [0, 0, 0, 0], fit: "contain", x: still(0), y: still(0), scale: still(1), rotation: still(0), opacity: still(1),
+              flipX: false, flipY: false, corners: 0, blend: "normal", effects: [], enter: null, leave: null,
+            }]
+          : [],
+      },
+    ],
+    sounds: (media?.sounds ?? []).map((role, at) => ({
+      id: `t${nextId++}`, name: role, color: at, volume: 1, pan: 0, muted: false, solo: false, effects: [],
+      clips: [{ id: `sc${nextId++}`, link, name: media!.name, media: `${media!.id}.${at}`, start: 0, length: media!.duration, from: 0, speed: 1, pitch: 0, reverse: false, gain: 1, fadeIn: 0, fadeOut: 0, points: [], effects: [] }],
+    })),
+    media: media ? [media] : [],
+    volume: 1,
+    effects: [],
+    markers: [],
+  };
+}
+
+for (const [at, clip] of clips.filter((clip) => clip.kind === "replay").slice(2, 7).entries()) {
+  const made = { ...makeProject(clip), name: ["Goal montage", clip.title, "Trailer idea", clip.title, "Untitled"][at] };
+  projects.set(made.id, { project: made, changed: now - at * 7.3e7 - 4e6 });
+}
+
+const info = ({ project, changed }: { project: Project; changed: number }): ProjectInfo => ({
+  id: project.id, name: project.name, clip: project.clip, changed, thumbnail: project.clip ? `clip-thumb/${project.clip}` : null,
+  duration: Math.max(0, ...project.pictures.flatMap((track) => track.clips.map((clip) => clip.start + clip.length))),
+});
+
+function keep() {
+  if (project) projects.set(project.id, { project, changed: Date.now() });
+}
+
+let head = { playing: false, at: 0 };
+let headTimer: ReturnType<typeof setInterval> | undefined;
+
+// Answers ----------------------------------------------------------------------------------------------
+
+type Answers = { [K in keyof Commands]: (args: Commands[K][0]) => Commands[K][1] | Promise<Commands[K][1]> };
+
+const answers: Answers = {
+  start: async () => {
+    await serve();
+    return {
+      settings: world, recording: situation(), clips, albums, games: known, jobs, version: "0.1.0",
+      platform: (options.get("platform") as Start["platform"]) ?? "windows", missing: [], toolsReady: options.get("tools") !== "missing",
+    };
+  },
+  set_settings: ({ settings }) => void (world = settings),
+  hardware: async ({ test }) => {
+    await sleep(test ? 1400 : 60);
+    return hardware;
+  },
+  recommend: ({ quality }) => {
+    const [height, fps, bitrate] = { light: [720, 60, 8000], balanced: [1080, 60, 20_000], high: [1440, 60, 40_000], ultra: [1440, 120, 70_000], custom: [world.record.height, world.record.fps, world.record.bitrate] }[quality];
+    const record: RecordSettings = { ...world.record, automatic: true, quality, height, fps, bitrate, codec: "h264", encoder: "nvenc" };
+    return { record, reasons: ["encoderOnCard", "h264PlaysEverywhere", height === 1440 ? "screenSize" : "smallerThanScreen", "enoughMemory"] };
+  },
+  audio_devices: () => ({
+    inputs: [{ id: "mic1", name: "Microphone (USB Audio Device)" }, { id: "mic2", name: "Headset (Arctis 7)" }],
+    programs: [{ program: "discord.exe", name: "Discord" }, { program: "chrome.exe", name: "Chrome" }, { program: "spotify.exe", name: "Spotify" }],
+  }),
+  watch_levels: ({ on }) => {
+    clearInterval(levelTimer);
+    if (!on) return;
+    levelTimer = setInterval(() => {
+      const t = performance.now() / 1000;
+      const talk = Math.sin(t * 0.8) > 0 ? 0.3 + 0.3 * Math.abs(Math.sin(t * 7)) + Math.random() * 0.15 : 0.02;
+      emit("levels", { game: 0.35 + 0.25 * Math.abs(Math.sin(t * 2.2)) + Math.random() * 0.1, mic: talk, system: 0.18 + 0.1 * Math.abs(Math.sin(t * 5)), app: talk * 0.7 });
+    }, 60);
+  },
+  suspend_hotkeys: () => {},
+
+  set_replay: ({ on }) => {
+    replay = on;
+    if (!on) stats.buffered = 0;
+    emit("recording", situation());
+  },
+  save_clip: async ({ seconds }) => {
+    if (!situation().active) fail("nothingRecorded");
+    await sleep(260);
+    const clip = makeClip(`n${nextId++}`, "blockhaven", "replay", Date.now(), Math.max(3, Math.min(seconds ?? 999, stats.buffered)), random);
+    add(clip);
+    return clip;
+  },
+  toggle_recording: () => {
+    if (!situation().active) fail("nothingRecorded");
+    if (stats.recording === null) stats.recording = 0;
+    else {
+      add(makeClip(`n${nextId++}`, "blockhaven", "recording", Date.now(), Math.max(2, stats.recording), random));
+      stats.recording = null;
+    }
+    emit("recording", situation());
+  },
+  take_screenshot: () => {
+    const clip = makeClip(`n${nextId++}`, "blockhaven", "screenshot", Date.now(), 0, random);
+    add(clip);
+    return clip;
+  },
+  mute_mic: (args) => {
+    muted = args.muted;
+    emit("recording", situation());
+  },
+
+  update_clip: ({ id, change: how }) => change([id], (clip) => ({ ...clip, ...how }))[0] ?? fail("missing"),
+  trash_clips: ({ ids }) => void change(ids, (clip) => ({ ...clip, trashed: Date.now() })),
+  restore_clips: ({ ids }) => void change(ids, (clip) => ({ ...clip, trashed: null })),
+  delete_clips: ({ ids }) => {
+    clips = clips.filter((clip) => !ids.includes(clip.id));
+    emit("clips", { added: [], changed: [], removed: ids });
+  },
+  import_clips: async ({ paths }) => {
+    await sleep(500);
+    return paths.map((path) => {
+      const clip = { ...makeClip(`n${nextId++}`, null, "imported", Date.now(), 24, random), title: path.split(/[\\/]/).at(-1)!.replace(/\.\w+$/, "") };
+      add(clip);
+      return clip;
+    });
+  },
+  copy_clips: () => {},
+  drag_clips: () => true,
+  reveal_clip: () => {},
+  set_albums: () => {},
+  storage: () => ({
+    clipsBytes: clips.filter((clip) => !clip.trashed).reduce((sum, clip) => sum + clip.bytes, 0),
+    trashBytes: clips.filter((clip) => clip.trashed).reduce((sum, clip) => sum + clip.bytes, 0),
+    cacheBytes: 412e6, freeBytes: 233e9, totalBytes: 931e9, folder: world.clipsFolder ?? "C:\\Users\\You\\Videos\\Snapclutch",
+  }),
+  clear_cache: () => sleep(300) as never,
+
+  set_game: ({ game }) => {
+    const at = known.findIndex((one) => one.id === game.id);
+    if (at >= 0) Object.assign(known[at], game);
+    else known.push({ ...game, clips: 0, running: true, lastPlayed: null, icon: null, offers: [] });
+    emit("games", known);
+  },
+  forget_game: ({ id }) => {
+    known.splice(known.findIndex((game) => game.id === id), 1);
+    emit("games", known);
+  },
+  running_programs: async () => {
+    await sleep(300);
+    return [
+      { program: "castlesmith.exe", name: "Castlesmith", icon: null },
+      { program: "discord.exe", name: "Discord", icon: null },
+      { program: "chrome.exe", name: "Chrome", icon: null },
+      { program: "paintbox.exe", name: "Paintbox", icon: null },
+    ];
+  },
+
+  quick_export: ({ id, from, to, output }) => exported(find(id), from, to, output),
+  plan_fit: async ({ id, from, to, targetMb }) => {
+    await sleep(180);
+    const clip = find(id);
+    return plan((to ?? clip.duration) - (from ?? 0), targetMb);
+  },
+  cancel_job: ({ id }) => {
+    const job = jobs.find((one) => one.id === id);
+    if (!job) return;
+    jobs = jobs.map((one) => (one.id === id ? { ...one, state: "cancelled" } : one));
+    emit("job", { ...job, state: "cancelled" });
+  },
+  dismiss_job: ({ id }) => void (jobs = jobs.filter((job) => job.id !== id)),
+  copy_files: () => {},
+
+  catalog: () => ({ sounds: [], soundPresets: [], pictures: [], picturePresets: [], transitions: [], prelude: "", vertex: "", stages: {} }) as never,
+  projects: () => [...projects.values()].sort((a, b) => b.changed - a.changed).map(info),
+  project_new: ({ clip }) => {
+    project = makeProject(clip ? find(clip) : null);
+    keep();
+    return project;
+  },
+  project_open: ({ id }) => (project = projects.get(id)?.project ?? fail("missing")),
+  project_current: () => project,
+  project_set: (args) => {
+    project = args.project;
+    keep();
+  },
+  project_delete: ({ id }) => void projects.delete(id),
+  project_add: async ({ from }) => {
+    if (from.type === "clip") return mediaOf(find(from.id));
+    await sleep(700);
+    const name = from.type === "hit" ? from.hit.title : from.path.split(/[\\/]/).at(-1)!;
+    return { id: `m${nextId++}`, name, path: name, kind: from.type === "hit" && !from.video ? "audio" : "video", duration: 30, width: 1920, height: 1080, fps: 60, sounds: ["game"] };
+  },
+  project_play: ({ at, from, to, looped }) => {
+    clearInterval(headTimer);
+    head = { playing: true, at };
+    let last = performance.now();
+    headTimer = setInterval(() => {
+      const time = performance.now();
+      head.at += (time - last) / 1000;
+      last = time;
+      const end = to ?? (project ? info({ project, changed: 0 }).duration : 0);
+      if (head.at >= end) {
+        if (looped) head.at = from ?? 0;
+        else {
+          clearInterval(headTimer);
+          head = { playing: false, at: end };
+        }
+      }
+      emit("playhead", head);
+    }, 50);
+  },
+  project_pause: () => {
+    clearInterval(headTimer);
+    emit("playhead", (head = { ...head, playing: false }));
+  },
+  project_raster: () => {},
+  project_export: ({ output }) => (project?.clip ? exported(find(project.clip), 0, 20, output) : fail("missing")),
+  project_plan_fit: ({ from, to, targetMb }) => plan((to ?? 30) - (from ?? 0), targetMb),
+  sound_tool: async () => {
+    await sleep(1200);
+    return { id: `m${nextId++}`, name: "", path: "", kind: "audio", duration: 10, width: 0, height: 0, fps: 0, sounds: ["game"] };
+  },
+  sound_silences: () => [[3, 4.2], [9.5, 11]],
+  sound_beats: () => ({ bpm: 120, beats: Array.from({ length: 60 }, (_, at) => at / 2) }),
+
+  sources: () => sources,
+  search: async ({ source, query, page }) => {
+    await sleep(250 + Math.random() * 900);
+    if (source === "deezer") fail("offline");
+    return { hits: hits(sources.find((one) => one.id === source)!, query, page, 5), next: page < 3 ? page + 1 : null };
+  },
+  resolve: async ({ url }) => {
+    await sleep(600);
+    if (!/^https?:/.test(url)) fail("unsupported");
+    return { title: "From a link", hits: hits(sources[0], "The video behind that link", 0, 11).slice(0, 1) };
+  },
+  preview: async ({ video }) => {
+    await sleep(700);
+    return video ? "clip/hit-12" : "clip-sound/c1.0";
+  },
+  download: ({ hit, video }) =>
+    run({ kind: "download", title: hit.title, clips: [] }, 3, (job) => {
+      const clip = { ...makeClip(`n${nextId++}`, null, "imported", Date.now(), hit.duration ?? 12, random), title: hit.title };
+      if (video) add(clip);
+      job.clips = [clip.id];
+    }),
+  install_tools: () => run({ kind: "tools", title: "", clips: [] }, 4, () => {}),
+
+  open_link: ({ url }) => void open(url, "_blank"),
+  check_update: async () => {
+    await sleep(500);
+    return options.has("update") ? { version: "0.2.0", notes: "Faster saves on older drives." } : null;
+  },
+  install_update: () => {},
+};
+
+if (options.has("jobs")) {
+  setTimeout(() => {
+    exported(clips[2], 0, 60, { targetMb: 20 } as Output);
+    run({ kind: "download", title: "Rain on a tin roof", clips: [] }, 40, () => {});
+    run({ kind: "export", title: "Goal montage", clips: [] }, 0.5, () => {}, { kind: "diskFull" });
+  }, 300);
+}
+
+export async function mock<K extends keyof Commands>(command: K, args: Commands[K][0]): Promise<Commands[K][1]> {
+  return structuredClone(await answers[command](args));
+}
+
+// Bytes ------------------------------------------------------------------------------------------------
+
+const names = Object.keys(SCENES) as SceneName[];
+const hash = (text: string) => [...text].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7);
+
+function subject(id: string): { scene: SceneName; seed: number; duration: number; clip?: LibraryClip } {
+  const plainId = id.replace(/^(clip:|media:)/, "").replace(/^clip-/, "");
+  const clip = clips.find((one) => one.id === plainId);
+  const seed = hash(plainId) % 9973;
+  if (clip) return { scene: clip.game ? SCENE_OF[clip.game] : clip.kind === "imported" ? names[seed % 7] : "desk", seed, duration: clip.duration, clip };
+  return { scene: names[seed % names.length], seed, duration: 20 };
+}
+
+function order(path: string): Order | null {
+  const url = new URL(path, "http://snap/");
+  const [kind, id = ""] = url.pathname.slice(1).split("/");
+  const of = subject(id.replace(/\.\d+$/, ""));
+  const middle = of.duration / 2;
+  if (kind === "clip" || kind === "media") {
+    if (of.clip?.kind === "screenshot") return { type: "thumb", scene: of.scene, seed: of.seed, at: 0, width: 1920, height: 1080 };
+    return { type: "video", scene: of.scene, seed: of.seed, duration: of.duration };
+  }
+  if (kind === "clip-thumb") return { type: "thumb", scene: of.scene, seed: of.seed, at: middle, width: 480, height: 270 };
+  if (kind === "strip") return { type: "strip", scene: of.scene, seed: of.seed, duration: of.duration, count: Number(url.searchParams.get("count") ?? 10), height: Number(url.searchParams.get("height") ?? 60) };
+  if (kind === "icon") return SCENE_OF[id] ? { type: "icon", scene: SCENE_OF[id] } : null;
+  if (kind === "clip-sound") return { type: "sound", seed: of.seed, duration: of.duration, role: of.clip?.tracks[Number(id.split(".").at(-1))]?.role ?? "game" };
+  return null;
+}
+
+/** The same loudness that the sound has, as the lowest and highest value of each piece. */
+async function wave(path: string): Promise<Blob> {
+  const { loudness } = await import("./loudness");
+  const url = new URL(path, "http://snap/");
+  const id = url.pathname.split("/").at(-1)!;
+  const of = subject(id.replace(/\.\d+$/, ""));
+  const role = of.clip?.tracks[Number(id.split(".").at(-1))]?.role ?? "game";
+  const count = Number(url.searchParams.get("count") ?? 600);
+  const from = Number(url.searchParams.get("from") ?? 0);
+  const to = Number(url.searchParams.get("to") ?? of.duration);
+  const peaks = new Int16Array(count * 2);
+  for (let i = 0; i < count; i++) {
+    const value = loudness(role, of.seed, from + ((i + 0.5) / count) * (to - from)) * (0.72 + 0.28 * Math.abs(Math.sin(i * 12.9898)));
+    peaks[i * 2] = -value * 32_000;
+    peaks[i * 2 + 1] = value * 32_000;
+  }
+  return new Blob([peaks], { type: "application/octet-stream" });
+}
+
+let served: Promise<void> | undefined;
+
+function serve(): Promise<void> {
+  return (served ??= (async () => {
+    const artists = Array.from({ length: 3 }, () => new Worker(new URL("./artist.ts", import.meta.url), { type: "module" }));
+    const waiting = new Map<number, (blob: Blob) => void>();
+    let asked = 0;
+    for (const artist of artists) {
+      artist.onmessage = ({ data }) => {
+        waiting.get(data.id)?.(data.blob);
+        waiting.delete(data.id);
+      };
+    }
+    // One of them only films, so that pictures never wait for a video.
+    const paint = (order: Order) =>
+      new Promise<Blob>((done) => {
+        waiting.set(++asked, done);
+        (order.type === "video" ? artists[0] : artists[1 + (asked % 2)]).postMessage({ id: asked, order });
+      });
+    navigator.serviceWorker.addEventListener("message", async ({ data, ports }) => {
+      const path = data.snap as string;
+      const what = path.startsWith("wave/") ? null : order(path);
+      ports[0].postMessage(path.startsWith("wave/") ? await wave(path) : what ? await paint(what) : null);
+    });
+    navigator.serviceWorker.startMessages();
+    await navigator.serviceWorker.register("/src/mock/serve.js", { scope: "/" });
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((done) => navigator.serviceWorker.addEventListener("controllerchange", done, { once: true }));
+  })());
+}

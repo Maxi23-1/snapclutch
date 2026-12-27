@@ -311,7 +311,7 @@ export interface Output {
   effort: Effort;
   /** Split into parts that each fit, after the user agreed. */
   split: boolean;
-  /** `null` puts it into the library. */
+  /** `null` puts it into the library, or into a temporary place if it is only meant to be copied. */
   path: string | null;
   copy: boolean;
 }
