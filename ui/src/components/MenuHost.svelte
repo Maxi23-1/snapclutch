@@ -84,6 +84,7 @@
           {#if item.divided}<hr />{/if}
           <button
             class={{ danger: item.danger }}
+            style:--sign={item.colour && `var(${item.colour})`}
             role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
             aria-checked={item.checked}
             aria-haspopup={item.items ? "menu" : undefined}
@@ -141,10 +142,16 @@
     min-height: var(--row);
     padding: 0 9px;
     border-radius: var(--r1);
-    font-weight: 540;
+    font-weight: 500;
   }
   button :global(svg) {
     color: var(--dim);
+  }
+  button > :global(svg:first-child) {
+    color: var(--sign, var(--dim));
+  }
+  [aria-checked="true"] > :global(svg:last-child) {
+    color: var(--accent-text);
   }
   button:focus {
     background: var(--hover);
@@ -154,7 +161,7 @@
     opacity: 0.4;
   }
   .danger,
-  .danger :global(svg) {
+  .danger > :global(svg:first-child) {
     color: var(--bad);
   }
   img {
@@ -164,7 +171,7 @@
     flex: none;
     margin-inline-start: 12px;
     color: var(--faint);
-    font-size: 13px;
+    font-size: 12.5px;
   }
   .back {
     color: var(--dim);

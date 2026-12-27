@@ -1,8 +1,9 @@
 <script lang="ts">
-  import Icon, { type IconName } from "../../components/Icon.svelte";
+  import Icon from "../../components/Icon.svelte";
   import Select from "../../components/Select.svelte";
   import Shortcut from "../../components/Shortcut.svelte";
   import type { Action, Gesture, Hotkey, Settings } from "../../lib/api";
+  import { ACTIONS } from "../../lib/colours";
   import { t } from "../../lib/i18n.svelte";
   import { app, saveSettings } from "../../lib/state.svelte";
   import { tip } from "../../lib/tip.svelte";
@@ -11,15 +12,7 @@
 
   let { settings }: { settings: Settings } = $props();
 
-  const ACTIONS: [Action, IconName][] = [
-    ["clip", "clip"],
-    ["toggleRecording", "recording"],
-    ["bookmark", "marker"],
-    ["screenshot", "screenshot"],
-    ["toggleReplay", "replay"],
-    ["toggleMic", "mic"],
-    ["openWindow", "library"],
-  ];
+  const ORDER: Action[] = ["clip", "toggleRecording", "bookmark", "screenshot", "toggleReplay", "toggleMic", "openWindow"];
   const GESTURES: Gesture[] = ["tap", "doubleTap", "hold"];
   const hotkeys = $derived(settings.hotkeys);
   /** With their place in the whole list, by which they are changed. */
@@ -41,11 +34,11 @@
 </script>
 
 <Card>
-  {#each ACTIONS as [action, icon] (action)}
+  {#each ORDER as action (action)}
     {const mine = $derived(of(action))}
     {const name = $derived(t(`hotkey.${action}`))}
     <div class="action" data-setting={action === "clip" ? "hotkeys" : undefined}>
-      <span class="sign"><Icon name={icon} /></span>
+      <span class="tile" style:--tint="var({ACTIONS[action].colour})"><Icon name={ACTIONS[action].icon} /></span>
       <div class="words">
         <h3>{name}</h3>
         <p class="dim minor">{t(`hotkey.${action}Text`)}</p>
@@ -81,10 +74,6 @@
   }
   .action + .action {
     border-top: 1px solid var(--line);
-  }
-  .sign {
-    padding-top: 8px;
-    color: var(--dim);
   }
   .words {
     flex: 1 1 170px;

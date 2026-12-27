@@ -39,8 +39,8 @@
     border-radius: var(--r1);
     background: var(--text);
     color: var(--stage);
-    font-size: 13.5px;
-    font-weight: 580;
+    font-size: 12.5px;
+    font-weight: 550;
     pointer-events: none;
     animation: appear 0.09s;
     --key: transparent;

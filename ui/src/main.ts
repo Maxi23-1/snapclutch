@@ -1,5 +1,5 @@
 import { mount } from "svelte";
-import "@fontsource-variable/sofia-sans/wght.css";
+import "@fontsource-variable/inter/wght.css";
 import "./app.css";
 import App from "./App.svelte";
 import { start } from "./lib/state.svelte";

@@ -5,6 +5,7 @@
   import Segments from "../components/Segments.svelte";
   import Ticks from "../components/Ticks.svelte";
   import HitRow from "../discover/HitRow.svelte";
+  import { sourceColour } from "../discover/sources";
   import type { Hit } from "../lib/api";
   import { address, call } from "../lib/bridge";
   import { finder, isLink } from "../lib/finder.svelte";
@@ -64,15 +65,15 @@
       {#if finder.shelves.length > 1}
         <div class="places" role="group" aria-label={t("discover.sources")}>
           <button aria-pressed={finder.only === null} onclick={() => (finder.only = null)}>{t("discover.all")}</button>
-          {#each finder.shelves as { source } (source.id)}<button aria-pressed={finder.only === source.id} onclick={() => (finder.only = source.id)}>{source.name}</button>{/each}
+          {#each finder.shelves as { source } (source.id)}<button style:--tint={sourceColour(source.id)} aria-pressed={finder.only === source.id} onclick={() => (finder.only = source.id)}><i class="dot"></i>{source.name}</button>{/each}
         </div>
       {/if}
-      {#if busy}<div class="busy"><Ticks value={null} height={8} tone="text" /></div>{/if}
+      {#if busy}<div class="busy"><Ticks value={null} height={8} /></div>{/if}
     </div>
 
     {#if !app.toolsReady}
       <div class="tools">
-        <Icon name="import" size={24} />
+        <span class="tile"><Icon name="import" size={22} /></span>
         <div class="grow"><h2>{t("discover.tools")}</h2><p class="dim">{t("discover.toolsText")}</p>{#if tools}<Ticks value={tools.progress} label={t("job.tools")} alive />{/if}</div>
         {#if !tools}<button class="btn" onclick={() => attempt(call("install_tools"))}>{t("discover.getTools")}</button>{/if}
       </div>
@@ -88,7 +89,7 @@
     {:else if finder.asked}
       {#each shown as shelf (shelf.source.id)}
         {#if shelf.hits.length || shelf.error || shelf.loading}
-          <div class="shelf"><h2>{shelf.source.name}</h2></div>
+          <div class="shelf" style:--tint={sourceColour(shelf.source.id)}><i class="dot"></i><h2>{shelf.source.name}</h2></div>
           {@render list(finder.only ? shelf.hits : shelf.hits.slice(0, finder.video ? 4 : 5))}
           {#if shelf.error}
             <p class="trouble dim"><Icon name="warning" size={16} /><span>{describe(shelf.error)}</span><button class="btn bare" onclick={() => finder.more(shelf.source.id)}>{t("action.retry")}</button></p>
@@ -102,7 +103,9 @@
         {/if}
       {/each}
     {:else if !finder.resolving}
-      <Empty icon="discover" title={t("discover.start")} text={t("discover.startText", { list: listOf(finder.linkOnly.map((source) => source.name)) })} />
+      <Empty icon="discover" title={t("discover.start")} text={t("discover.startText", { list: listOf(finder.linkOnly.map((source) => source.name)) })}>
+        {#each finder.searchable as source (source.id)}<span class="from" style:--tint={sourceColour(source.id)}><i class="dot"></i>{source.name}</span>{/each}
+      </Empty>
     {/if}
 
     {#if finder.asked || finder.link}<p class="faint minor rights">{t("discover.rights")}</p>{/if}
@@ -146,7 +149,7 @@
     background: none;
     outline: none;
     color: var(--text);
-    font-size: 17px;
+    font-size: 15px;
     user-select: text;
     -webkit-user-select: text;
   }
@@ -167,18 +170,38 @@
     flex-wrap: wrap;
     gap: 2px;
   }
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--tint);
+  }
+  .from {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: var(--r1);
+    background: color-mix(in srgb, var(--tint) 13%, var(--card));
+    font-weight: 550;
+  }
   .places button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
     height: 30px;
     padding: 0 11px;
     border-radius: var(--r1);
     color: var(--dim);
-    font-weight: 580;
+    font-weight: 550;
   }
   .places button:hover {
     color: var(--text);
   }
   .places [aria-pressed="true"] {
-    background: var(--raised);
+    background: color-mix(in srgb, var(--tint, var(--accent)) 18%, var(--stage));
     color: var(--text);
   }
   .busy {
@@ -186,7 +209,14 @@
     margin-inline-start: auto;
   }
   .shelf {
-    margin: 26px 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 28px 0 8px;
+  }
+  .shelf .dot {
+    width: 10px;
+    height: 10px;
   }
   .videos {
     display: grid;
@@ -225,7 +255,8 @@
     opacity: 0.6;
   }
   .all {
-    margin: 6px 0 0 -13px;
+    margin: 8px 0 0;
+    margin-inline-start: -13px;
   }
   .rights {
     margin-top: 28px;

@@ -1,11 +1,11 @@
 <script lang="ts">
   // The clip from left to right: times, pictures with the two handles, and every sound with its volume.
   import { untrack } from "svelte";
-  import Icon, { type IconName } from "../components/Icon.svelte";
+  import Icon from "../components/Icon.svelte";
   import Slider from "../components/Slider.svelte";
   import Wave from "../components/Wave.svelte";
-  import type { AudioRole } from "../lib/api";
   import { address } from "../lib/bridge";
+  import { TRACKS } from "../lib/colours";
   import { clock, fine, percent, span } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import { rulerStep, rulerTimes } from "../lib/ruler";
@@ -14,7 +14,6 @@
 
   let { player, zoom = $bindable(1) }: { player: Player; zoom: number } = $props();
 
-  const ICONS: Record<AudioRole, IconName> = { game: "games", mic: "mic", system: "system", app: "program" };
   const STRIP = 54;
   const PICTURE = (STRIP * 16) / 9;
   const clip = $derived(player.clip);
@@ -139,11 +138,12 @@
     <div class="time num"><strong>{fine(player.time)}</strong><span class="faint">{player.cut ? t("player.selected", { length: fine(player.length) }) : fine(duration)}</span></div>
     {#each clip.tracks as track, at (track.index)}
       {const name = $derived(track.name || t(`track.${track.role ?? "other"}`))}
-      <div class="head">
+      {const sign = $derived(track.role ? TRACKS[track.role] : undefined)}
+      <div class="head" style:--sign={sign && `var(${sign.colour})`}>
         <button class={["btn icon bare", { off: player.volumes[at] === 0 }]} aria-label={player.volumes[at] ? `${t("player.mute")}: ${name}` : `${t("player.unmute")}: ${name}`} {@attach tip(name)} onclick={() => (player.volumes[at] = player.volumes[at] ? 0 : 1)}>
-          <Icon name={player.volumes[at] === 0 ? "speakerOff" : track.role ? ICONS[track.role] : "speaker"} size={16} />
+          <Icon name={player.volumes[at] === 0 ? "speakerOff" : (sign?.icon ?? "speaker")} size={16} />
         </button>
-        <Slider value={player.volumes[at]} max={2} step={0.05} reset={1} label={t("sound.volume", { name })} text={percent(player.volumes[at])} oninput={(volume) => (player.volumes[at] = volume)} />
+        <Slider value={player.volumes[at]} colour={sign?.colour} max={2} step={0.05} reset={1} label={t("sound.volume", { name })} text={percent(player.volumes[at])} oninput={(volume) => (player.volumes[at] = volume)} />
         <span class="num faint">{percent(player.volumes[at])}</span>
       </div>
     {/each}
@@ -164,13 +164,13 @@
       </div>
       {#each clip.tracks as track, at (track.index)}
         <div class={["wave", { off: player.volumes[at] === 0 }]}>
-          <div style:width="{view}px" style:transform="translateX({left}px)"><Wave peaks={peaks[at] ?? null} from={shown.from} to={shown.to} scale={player.volumes[at]} /></div>
+          <div style:width="{view}px" style:transform="translateX({left}px)"><Wave peaks={peaks[at] ?? null} from={shown.from} to={shown.to} scale={player.volumes[at]} colour={track.role ? TRACKS[track.role].colour : undefined} /></div>
         </div>
       {/each}
 
       <div class="out" style:width="{player.from * perSecond}px"></div>
       <div class="out" style:left="{player.to * perSecond}px" style:right="0"></div>
-      <div class="frame" style:left="{player.from * perSecond}px" style:width="{Math.max(0, player.to - player.from) * perSecond}px">
+      <div class={["frame", { cut: player.cut }]} style:left="{player.from * perSecond}px" style:width="{Math.max(0, player.to - player.from) * perSecond}px">
         <div class="handle" role="slider" tabindex="0" aria-label={t("player.start")} aria-valuenow={player.from} aria-valuemin={0} aria-valuemax={player.to} aria-valuetext={span(player.from)} onpointerdown={(event) => grab(event, "from")} onkeydown={(event) => nudge(event, "from")}></div>
         <div class="handle end" role="slider" tabindex="0" aria-label={t("player.end")} aria-valuenow={player.to} aria-valuemin={player.from} aria-valuemax={duration} aria-valuetext={span(player.to)} onpointerdown={(event) => grab(event, "to")} onkeydown={(event) => nudge(event, "to")}></div>
       </div>
@@ -201,12 +201,12 @@
     line-height: 1.25;
   }
   .time strong {
-    font-size: 21px;
-    font-weight: 660;
-    letter-spacing: 0.005em;
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
   }
   .time span {
-    font-size: 13.5px;
+    font-size: 12.5px;
   }
   .head {
     display: grid;
@@ -217,12 +217,13 @@
     --slider-ground: var(--chrome);
   }
   .head .btn {
+    color: var(--sign, var(--dim));
     width: 26px;
     height: 24px;
     margin-inline-start: -4px;
   }
   .head span {
-    font-size: 12.5px;
+    font-size: 12px;
     text-align: end;
   }
   .off {
@@ -251,7 +252,7 @@
     padding-inline-start: 5px;
     height: 23px;
     border-left: 1px solid var(--edge);
-    font-size: 12px;
+    font-size: 11.5px;
     line-height: 14px;
     color: var(--faint);
     pointer-events: none;
@@ -290,9 +291,14 @@
     position: absolute;
     top: 24px;
     height: 54px;
-    border-block: 3px solid var(--text);
+    --frame: var(--text);
+    border-block: 3px solid var(--frame);
     border-radius: var(--r1);
     pointer-events: none;
+  }
+  /* A part is chosen. */
+  .cut {
+    --frame: var(--accent-line);
   }
   .handle {
     position: absolute;
@@ -301,7 +307,7 @@
     left: -8px;
     width: 12px;
     border-radius: var(--r1) 0 0 var(--r1);
-    background: var(--text);
+    background: var(--frame);
     cursor: ew-resize;
     pointer-events: auto;
     touch-action: none;
@@ -329,7 +335,7 @@
     top: 12px;
     width: 10px;
     height: 12px;
-    background: var(--text);
+    background: var(--marker);
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 68%, 0 100%);
   }
   .playhead {
@@ -361,7 +367,7 @@
       display: none;
     }
     .time strong {
-      font-size: 18px;
+      font-size: 16px;
     }
   }
 </style>

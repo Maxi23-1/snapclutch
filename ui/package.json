@@ -9,7 +9,7 @@
     "test": "bun test"
   },
   "devDependencies": {
-    "@fontsource-variable/sofia-sans": "^5.2.0",
+    "@fontsource-variable/inter": "^6.0.1",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tauri-apps/api": "~2.13.0",
     "@tauri-apps/plugin-dialog": "~2.9.0",

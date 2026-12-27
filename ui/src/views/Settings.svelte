@@ -76,8 +76,11 @@
     <div class="scroll">
       <div class="page">
         <header>
-          <h1>{t(`section.${section}`)}</h1>
-          <p class="dim">{t(`section.${section}.about`)}</p>
+          <span class="tile"><Icon name={SECTIONS.find((one) => one.id === section)?.icon ?? "settings"} size={24} /></span>
+          <div>
+            <h1>{t(`section.${section}`)}</h1>
+            <p class="dim">{t(`section.${section}.about`)}</p>
+          </div>
         </header>
         <!-- Made anew for another setting, so that a second search result is pointed at too. -->
         {#key nav.now.setting}<Content settings={app.settings} />{/key}
@@ -91,7 +94,7 @@
     display: flex;
     flex-direction: column;
     flex: none;
-    width: 236px;
+    width: 250px;
   }
   .search {
     display: flex;
@@ -139,8 +142,8 @@
     display: grid;
   }
   small {
-    font-size: 13px;
-    font-weight: 450;
+    font-size: 12.5px;
+    font-weight: 400;
   }
   .none {
     padding: 10px;
@@ -165,8 +168,18 @@
     padding: 34px 28px 56px;
     animation: appear var(--quick);
   }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  header .tile {
+    width: 50px;
+    height: 50px;
+    border-radius: var(--r2);
+  }
   header p {
-    margin-top: 5px;
+    margin-top: 4px;
   }
   @media (max-width: 860px) {
     aside {

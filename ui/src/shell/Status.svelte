@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   // What is being recorded right now, and everything about it one click away.
   import GameIcon from "../components/GameIcon.svelte";
   import Icon from "../components/Icon.svelte";
@@ -10,6 +11,7 @@
   import { number, t } from "../lib/i18n.svelte";
   import { nav } from "../lib/nav.svelte";
   import { app, describe } from "../lib/state.svelte";
+  import { tintOf } from "../lib/tint.svelte";
 
   let button = $state<HTMLElement | null>(null);
   let open = $state(false);
@@ -18,6 +20,15 @@
   const stats = $derived(now.stats);
   const length = $derived((now.game && app.gameById.get(now.game.id)?.record?.replaySeconds) || app.settings.record.replaySeconds);
   const buffered = $derived(Math.min(length, stats?.buffered ?? 0));
+  const recording = $derived(stats?.recording != null);
+  /** Now and then a light runs along the ruler, only when the recorder has just told that it is still at it. */
+  let sweep = $state(0);
+  let swept = 0;
+  $effect(() => {
+    if (!stats || !now.active || performance.now() - swept < 3500) return;
+    swept = performance.now();
+    untrack(() => sweep++);
+  });
   const mood = $derived(now.problem ? "problem" : now.active ? "on" : now.game || app.settings.mode === "manual" ? "off" : "waiting");
   const title = $derived(now.active && now.target === "screen" ? t("status.screen") : (now.game?.name ?? t(mood === "waiting" ? "status.waiting" : "status.noGame")));
   const line = $derived(
@@ -25,13 +36,13 @@
   );
 </script>
 
-<button class={["status", mood]} bind:this={button} data-tour="status" aria-expanded={open} aria-label="{title}. {line}" onclick={() => (open = !open)}>
+<button class={["status", mood]} style={tintOf(now.game?.id)} bind:this={button} data-tour="status" aria-expanded={open} aria-label="{title}. {line}" onclick={() => (open = !open)}>
   {#if now.game}<GameIcon id={now.game.id} size={30} />
   {:else}<span class="sign"><Icon name={now.target === "screen" ? "system" : "games"} /></span>{/if}
   <span class="words">
     <strong class="cut">{title}</strong>
     {#if mood === "on"}
-      <span class="gauge"><span><Ticks value={buffered / length} height={7} tone={buffered >= length ? "text" : "accent"} alive /></span><small class="num">{clock(buffered)}</small></span>
+      <span class="gauge"><span><Ticks value={buffered / length} height={8} colour={recording ? "--recording" : undefined} {sweep} alive /></span><small class="num">{clock(buffered)}</small></span>
     {:else}
       <small class="cut">{#if mood === "problem"}<Icon name="warning" size={13} />{/if}{line}</small>
     {/if}
@@ -76,11 +87,12 @@
     height: 42px;
     padding-inline: 6px 12px;
     border-radius: var(--r2);
+    background: color-mix(in srgb, var(--tint, var(--chrome)) 17%, var(--chrome));
     transition: background var(--quick);
   }
   .status:hover,
   .status[aria-expanded="true"] {
-    background: var(--raised);
+    background: color-mix(in srgb, var(--tint, var(--text)) 26%, var(--chrome));
   }
   .sign {
     display: grid;
@@ -100,10 +112,10 @@
     line-height: 1.2;
   }
   strong {
-    font-weight: 660;
+    font-weight: 650;
   }
   small {
-    font-size: 13px;
+    font-size: 12.5px;
     color: var(--dim);
   }
   .words small {
@@ -139,7 +151,7 @@
     gap: 5px;
     padding: 12px 0;
     border-block: 1px solid var(--line);
-    font-size: 14px;
+    font-size: 13px;
   }
   dl div {
     display: flex;

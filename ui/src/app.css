@@ -61,9 +61,10 @@
   --side: 1;
 
   color-scheme: dark;
-  font-family: "Sofia Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
-  font-size: 15px;
-  line-height: 1.4;
+  font-family: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+  font-size: 14px;
+  line-height: 1.43;
+  letter-spacing: -0.003em;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -189,29 +190,39 @@ figure {
   padding: 0;
 }
 
+p {
+  text-wrap: pretty;
+}
+
 ul,
 ol {
   list-style: none;
 }
 
 h1 {
-  font-size: 25px;
+  font-size: 23px;
   font-weight: 700;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.024em;
   line-height: 1.15;
   text-wrap: balance;
 }
 
 h2 {
-  font-size: 18px;
-  font-weight: 680;
-  letter-spacing: -0.006em;
+  font-size: 16px;
+  font-weight: 660;
+  letter-spacing: -0.018em;
   line-height: 1.25;
 }
 
 h3 {
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+strong {
+  font-weight: 620;
+  letter-spacing: -0.01em;
 }
 
 :focus-visible {
@@ -299,7 +310,7 @@ h3 {
 .btn.big {
   height: 44px;
   padding: 0 20px;
-  font-size: 16px;
+  font-size: 15px;
 }
 
 /* Fields */
@@ -333,7 +344,7 @@ h3 {
   padding: 0 10px;
   border-radius: var(--r1);
   color: var(--dim);
-  font-weight: 560;
+  font-weight: 530;
   transition:
     background var(--quick),
     color var(--quick);
@@ -342,9 +353,16 @@ h3 {
   color: var(--text);
   background: var(--card);
 }
+/* The entry that is open. Something that belongs to a game brings the colour of the game along. */
 .item[aria-current] {
   color: var(--text);
-  background: var(--raised);
+  background: color-mix(in srgb, var(--tint, var(--accent)) 16%, var(--chrome));
+}
+.item[aria-current] > svg {
+  color: var(--accent-text);
+}
+.item[aria-current] :is(.faint, .count) {
+  color: var(--dim);
 }
 
 /* An icon on a soft square of its colour: `style:--tint="var(--shot)"`. */
@@ -361,7 +379,7 @@ h3 {
 
 .label {
   color: var(--faint);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -375,7 +393,7 @@ h3 {
   color: var(--bad);
 }
 .minor {
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 .num {
   font-variant-numeric: tabular-nums;

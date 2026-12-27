@@ -49,7 +49,7 @@
     padding-inline: 11px 8px;
     border-radius: var(--r1);
     background: var(--raised);
-    font-weight: 560;
+    font-weight: 530;
     transition: background var(--quick);
   }
   button:hover,

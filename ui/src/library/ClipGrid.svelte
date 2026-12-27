@@ -2,9 +2,11 @@
   // The clips by day. Only the rows in view exist, so ten thousand clips scroll like fifty.
   import { onMount, tick } from "svelte";
   import Empty from "../components/Empty.svelte";
+  import GameIcon from "../components/GameIcon.svelte";
   import Icon from "../components/Icon.svelte";
   import Keys from "../components/Keys.svelte";
   import { copyFiles, copyManyToFit, importFiles, openClip, openInEditor, setFavorite, trash, deleteForever } from "../lib/actions";
+  import { KINDS, type Sign } from "../lib/colours";
   import { startDrag } from "../lib/drag.svelte";
   import { day } from "../lib/format";
   import { t, tn } from "../lib/i18n.svelte";
@@ -14,14 +16,17 @@
   import { dayAt, layout, visible, walk, within, type Step } from "../lib/rows";
   import { nav } from "../lib/nav.svelte";
   import { app } from "../lib/state.svelte";
+  import { tintOf } from "../lib/tint.svelte";
   import Card from "./Card.svelte";
   import { clipMenu, rename } from "./menus";
 
   const PAD = 18;
   /** Title and facts below the picture. */
-  const WORDS = 56;
+  const WORDS = 64;
   /** Rows that are ready before they scroll into view. */
   const AHEAD = 320;
+
+  const SHELF: Record<string, Sign> = { favorites: { icon: "star", colour: "--star" }, recordings: KINDS.recording, screenshots: KINDS.screenshot, exports: KINDS.export };
 
   let scroller = $state<HTMLElement | null>(null);
   let width = $state(0);
@@ -32,7 +37,7 @@
   const inner = $derived(Math.max(0, width - PAD * 2));
   const columns = $derived(Math.max(1, Math.floor((inner + gap) / (Math.min(library.size, inner) + gap))));
   const cell = $derived((inner - gap * (columns - 1)) / columns);
-  const shape = $derived({ columns, card: Math.round((cell * 9) / 16) + WORDS, day: 38, gap, between: 14 });
+  const shape = $derived({ columns, card: Math.round((cell * 9) / 16) + WORDS, day: 40, gap, between: 16 });
   const plan = $derived(layout(library.shown, shape, library.byDay));
   const rows = $derived(width ? visible(plan.rows, top - AHEAD, top + view + AHEAD) : []);
   /** The day that the topmost row belongs to stays in sight. */
@@ -43,8 +48,7 @@
     return () => (library.scroll = top);
   });
 
-  const names = (row: { clips: { game: string | null }[] }) =>
-    [...new Set(row.clips.map((clip) => clip.game))].map((id) => (id && app.gameById.get(id)?.name) || t("clip.screen")).slice(0, 3).join(", ");
+  const played = (row: { clips: { game: string | null }[] }) => [...new Set(row.clips.map((clip) => clip.game))].slice(0, 3);
 
   // Keyboard -------------------------------------------------------------------------------------------
 
@@ -167,7 +171,7 @@
           {#if row.type === "day"}
             <div class="day" role="row" style:transform="translateY({row.top}px)" style:height="{row.height}px">
               <div role="gridcell"><h2>{day(row.at)}</h2></div>
-              <span class="dim cut">{names(row)}</span>
+              {#each played(row) as id (id)}<span class="game" style={tintOf(id)}><GameIcon {id} size={15} /><span class="cut">{(id && app.gameById.get(id)?.name) || t("clip.screen")}</span></span>{/each}
               <span class="faint num minor">{tn("library.count", row.clips.length)}</span>
             </div>
           {:else}
@@ -198,14 +202,14 @@
         <button class="btn" onclick={() => (library.filter = NO_FILTER)}>{t("filter.clear")}</button>
       </Empty>
     {:else if library.shelf === "trash"}
-      <Empty icon="trash" title={t("library.trashEmpty")} text={t("library.trashText")} />
+      <Empty icon="trash" colour="--dim" title={t("library.trashEmpty")} text={t("library.trashText")} />
     {:else if library.shelf === "all"}
       <Empty icon="clip" title={t("library.empty")} text={t("library.emptyText")}>
         {#if hotkey}<Keys keys={hotkey} />{/if}
         <button class="btn" onclick={() => importFiles()}><Icon name="import" />{t("library.import")}</button>
       </Empty>
     {:else}
-      <Empty icon="clip" title={t("library.shelfEmpty")} text={library.shelf.startsWith("album:") ? t("library.albumText") : undefined} />
+      <Empty {...SHELF[library.shelf] ?? { icon: "album" }} title={t("library.shelfEmpty")} text={library.shelf.startsWith("album:") ? t("library.albumText") : undefined} />
     {/if}
     {#if box}<div class="marquee" style:left="{box.left}px" style:top="{box.top}px" style:width="{box.width}px" style:height="{box.height}px"></div>{/if}
   </div>
@@ -238,20 +242,26 @@
   }
   .day {
     display: flex;
-    align-items: baseline;
-    gap: 12px;
-    padding-top: 6px;
+    align-items: center;
+    gap: 14px;
+    padding-bottom: 6px;
     white-space: nowrap;
   }
-  .day .cut {
-    flex: 0 1 auto;
+  .game {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--tint-ink, var(--dim));
+    font-weight: 530;
   }
   .current {
     position: absolute;
     inset: 0 12px auto 0;
     z-index: 5;
-    height: 38px;
-    padding-top: 6px;
+    display: flex;
+    align-items: center;
+    height: 40px;
     background: var(--stage);
     box-shadow: 0 1px 0 var(--line);
     animation: appear var(--quick);

@@ -24,8 +24,8 @@
     background: var(--key, var(--raised));
     box-shadow: inset 0 0 0 1px var(--edge), inset 0 -2px 0 var(--edge);
     font: inherit;
-    font-size: 12.5px;
-    font-weight: 680;
+    font-size: 12px;
+    font-weight: 660;
     line-height: 1;
     white-space: nowrap;
     transition:
@@ -37,12 +37,12 @@
     min-width: 20px;
     height: 19px;
     padding: 0 5px;
-    font-size: 11.5px;
+    font-size: 11px;
     box-shadow: inset 0 0 0 1px var(--edge);
   }
   .down kbd {
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--key-down, var(--accent));
+    color: var(--key-ink, var(--on-accent));
     transform: translateY(1px);
   }
 </style>

@@ -59,7 +59,7 @@
     padding: 0;
     background: none;
     outline: none;
-    font-weight: 560;
+    font-weight: 530;
     appearance: textfield;
     user-select: text;
     -webkit-user-select: text;
@@ -70,6 +70,6 @@
   }
   span {
     color: var(--dim);
-    font-size: 13.5px;
+    font-size: 12.5px;
   }
 </style>

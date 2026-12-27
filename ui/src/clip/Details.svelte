@@ -9,6 +9,7 @@
   import { openMenu } from "../lib/menu.svelte";
   import type { Cut } from "../lib/sheets.svelte";
   import { app, attempt, updateClip } from "../lib/state.svelte";
+  import { tintOf } from "../lib/tint.svelte";
   import { tip } from "../lib/tip.svelte";
   import { albumItems, clipMenu, gameItems } from "../library/menus";
   import ShareButton from "../share/ShareButton.svelte";
@@ -29,7 +30,7 @@
   const removeMarker = (at: number) => updateClip(clip.id, { markers: clip.markers.filter((marker) => marker.at !== at) });
 </script>
 
-<div class="details">
+<div class="details" style={tintOf(clip.game)}>
   <div class="top">
     <input class="title grow" aria-label={t("clip.title")} dir="auto" value={clip.title} maxlength="160" spellcheck="false" onchange={rename} onkeydown={(event) => (event.key === "Enter" || event.key === "Escape") && (event.stopPropagation(), event.currentTarget.blur())} />
     <button class={["btn icon bare", { on: clip.favorite }]} aria-pressed={clip.favorite} aria-label={t("clip.favorite")} {@attach tip(clip.favorite ? t("clip.unfavorite") : t("clip.favorite"), "KeyF")} onclick={() => updateClip(clip.id, { favorite: !clip.favorite })}><Icon name={clip.favorite ? "starFull" : "star"} /></button>
@@ -64,7 +65,7 @@
     {/if}
     <section>
       <h3 class="label">{t("player.details")}</h3>
-      <dl class="num">
+      <dl>
         <div><dt>{t("detail.recorded")}</dt><dd>{dateTime(clip.created)}</dd></div>
         {#if video}<div><dt>{t("detail.length")}</dt><dd>{span(clip.duration)}</dd></div>{/if}
         <div><dt>{t("detail.size")}</dt><dd>{bytes(clip.bytes)}</dd></div>
@@ -96,7 +97,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: var(--chrome);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--tint, var(--chrome)) 17%, var(--chrome)), var(--chrome) 210px);
     border-inline-start: 1px solid var(--line);
   }
   .top {
@@ -111,8 +112,8 @@
     border: 0;
     border-radius: var(--r1);
     background: none;
-    font-size: 18px;
-    font-weight: 680;
+    font-size: 16px;
+    font-weight: 660;
     text-overflow: ellipsis;
     user-select: text;
     -webkit-user-select: text;
@@ -126,8 +127,9 @@
     outline: 2px solid var(--accent-line);
     outline-offset: -2px;
   }
-  .on {
-    color: var(--text);
+  .on,
+  .on:hover {
+    color: var(--star);
   }
   .scroll {
     flex: 1;
@@ -151,7 +153,7 @@
     padding: 0 8px;
     border-radius: var(--r1);
     background: var(--card);
-    font-weight: 580;
+    font-weight: 550;
     transition: background var(--quick);
   }
   .pick:hover,
@@ -164,7 +166,7 @@
   .file {
     margin-top: 12px;
     color: var(--dim);
-    font-weight: 500;
+    font-weight: 450;
   }
   .chips {
     display: flex;
@@ -180,8 +182,8 @@
     padding: 0 10px;
     border-radius: var(--r1);
     background: var(--raised);
-    font-size: 14px;
-    font-weight: 560;
+    font-size: 13px;
+    font-weight: 530;
   }
   .chip button {
     padding: 6px 4px;
@@ -209,12 +211,13 @@
   .marker .num {
     padding: 3px 7px;
     border-radius: calc(var(--round) * 8px);
-    background: var(--raised);
-    font-size: 13px;
+    background: color-mix(in srgb, var(--marker) 17%, transparent);
+    color: var(--marker);
+    font-size: 12.5px;
     font-weight: 600;
   }
   .marker .num:hover {
-    background: var(--hover);
+    background: color-mix(in srgb, var(--marker) 28%, transparent);
   }
   .marker input {
     height: 26px;
@@ -248,7 +251,7 @@
   dl {
     display: grid;
     gap: 6px;
-    font-size: 14px;
+    font-size: 13px;
   }
   dl div {
     display: flex;

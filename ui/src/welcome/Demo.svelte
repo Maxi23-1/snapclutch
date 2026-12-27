@@ -40,7 +40,7 @@
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
     pen.clearRect(0, 0, width, HIGH);
     const head = width - 26;
-    const [past, held, lit] = [colour("--hover"), colour("--text"), colour("--accent-line")];
+    const [past, held, lit] = [colour("--hover"), colour("--accent-fill"), colour("--accent-line")];
     const flash = Math.max(0, 1 - (performance.now() - snap) / 420);
     const first = Math.floor(now);
     for (let i = 0; i * STEP < head + STEP; i++) {
@@ -49,8 +49,14 @@
       const inside = i < REACH;
       const tall = mark(n) * (HIGH - 26) * (inside ? 1 + flash * 0.12 : 1);
       pen.globalAlpha = inside ? 1 : Math.max(0, 1 - (i - REACH) / 60);
-      pen.fillStyle = inside ? (flash > 0 ? lit : held) : past;
+      pen.fillStyle = inside ? held : past;
       pen.fillRect(x, (HIGH - tall) / 2, WIDE, tall);
+    }
+    if (flash > 0) {
+      // A light over what was caught.
+      pen.globalAlpha = flash * 0.35;
+      pen.fillStyle = lit;
+      pen.fillRect(head - REACH * STEP - 4, 5, REACH * STEP + 12, HIGH - 10);
     }
     pen.globalAlpha = 1;
     // The two halves of the clasp. They close when the key goes down.
@@ -169,7 +175,7 @@
     box-shadow: inset 0 0 0 1px var(--line);
   }
   .full {
-    background: var(--raised);
+    background: var(--accent-soft);
     box-shadow: none;
     animation: land var(--slow) var(--ease);
   }
@@ -183,6 +189,6 @@
     display: block;
     width: 100%;
     height: 100%;
-    fill: var(--text);
+    fill: var(--accent-fill);
   }
 </style>

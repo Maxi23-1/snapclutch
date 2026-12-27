@@ -3,6 +3,7 @@
   import type { Snippet } from "svelte";
   import Icon from "../components/Icon.svelte";
   import type { GameInfo } from "../lib/api";
+  import type { Sign } from "../lib/colours";
   import { address } from "../lib/bridge";
   import { t, tn } from "../lib/i18n.svelte";
   import { openMenu } from "../lib/menu.svelte";
@@ -14,6 +15,7 @@
     games = [],
     stacked = false,
     note,
+    sign,
     children,
     below,
   }: {
@@ -24,6 +26,8 @@
     stacked?: boolean;
     /** What the current value means, such as how much memory it takes. */
     note?: string;
+    /** For things that have a colour of their own. */
+    sign?: Sign;
     children: Snippet;
     below?: Snippet;
   } = $props();
@@ -38,6 +42,7 @@
 
 <div class={["setting", { stacked, wanted }]} data-setting={id} {@attach show}>
   <div class="line">
+    {#if sign}<span class="tile" style:--tint="var({sign.colour})"><Icon name={sign.icon} /></span>{/if}
     <div class="words">
       <h3>{t(`set.${id}`)}</h3>
       <p class="dim minor">{t(`set.${id}.about`)}{#if note}{" "}<span class="note num">{note}</span>{/if}</p>
@@ -78,8 +83,11 @@
     flex-wrap: wrap;
     gap: 10px 24px;
   }
+  .tile {
+    margin-inline-end: -10px;
+  }
   .words {
-    flex: 1 1 250px;
+    flex: 1 1 230px;
     min-width: 0;
   }
   p {
@@ -87,7 +95,10 @@
     text-wrap: pretty;
   }
   .note {
-    color: var(--text);
+    color: var(--accent-text);
+  }
+  .games > :global(svg) {
+    color: var(--accent-text);
   }
   .control {
     display: flex;
@@ -101,8 +112,8 @@
     gap: 6px;
     margin-top: 5px;
     color: var(--dim);
-    font-size: 13.5px;
-    font-weight: 580;
+    font-size: 12.5px;
+    font-weight: 550;
   }
   .games:hover {
     color: var(--text);

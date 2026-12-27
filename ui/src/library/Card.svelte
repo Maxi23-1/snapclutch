@@ -4,9 +4,11 @@
   import CopyButton from "../share/CopyButton.svelte";
   import type { LibraryClip } from "../lib/api";
   import { address } from "../lib/bridge";
+  import { KINDS } from "../lib/colours";
   import { bytes, clock, timeOfDay } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import { app, updateClip } from "../lib/state.svelte";
+  import { tintOf } from "../lib/tint.svelte";
 
   let {
     clip,
@@ -85,6 +87,8 @@
   const picture = $derived(share === null ? 0 : Math.floor(share * PICTURES));
   let at = $state(0);
   const head = $derived(playing && ready && clip.duration ? at / clip.duration : (share ?? 0));
+  /** Clips are what is expected here, so only the others carry a sign. */
+  const kind = $derived(clip.kind === "replay" ? null : KINDS[clip.kind]);
   const game = $derived(clip.game ? app.gameById.get(clip.game)?.name : undefined);
 </script>
 
@@ -97,14 +101,14 @@
   data-tour={first ? "clip" : undefined}
   tabindex={tabbable ? 0 : -1}
   aria-selected={chosen}
-  aria-label="{clip.title}, {game ?? t('clip.screen')}, {moving ? clock(clip.duration) : t('kind.screenshot')}"
+  aria-label="{clip.title}, {game ?? t('clip.screen')}, {t(`kind.${clip.kind}`)}{moving ? `, ${clock(clip.duration)}` : ''}"
   {onfocus}
   {onclick}
   {onpointerdown}
   {oncontextmenu}
 >
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="picture" style:height="{height}px" onpointermove={move} onpointerleave={leave}>
+  <div class="picture" style={tintOf(clip.game)} style:height="{height}px" onpointermove={move} onpointerleave={leave}>
     <img src={address(`clip-thumb/${clip.id}`)} alt="" loading="lazy" decoding="async" draggable="false" />
     {#if share !== null}
       <div class="strip" style:width="{PICTURES * 100}%" style:transform="translateX({-(picture / PICTURES) * 100}%)" style:background-image="url({address(`strip/clip:${clip.id}?count=${PICTURES}&height=180`)})"></div>
@@ -117,17 +121,17 @@
 
     <button class="check" tabindex="-1" aria-label={t("select.one")} onclick={(event) => (event.stopPropagation(), ontoggle())}><span>{#if chosen}<Icon name="check" size={14} />{/if}</span></button>
     {#if clip.trashed === null}
-      <button class={["star", { on: clip.favorite }]} tabindex="-1" aria-label={clip.favorite ? t("clip.unfavorite") : t("clip.favorite")} aria-pressed={clip.favorite} onclick={(event) => (event.stopPropagation(), updateClip(clip.id, { favorite: !clip.favorite }))}><Icon name={clip.favorite ? "starFull" : "star"} size={17} /></button>
+      <button class={["star on-picture", { on: clip.favorite }]} tabindex="-1" aria-label={clip.favorite ? t("clip.unfavorite") : t("clip.favorite")} aria-pressed={clip.favorite} onclick={(event) => (event.stopPropagation(), updateClip(clip.id, { favorite: !clip.favorite }))}><Icon name={clip.favorite ? "starFull" : "star"} size={17} /></button>
     {/if}
-    <span class="facts num">
-      {#if clip.markers.length}<span><Icon name="marker" size={12} />{clip.markers.length}</span>{/if}
-      <span>{#if moving}{clip.kind === "recording" ? `${t("kind.recording")} · ` : ""}{share !== null ? clock(head * clip.duration) + " / " : ""}{clock(clip.duration)}{:else}<Icon name="screenshot" size={13} />{/if}</span>
+    <span class="facts num on-picture">
+      {#if clip.markers.length}<span><b style:color="var(--marker)"><Icon name="marker" size={12} /></b>{clip.markers.length}</span>{/if}
+      <span>{#if kind}<b style:color="var({kind.colour})"><Icon name={kind.icon} size={14} /></b>{/if}{#if moving}{share !== null ? clock(head * clip.duration) + " / " : ""}{clock(clip.duration)}{/if}</span>
     </span>
   </div>
   <div class="below">
     <div class="grow">
       <strong class="cut" dir="auto">{clip.title}</strong>
-      <span class="line num minor"><GameIcon id={clip.game} size={15} /><span class="cut">{[roomy ? (game ?? t("clip.screen")) : null, timeOfDay(clip.created), bytes(clip.bytes)].filter(Boolean).join(" · ")}</span></span>
+      <span class="line minor"><GameIcon id={clip.game} size={15} /><span class="cut">{[roomy ? (game ?? t("clip.screen")) : null, timeOfDay(clip.created), bytes(clip.bytes)].filter(Boolean).join(" · ")}</span></span>
     </div>
     {#if clip.trashed === null}<CopyButton {clip} {wide} tour={first} />{/if}
   </div>
@@ -135,15 +139,26 @@
 
 <style>
   .card {
+    position: relative;
     min-width: 0;
     border-radius: var(--r2);
+    background: var(--card);
     outline-offset: 3px;
+    transition: background var(--quick);
+  }
+  .card:hover {
+    background: color-mix(in srgb, var(--card), var(--raised) 55%);
+  }
+  :global([data-theme="light"]) .card {
+    box-shadow: 0 0 0 1px var(--line);
   }
   .picture {
     position: relative;
     overflow: hidden;
-    border-radius: var(--r2);
-    background: var(--raised);
+    border-start-start-radius: var(--r2);
+    border-start-end-radius: var(--r2);
+    /* Until the picture is there. */
+    background: color-mix(in srgb, var(--tint, var(--raised)) 16%, var(--card));
     /* Without this, corners let the video through while it starts. */
     isolation: isolate;
   }
@@ -174,7 +189,10 @@
     background: var(--accent);
     transform-origin: left;
   }
-  .chosen .picture::after {
+  .chosen {
+    background: var(--accent-soft);
+  }
+  .chosen::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -190,17 +208,20 @@
     gap: 4px;
     pointer-events: none;
   }
+  .facts b {
+    display: flex;
+  }
   .facts > span {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     height: 21px;
     padding: 0 6px;
     border-radius: calc(var(--round) * 8px);
     background: rgb(8 9 10 / 0.78);
     color: #fff;
-    font-size: 13px;
-    font-weight: 640;
+    font-size: 12.5px;
+    font-weight: 620;
   }
   .check,
   .star {
@@ -220,6 +241,9 @@
   .star {
     inset-inline-end: 0;
     filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.9));
+  }
+  .star.on {
+    color: var(--star);
   }
   .check span {
     display: grid;
@@ -246,12 +270,12 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 56px;
-    padding-inline-start: 2px;
+    height: 64px;
+    padding-inline: 12px 11px;
   }
   strong {
     display: block;
-    font-weight: 640;
+    font-weight: 620;
     line-height: 1.3;
   }
   .line {

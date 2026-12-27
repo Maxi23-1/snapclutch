@@ -7,6 +7,7 @@
   import Shortcut from "../components/Shortcut.svelte";
   import Ticks from "../components/Ticks.svelte";
   import Toggle from "../components/Toggle.svelte";
+  import { TRACKS } from "../lib/colours";
   import type { AudioRole, AudioTrackConfig, Commands, Hardware, LibraryClip, Quality, RecordSettings, Storage } from "../lib/api";
   import { address, call, pickFiles, windowAction } from "../lib/bridge";
   import { bytes, codecName, encoderName, pictureName, shortSpan, span } from "../lib/format";
@@ -120,10 +121,11 @@
 {#snippet switched(role: "mic" | "system", title: string, text: string)}
   {const one = $derived(track(role))}
   <div class="line">
+    <span class="tile" style:--tint="var({TRACKS[role].colour})"><Icon name={TRACKS[role].icon} /></span>
     <div class="grow"><h3>{title}</h3><p class="dim minor">{text}</p></div>
     <Toggle on={one?.enabled ?? false} label={title} onchange={(enabled) => setTrack(role, { enabled })} />
     {#if role === "mic" && one?.enabled}
-      <div class="mic"><Select value={one.device} options={microphones} label={t("set.micDevice")} onchange={(device) => setTrack("mic", { device })} /><div class="grow"><Ticks value={app.levels.mic ?? 0} height={12} label={t("sound.level", { name: title })} /></div></div>
+      <div class="mic"><Select value={one.device} options={microphones} label={t("set.micDevice")} onchange={(device) => setTrack("mic", { device })} /><div class="grow"><Ticks value={app.levels.mic ?? 0} height={12} colour={TRACKS[role].colour} label={t("sound.level", { name: title })} /></div></div>
     {/if}
   </div>
 {/snippet}
@@ -176,6 +178,7 @@
             {@render switched("mic", t("welcome.mic"), t("welcome.micText"))}
             {@render switched("system", t("welcome.system"), t("welcome.systemText"))}
             <div class="line">
+              <span class="tile"><Icon name="bell" /></span>
               <div class="grow"><h3>{t("welcome.confirm")}</h3><p class="dim minor">{t("welcome.confirmText")}</p></div>
               <Toggle on={app.settings.sound} label={t("welcome.confirm")} onchange={(sound) => saveSettings({ sound })} />
             </div>
@@ -185,12 +188,12 @@
           <p class="lead">{t("welcome.folderText")}</p>
           <div class="box lines">
             <div class="line">
-              <Icon name="folder" />
+              <span class="tile"><Icon name="folder" /></span>
               <div class="grow path"><h3 class="cut" dir="ltr">{app.settings.clipsFolder ?? storage?.folder ?? ""}</h3>{#if storage}<p class="dim minor num">{t("welcome.freeSpace", { free: bytes(storage.freeBytes), count: number(room) })}</p>{/if}</div>
               <button class="btn" onclick={pick}>{t("action.change")}</button>
             </div>
             <div class="line">
-              <Icon name="power" />
+              <span class="tile"><Icon name="power" /></span>
               <div class="grow"><h3>{t("welcome.startLabel")}</h3><p class="dim minor">{t("welcome.startText")}</p></div>
               <Toggle on={app.settings.startWithSystem} label={t("welcome.startLabel")} onchange={(startWithSystem) => saveSettings({ startWithSystem })} />
             </div>
@@ -198,7 +201,7 @@
               {#if made}
                 <!-- svelte-ignore a11y_media_has_caption -->
                 <video src={address(`clip/${made.id}`)} poster={address(`clip-thumb/${made.id}`)} autoplay muted loop playsinline></video>
-              {:else}<Icon name="clip" />{/if}
+              {:else}<span class="tile"><Icon name="clip" /></span>{/if}
               <div class="grow">
                 <h3>{made ? t("welcome.testDone") : t("welcome.test")}</h3>
                 {#if trouble}<p class="bad minor">{trouble}</p>
@@ -227,6 +230,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    background: radial-gradient(900px 520px at 50% -140px, color-mix(in srgb, var(--accent) 17%, transparent), transparent);
   }
   header {
     display: flex;
@@ -240,8 +244,8 @@
     padding-inline-start: 84px;
   }
   header strong {
-    font-size: 16px;
-    font-weight: 680;
+    font-size: 15px;
+    font-weight: 660;
   }
   main {
     flex: 1;
@@ -256,14 +260,14 @@
     animation: rise var(--slow) var(--ease);
   }
   h1 {
-    font-size: 34px;
+    font-size: 30px;
     outline: none;
   }
   .lead {
     max-width: 54ch;
     margin: 10px 0 26px;
     color: var(--dim);
-    font-size: 17px;
+    font-size: 15px;
     text-wrap: pretty;
   }
   .box {
@@ -278,7 +282,8 @@
     gap: 2px;
   }
   .found strong {
-    font-size: 26px;
+    color: var(--accent-text);
+    font-size: 24px;
     line-height: 1.2;
   }
   ul {
@@ -291,6 +296,7 @@
     gap: 10px;
   }
   li :global(svg) {
+    color: var(--good);
     position: relative;
     top: 2px;
   }
@@ -327,10 +333,7 @@
     border-top: 1px solid var(--line);
   }
   .line > .grow {
-    flex-basis: 220px;
-  }
-  .line > :global(svg) {
-    color: var(--dim);
+    flex-basis: 200px;
   }
   .mic {
     display: flex;
@@ -360,11 +363,11 @@
   }
   @media (max-height: 640px) {
     h1 {
-      font-size: 26px;
+      font-size: 24px;
     }
     .lead {
       margin: 6px 0 14px;
-      font-size: 15.5px;
+      font-size: 14px;
     }
     .box {
       padding: 16px;

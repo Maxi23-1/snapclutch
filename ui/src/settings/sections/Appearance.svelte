@@ -64,9 +64,9 @@
     box-shadow: 0 0 0 1px var(--line);
   }
   .dark {
-    --a: #141517;
-    --b: #0b0c0d;
-    --c: #2c2f33;
+    --a: #17181a;
+    --b: #060607;
+    --c: #2b2d31;
   }
   .light {
     --a: #dfe2e4;

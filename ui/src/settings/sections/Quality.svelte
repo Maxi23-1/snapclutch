@@ -86,7 +86,8 @@
     gap: 3px 14px;
   }
   .facts strong {
-    font-size: 19px;
+    color: var(--accent-text);
+    font-size: 17px;
   }
   ul {
     display: grid;
@@ -98,6 +99,7 @@
     gap: 9px;
   }
   li :global(svg) {
+    color: var(--good);
     position: relative;
     top: 2px;
   }

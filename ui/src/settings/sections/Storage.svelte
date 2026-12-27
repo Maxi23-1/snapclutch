@@ -23,9 +23,9 @@
   const parts = $derived(
     storage
       ? ([
-          ["clips", storage.clipsBytes, "--text"],
+          ["clips", storage.clipsBytes, "--accent-fill"],
           ["trash", storage.trashBytes, "--faint"],
-          ["cache", storage.cacheBytes, "--edge"],
+          ["cache", storage.cacheBytes, "--system"],
         ] as const)
       : [],
   );
@@ -115,7 +115,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px 20px;
-    font-size: 14px;
+    font-size: 13px;
   }
   .space li {
     display: flex;
@@ -158,8 +158,8 @@
     border-radius: var(--r1);
     box-shadow: inset 0 0 0 1px var(--edge);
     color: var(--dim);
-    font-size: 14px;
-    font-weight: 580;
+    font-size: 13px;
+    font-weight: 550;
   }
   .pieces button:hover {
     background: var(--raised);

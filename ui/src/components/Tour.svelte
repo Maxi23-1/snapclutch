@@ -146,7 +146,7 @@
     margin-bottom: 4px;
   }
   p {
-    font-size: 16px;
+    font-size: 15px;
     text-wrap: pretty;
   }
   .foot {

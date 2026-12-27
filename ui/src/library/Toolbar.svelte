@@ -4,6 +4,7 @@
   import type { ClipKind } from "../lib/api";
   import { copyManyToFit, deleteForever, emptyTrash, restore, setFavorite, trash } from "../lib/actions";
   import { address } from "../lib/bridge";
+  import { KINDS } from "../lib/colours";
   import { megabytes } from "../lib/format";
   import { number, t, tn, type Key } from "../lib/i18n.svelte";
   import { commandKey, isTyping } from "../lib/keys";
@@ -15,7 +16,7 @@
 
   let { side, ontoggle }: { side: boolean; ontoggle: () => void } = $props();
 
-  const KINDS: [ClipKind, IconName][] = [["replay", "clip"], ["recording", "recording"], ["screenshot", "screenshot"], ["export", "export"], ["imported", "import"]];
+  const ORDER: ClipKind[] = ["replay", "recording", "screenshot", "export", "imported"];
   const LENGTHS: LengthRange[] = ["short", "medium", "long"];
   const DATES: DateRange[] = ["today", "week", "month", "year"];
   const SORTS: Sort[] = ["newest", "oldest", "longest", "largest", "title"];
@@ -36,7 +37,7 @@
         run: () => library.narrow({ games: flip(library.filter.games, game.id) }),
       }));
   const kindItems = (): MenuItem[] =>
-    KINDS.map(([kind, icon]) => ({ label: t(`kind.${kind}`), icon, checked: library.filter.kinds.includes(kind), stay: true, run: () => library.narrow({ kinds: flip(library.filter.kinds, kind) }) }));
+    ORDER.map((kind) => ({ label: t(`kind.${kind}`), ...KINDS[kind], checked: library.filter.kinds.includes(kind), stay: true, run: () => library.narrow({ kinds: flip(library.filter.kinds, kind) }) }));
   const albumFilter = (): MenuItem[] =>
     app.albums.map((album) => ({ label: album.name, icon: "album", checked: library.filter.albums.includes(album.id), stay: true, run: () => library.narrow({ albums: flip(library.filter.albums, album.id) }) }));
   const lengthItems = (): MenuItem[] =>
@@ -57,7 +58,7 @@
 
   const everything = (): MenuItem[] => [
     ...filters.map(({ name, icon, items, value }) => ({ label: t(name), icon, note: value ?? undefined, items })),
-    { label: t("filter.favorites"), icon: "star", checked: library.filter.favorites, stay: true, run: () => library.narrow({ favorites: !library.filter.favorites }) },
+    { label: t("filter.favorites"), icon: "star", colour: "--star", checked: library.filter.favorites, stay: true, run: () => library.narrow({ favorites: !library.filter.favorites }) },
     { label: t("filter.clear"), icon: "clear", divided: true, disabled: !library.filtered, run: () => (library.filter = NO_FILTER) },
   ];
 
@@ -105,7 +106,7 @@
           {#if value}<button class="off" aria-label={t("filter.remove", { name: t(name) })} onclick={clear}><Icon name="close" size={13} /></button>{/if}
         </div>
       {/each}
-      <button class={["btn icon bare", { lit: filter.favorites }]} aria-pressed={filter.favorites} aria-label={t("filter.favorites")} {@attach tip(t("filter.favorites"))} onclick={() => library.narrow({ favorites: !filter.favorites })}><Icon name={filter.favorites ? "starFull" : "star"} /></button>
+      <button class={["btn icon bare", { starred: filter.favorites }]} aria-pressed={filter.favorites} aria-label={t("filter.favorites")} {@attach tip(t("filter.favorites"))} onclick={() => library.narrow({ favorites: !filter.favorites })}><Icon name={filter.favorites ? "starFull" : "star"} /></button>
     </div>
     <button class={["btn bare compact", { lit: library.filtered }]} aria-haspopup="menu" onclick={(event) => openMenu(event, everything)}><Icon name="filter" /><span class="name">{t("filter.title")}</span></button>
 
@@ -161,7 +162,7 @@
     height: var(--control);
     border-radius: var(--r1);
     color: var(--dim);
-    font-weight: 580;
+    font-weight: 550;
     transition:
       background var(--quick),
       color var(--quick);
@@ -181,8 +182,11 @@
     white-space: nowrap;
   }
   .filter.on {
-    background: var(--raised);
+    background: var(--accent-soft);
     color: var(--text);
+  }
+  .filter.on button:first-child > :global(svg) {
+    color: var(--accent-text);
   }
   .filter .off {
     padding: 0 8px 0 4px;
@@ -193,6 +197,9 @@
   }
   .lit {
     color: var(--accent-text);
+  }
+  .starred {
+    color: var(--star);
   }
   .compact {
     display: none;
@@ -210,7 +217,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    flex: 0 1 200px;
+    flex: 0 1 210px;
     min-width: 120px;
     height: var(--control);
     padding: 0 10px;

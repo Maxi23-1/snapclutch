@@ -55,13 +55,14 @@
     background: var(--hover);
   }
   [aria-checked="true"] {
+    background: var(--accent-soft);
     box-shadow: inset 0 0 0 2px var(--accent-line);
   }
   strong {
-    font-weight: 640;
+    font-weight: 620;
   }
   small {
-    font-size: 13.5px;
+    font-size: 12.5px;
     line-height: 1.3;
   }
 </style>

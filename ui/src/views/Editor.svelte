@@ -101,7 +101,7 @@
               <button class="card" onclick={() => openInEditor(clip)}>
                 <span class="picture"><img src={address(`clip-thumb/${clip.id}`)} alt="" loading="lazy" /><span class="num">{clock(clip.duration)}</span></span>
                 <strong class="cut" dir="auto">{clip.title}</strong>
-                <small class="dim num">{timeOfDay(clip.created)}</small>
+                <small class="dim">{timeOfDay(clip.created)}</small>
               </button>
             </li>
           {/each}
@@ -148,27 +148,32 @@
   .card {
     display: block;
     width: 100%;
+    padding-bottom: 11px;
     border-radius: var(--r2);
+    background: var(--card);
+    overflow: hidden;
+    transition: background var(--quick);
+  }
+  .card:hover {
+    background: var(--raised);
+  }
+  .card > :is(strong, small) {
+    padding-inline: 12px;
   }
   .picture {
     position: relative;
     display: grid;
     place-items: center;
     aspect-ratio: 16 / 9;
-    margin-bottom: 8px;
-    border-radius: var(--r2);
-    background: var(--card);
-    color: var(--faint);
+    margin-bottom: 9px;
+    background: color-mix(in srgb, var(--export) 14%, var(--card));
+    color: var(--export);
     overflow: hidden;
   }
   img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: opacity var(--quick);
-  }
-  .card:hover img {
-    opacity: 0.82;
   }
   .picture .num {
     position: absolute;
@@ -178,20 +183,20 @@
     border-radius: calc(var(--round) * 8px);
     background: rgb(8 9 10 / 0.78);
     color: #fff;
-    font-size: 13px;
-    font-weight: 640;
+    font-size: 12.5px;
+    font-weight: 620;
   }
   strong,
   small {
     display: block;
   }
   strong {
-    font-weight: 640;
+    font-weight: 620;
   }
   .more {
     position: absolute;
-    inset-inline-end: 0;
-    bottom: 4px;
+    inset-inline-end: 7px;
+    bottom: 13px;
     opacity: 0;
   }
   li:hover .more,
@@ -199,6 +204,6 @@
     opacity: 1;
   }
   .projects .card strong {
-    padding-inline-end: 36px;
+    padding-inline-end: 44px;
   }
 </style>

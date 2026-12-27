@@ -126,4 +126,7 @@
     border-radius: var(--r3);
     background: var(--card);
   }
+  .drop div > :global(svg) {
+    color: var(--accent-text);
+  }
 </style>

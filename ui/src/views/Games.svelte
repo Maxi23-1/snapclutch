@@ -8,6 +8,7 @@
   import { nav } from "../lib/nav.svelte";
   import { sheets } from "../lib/sheets.svelte";
   import { app } from "../lib/state.svelte";
+  import { tintOf } from "../lib/tint.svelte";
   import { tip } from "../lib/tip.svelte";
   import GameDetail from "../games/GameDetail.svelte";
 
@@ -29,10 +30,10 @@
   <ul>
     {#each shown as one (one.id)}
       <li>
-        <button class="item" aria-current={one.id === game?.id ? "page" : undefined} onclick={() => nav.go({ page: "games", game: one.id })}>
+        <button class="item" style={tintOf(one.id)} aria-current={one.id === game?.id ? "page" : undefined} onclick={() => nav.go({ page: "games", game: one.id })}>
           <GameIcon id={one.id} size={30} />
           <span class="grow"><span class="name"><strong class="cut">{one.name}</strong>{#if one.running}<i role="img" aria-label={t("game.playing")}></i>{/if}</span><small class="faint cut">{about(one)}</small></span>
-          {#if one.record}<span class="own" role="img" aria-label={t("game.own")} {@attach tip(t("game.own"))}><Icon name="settings" size={15} /></span>{/if}
+          {#if one.record}<span class="own changed" role="img" aria-label={t("game.own")} {@attach tip(t("game.own"))}><Icon name="settings" size={15} /></span>{/if}
           {#if one.ignored}<span class="own"><Icon name="off" size={15} /></span>{/if}
         </button>
       </li>
@@ -112,11 +113,11 @@
   }
   strong {
     color: var(--text);
-    font-weight: 620;
+    font-weight: 600;
   }
   small {
-    font-size: 13px;
-    font-weight: 450;
+    font-size: 12.5px;
+    font-weight: 400;
   }
   i {
     flex: none;
@@ -127,6 +128,9 @@
   }
   .own {
     color: var(--faint);
+  }
+  .changed {
+    color: var(--accent-text);
   }
   .none {
     padding: 8px 12px;

@@ -36,7 +36,7 @@
     border-radius: 12px;
     background: var(--accent);
     color: var(--on-accent);
-    font-size: 13px;
+    font-size: 12.5px;
     text-align: center;
   }
 </style>

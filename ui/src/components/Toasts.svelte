@@ -52,11 +52,16 @@
     min-height: 42px;
     padding-inline: 15px 7px;
     border-radius: var(--r2);
-    background: var(--text);
-    color: var(--stage);
-    font-weight: 560;
-    box-shadow: var(--shadow);
+    background: var(--raised);
+    font-weight: 530;
+    box-shadow: var(--shadow), 0 0 0 1px var(--edge);
     animation: rise var(--slow) var(--ease);
+  }
+  .good > :global(svg) {
+    color: var(--good);
+  }
+  .bad > :global(svg) {
+    color: var(--bad);
   }
   .toast > span {
     padding: 8px 0;
@@ -67,9 +72,8 @@
   }
   .act {
     padding: 0 10px;
-    font-weight: 700;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    color: var(--accent-text);
+    font-weight: 650;
     white-space: nowrap;
   }
   .close {

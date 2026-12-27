@@ -62,7 +62,7 @@ export function clipMenu(ids: Id[]): MenuItem[] {
     ...(one && video ? [{ label: t("clip.edit"), icon: "editor" as const, note: "E", run: () => openInEditor(one) }] : []),
     ...(video
       ? [
-          { label: t("clip.copyFit", { size: megabytes(targetMb) }), icon: "copy" as const, note: "C", divided: !!one, run: () => copyManyToFit(ids) },
+          { label: t("clip.copyFit", { size: megabytes(targetMb) }), icon: "copy" as const, colour: "--accent-text", note: "C", divided: !!one, run: () => copyManyToFit(ids) },
           ...(one
             ? [{ label: t("clip.copyOther"), icon: "smaller" as const, items: presets.map((preset) => ({ label: presetName(preset.name), note: megabytes(preset.mb), run: () => copyToFit(whole(one), preset.mb) })) }]
             : []),
@@ -70,7 +70,7 @@ export function clipMenu(ids: Id[]): MenuItem[] {
       : []),
     { label: video ? t("clip.copyFile") : t("action.copy"), icon: "copy", divided: !video, run: () => copyFiles(ids) },
     ...(one ? [{ label: t("action.saveAs"), icon: "save" as const, run: () => saveAs(whole(one)) }] : []),
-    { label: favorite ? t("clip.unfavorite") : t("clip.favorite"), icon: favorite ? "starFull" : "star", note: "F", divided: true, run: () => setFavorite(ids, !favorite) },
+    { label: favorite ? t("clip.unfavorite") : t("clip.favorite"), icon: favorite ? "starFull" : "star", colour: "--star", note: "F", divided: true, run: () => setFavorite(ids, !favorite) },
     { label: t("album.addTo"), icon: "albumAdd", items: () => albumItems(ids) },
     { label: t("clip.setGame"), icon: "games", items: () => gameItems(ids) },
     ...(one

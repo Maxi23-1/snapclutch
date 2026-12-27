@@ -40,19 +40,19 @@
   <p class="dim">{t("fit.text", { length: clock(length), size: bytes(plan.minimumBytes) })}</p>
   <div class="ways">
     <button onclick={split}>
-      <Icon name="split" size={22} />
+      <span class="tile"><Icon name="split" size={21} /></span>
       <span class="grow"><strong>{tn("fit.split", plan.parts)}</strong><small class="dim">{t("fit.splitText", { length: clock(length / plan.parts), size: megabytes(mb) })}</small></span>
       <span class="mirror"><Icon name="forward" size={16} /></span>
     </button>
     {#if longest >= 3}
       <button onclick={trim}>
-        <Icon name="scissors" size={22} />
+        <span class="tile"><Icon name="scissors" size={21} /></span>
         <span class="grow"><strong>{shorten ? t("fit.shorten", { length: clock(longest) }) : t("fit.last", { length: clock(longest) })}</strong><small class="dim">{shorten ? t("fit.shortenText") : t("fit.lastText")}</small></span>
         <span class="mirror"><Icon name="forward" size={16} /></span>
       </button>
     {/if}
     <button onclick={() => enlarge(larger?.mb ?? needed)}>
-      <Icon name="bigger" size={22} />
+      <span class="tile"><Icon name="bigger" size={21} /></span>
       <span class="grow"><strong>{t("fit.larger", { size: megabytes(larger?.mb ?? needed) })}</strong><small class="dim">{larger ? t("fit.largerText", { name: presetName(larger.name) }) : t("fit.neededText", { size: number(needed) })}</small></span>
       <span class="mirror"><Icon name="forward" size={16} /></span>
     </button>
@@ -77,14 +77,18 @@
   button:hover {
     background: var(--hover);
   }
-  button > :global(svg) {
+  .tile {
+    width: 40px;
+    height: 40px;
+  }
+  .mirror {
     color: var(--dim);
   }
   strong {
     display: block;
-    font-weight: 650;
+    font-weight: 620;
   }
   small {
-    font-size: 14px;
+    font-size: 13px;
   }
 </style>

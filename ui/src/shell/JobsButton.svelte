@@ -14,7 +14,7 @@
   let button = $state<HTMLElement | null>(null);
   let open = $state(false);
 
-  const ICONS: Record<Job["kind"], IconName> = { export: "editor", fit: "copy", download: "import", import: "import", tools: "import" };
+  const ICONS: Record<Job["kind"], [IconName, string]> = { export: ["export", "--export"], fit: ["copy", "--accent-text"], download: ["import", "--import"], import: ["import", "--import"], tools: ["import", "--dim"] };
   const shown = $derived(app.jobs.filter((job) => job.state !== "cancelled").toReversed());
   const busy = $derived(shown.filter((job) => job.state === "running" || job.state === "waiting"));
   const progress = $derived(busy.length ? busy.reduce((sum, job) => sum + job.progress, 0) / busy.length : 1);
@@ -53,7 +53,7 @@
     <ul>
       {#each shown as job (job.id)}
         <li>
-          <span class={["sign", job.state]}><Icon name={job.state === "failed" ? "warning" : job.state === "done" ? "check" : ICONS[job.kind]} /></span>
+          <span class="tile" style:--tint="var({job.state === "failed" ? "--bad" : job.state === "done" ? "--good" : ICONS[job.kind][1]})"><Icon name={job.state === "failed" ? "warning" : job.state === "done" ? "check" : ICONS[job.kind][0]} /></span>
           <div class="grow">
             <strong class="cut">{job.title || t(`job.${job.kind}`)}</strong>
             {#if job.state === "running"}<Ticks value={job.progress} height={6} alive />{/if}
@@ -88,20 +88,11 @@
     align-items: center;
     gap: 11px;
   }
-  .sign {
-    color: var(--dim);
-  }
-  .sign.failed {
-    color: var(--bad);
-  }
-  .sign.done {
-    color: var(--good);
-  }
   div {
     display: grid;
     gap: 3px;
   }
   small {
-    font-size: 13px;
+    font-size: 12.5px;
   }
 </style>

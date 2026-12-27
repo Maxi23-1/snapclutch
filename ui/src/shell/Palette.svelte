@@ -20,6 +20,7 @@
     label: string;
     note?: string;
     icon?: IconName;
+    colour?: string;
     game?: string;
     clip?: string;
     keys?: string;
@@ -40,9 +41,9 @@
     return [
       ...(now.active
         ? [
-            { key: "clip", group, label: seconds ? t("shell.clip", { length: shortSpan(seconds) }) : t("shell.clipAll"), icon: "clip" as const, keys: keyOf("clip"), run: () => void saveClip() },
-            { key: "record", group, label: now.stats?.recording == null ? t("palette.record") : t("palette.stop"), icon: "recording" as const, keys: keyOf("toggleRecording"), run: () => void toggleRecording() },
-            { key: "screenshot", group, label: t("shell.screenshot"), icon: "screenshot" as const, keys: keyOf("screenshot"), run: () => void takeScreenshot() },
+            { key: "clip", group, label: seconds ? t("shell.clip", { length: shortSpan(seconds) }) : t("shell.clipAll"), icon: "clip" as const, colour: "--clip", keys: keyOf("clip"), run: () => void saveClip() },
+            { key: "record", group, label: now.stats?.recording == null ? t("palette.record") : t("palette.stop"), icon: "recording" as const, colour: "--recording", keys: keyOf("toggleRecording"), run: () => void toggleRecording() },
+            { key: "screenshot", group, label: t("shell.screenshot"), icon: "screenshot" as const, colour: "--shot", keys: keyOf("screenshot"), run: () => void takeScreenshot() },
           ]
         : []),
       { key: "replay", group, label: now.active ? t("palette.replayOff") : t("palette.replayOn"), icon: "replay", run: () => void setReplay(!now.active) },
@@ -129,7 +130,7 @@
       {#if hit.group !== hits[index - 1]?.group}<div class="label" role="presentation">{hit.group}</div>{/if}
       <!-- The keyboard stays in the field. -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <div id="hit-{index}" class="hit" role="option" tabindex="-1" aria-selected={index === at} onpointermove={() => (at = index)} onclick={() => run(hit)}>
+      <div id="hit-{index}" class="hit" role="option" tabindex="-1" aria-selected={index === at} style:--sign={hit.colour && `var(${hit.colour})`} onpointermove={() => (at = index)} onclick={() => run(hit)}>
         {#if hit.clip}<img src={address(`clip-thumb/${hit.clip}`)} alt="" />
         {:else if hit.game}<GameIcon id={hit.game} size={20} />
         {:else if hit.icon}<Icon name={hit.icon} />{/if}
@@ -176,7 +177,7 @@
     background: none;
     outline: none;
     color: var(--text);
-    font-size: 17px;
+    font-size: 15px;
     user-select: text;
     -webkit-user-select: text;
   }
@@ -199,13 +200,14 @@
     min-height: 38px;
     padding: 4px 12px;
     border-radius: var(--r1);
-    font-weight: 540;
+    font-weight: 500;
   }
   .hit > :global(svg) {
-    color: var(--dim);
+    color: var(--sign, var(--dim));
   }
   .hit[aria-selected="true"] {
-    background: var(--hover);
+    background: var(--accent-soft);
+    --sign: var(--accent-text);
   }
   img {
     width: 48px;

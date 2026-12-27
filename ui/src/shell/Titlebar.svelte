@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Icon from "../components/Icon.svelte";
   import Keys from "../components/Keys.svelte";
   import Logo from "../components/Logo.svelte";
@@ -32,10 +33,24 @@
     release = setTimeout(() => (pressed = null), 180);
   }
 
+  // The button glows when a clip is saved, whoever asked for it: the button, the key or the game itself.
   let snaps = $state(0);
+  let snapped = 0;
+  function snap() {
+    if (performance.now() - snapped < 1500) return;
+    snapped = performance.now();
+    snaps++;
+  }
+  let newest = Date.now();
+  $effect(() => {
+    const last = app.clips.find((clip) => clip.kind === "replay");
+    if (!last || last.created <= newest) return;
+    newest = last.created;
+    untrack(snap);
+  });
   function clip() {
     press(clipKeys);
-    snaps++;
+    snap();
     saveClip();
   }
 </script>
@@ -52,14 +67,15 @@
   <Status />
 
   <div class="keys" data-tour="keys">
-    <button class="key" disabled={!app.recording.active} {@attach tip(seconds ? t("shell.clipHint", { length: shortSpan(seconds) }) : t("shell.clipAllHint"))} onclick={clip}>
+    <button class="key clip" disabled={!app.recording.active} {@attach tip(seconds ? t("shell.clipHint", { length: shortSpan(seconds) }) : t("shell.clipAllHint"))} onclick={clip}>
+      {#key snaps}{#if snaps}<i class="glow"></i>{/if}{/key}
       {#if clipKeys}<Keys keys={clipKeys} down={pressed === clipKeys} />{:else}<Icon name="clip" />{/if}
       <span class="name">{seconds ? t("shell.clip", { length: shortSpan(seconds) }) : t("shell.clipAll")}</span>
     </button>
     <button class={["key", { on: recording !== null }]} disabled={!app.recording.active} {@attach tip(recording === null ? t("shell.recordHint") : t("shell.stopHint"))} onclick={() => (press(recordKeys), toggleRecording())}>
       {#if recordKeys}<Keys keys={recordKeys} down={pressed === recordKeys} />{:else}<Icon name="recording" />{/if}
       <span class="name">{recording === null ? t("shell.record") : t("shell.stop")}</span>
-      {#if recording !== null}<span class="time num"><i></i>{clock(recording)}</span>{/if}
+      <span class="time num"><i></i>{recording === null ? "" : clock(recording)}</span>
     </button>
   </div>
 
@@ -109,9 +125,9 @@
   }
   .keys {
     display: flex;
-    gap: 2px;
+    gap: 6px;
     flex: none;
-    margin-inline-start: 10px;
+    margin-inline-start: 8px;
   }
   .key {
     display: flex;
@@ -132,17 +148,68 @@
     color: var(--faint);
     pointer-events: none;
   }
+  /* The one button that everybody should find. */
+  .clip {
+    position: relative;
+    padding-inline: 7px 13px;
+    background: var(--accent);
+    color: var(--on-accent);
+    --edge: color-mix(in srgb, var(--on-accent) 24%, transparent);
+    --key: color-mix(in srgb, var(--on-accent) 13%, transparent);
+    --key-down: var(--on-accent);
+    --key-ink: var(--accent);
+  }
+  .clip:hover {
+    background: color-mix(in srgb, var(--accent), white 16%);
+    --key: color-mix(in srgb, var(--on-accent) 13%, transparent);
+  }
+  .clip:active {
+    transform: scale(0.98);
+  }
+  .clip:disabled {
+    background: var(--accent-soft);
+    color: var(--dim);
+    --edge: color-mix(in srgb, var(--accent-line) 30%, transparent);
+    --key: transparent;
+  }
+  .glow {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 0 0 3px var(--accent), 0 0 26px 6px var(--accent);
+    opacity: 0;
+    pointer-events: none;
+    animation: glow 0.75s var(--ease);
+  }
+  @keyframes glow {
+    from {
+      opacity: 0.9;
+      transform: scale(0.97);
+    }
+    to {
+      opacity: 0;
+      transform: scale(1.1, 1.3);
+    }
+  }
+  .on {
+    background: color-mix(in srgb, var(--recording) 16%, var(--chrome));
+  }
   .time {
     display: flex;
     align-items: center;
     gap: 6px;
-    color: var(--accent-text);
+    color: var(--recording);
+  }
+  .key:disabled .time {
+    color: inherit;
   }
   .time i {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--accent-line);
+    background: currentColor;
+  }
+  .on .time i {
     animation: beat 1.6s ease-in-out infinite;
   }
   @keyframes beat {
@@ -159,7 +226,7 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    width: 220px;
+    width: 236px;
     height: var(--control);
     padding: 0 9px;
     border-radius: var(--r1);

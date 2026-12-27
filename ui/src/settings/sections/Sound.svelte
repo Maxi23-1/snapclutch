@@ -6,6 +6,7 @@
   import Toggle from "../../components/Toggle.svelte";
   import type { AudioRole, AudioTrackConfig, Commands, Settings } from "../../lib/api";
   import { call } from "../../lib/bridge";
+  import { TRACKS } from "../../lib/colours";
   import { percent } from "../../lib/format";
   import { t } from "../../lib/i18n.svelte";
   import { app, saveRecord } from "../../lib/state.svelte";
@@ -48,14 +49,14 @@
   {#each roles as [role, id], at (role)}
     {const track = $derived(trackOf(role))}
     {const name = $derived(t(`set.${id}`))}
-    <Row {id} games={at === 0 ? games : []}>
+    <Row {id} sign={TRACKS[role]} games={at === 0 ? games : []}>
       <Toggle on={track.enabled} label={name} onchange={(enabled) => change(role, { enabled })} />
       {#snippet below()}
         {#if track.enabled}
           <div class="mix">
             {#if role === "app"}<div class="program"><Select value={track.program} options={programs} label={t("sound.chooseProgram")} onchange={(program) => change("app", { program })} />{#if !track.program}<span class="faint minor">{t("sound.chooseProgram")}</span>{/if}</div>{/if}
-            <div class="level"><Ticks value={Math.min(1, (app.levels[role] ?? 0) * track.volume)} tone={(app.levels[role] ?? 0) * track.volume > 0.97 ? "bad" : "text"} height={10} label={t("sound.level", { name })} /></div>
-            <div class="volume"><Slider value={track.volume} max={2} step={0.05} reset={1} label={t("sound.volume", { name })} text={percent(track.volume)} oninput={(volume) => change(role, { volume })} /></div>
+            <div class="level"><Ticks value={Math.min(1, (app.levels[role] ?? 0) * track.volume)} colour={(app.levels[role] ?? 0) * track.volume > 0.97 ? "--recording" : TRACKS[role].colour} height={10} label={t("sound.level", { name })} /></div>
+            <div class="volume"><Slider value={track.volume} colour={TRACKS[role].colour} max={2} step={0.05} reset={1} label={t("sound.volume", { name })} text={percent(track.volume)} oninput={(volume) => change(role, { volume })} /></div>
             <span class="num minor dim value">{percent(track.volume)}</span>
           </div>
         {/if}

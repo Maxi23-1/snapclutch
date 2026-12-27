@@ -645,7 +645,7 @@
   "theme.light": "Light",
   "theme.system": "Like the system",
   "set.accent": "Accent color",
-  "set.accent.about": "Shows what is recording, selected or most important.",
+  "set.accent.about": "Shows what is on, chosen or most important.",
   "set.accent.words": "colour highlight",
   "accent.own": "Own color",
   "accent.colour": "Color {code}",

@@ -11,14 +11,15 @@
   import { openContextMenu, openMenu, type MenuItem } from "../lib/menu.svelte";
   import { nav } from "../lib/nav.svelte";
   import { app } from "../lib/state.svelte";
+  import { tintOf } from "../lib/tint.svelte";
   import { tip } from "../lib/tip.svelte";
 
-  const SHELVES: [string, IconName, Key][] = [
+  const SHELVES: [string, IconName, Key, string?][] = [
     ["all", "all", "shelf.all"],
-    ["favorites", "star", "shelf.favorites"],
-    ["recordings", "recording", "shelf.recordings"],
-    ["screenshots", "screenshot", "shelf.screenshots"],
-    ["exports", "export", "shelf.exports"],
+    ["favorites", "star", "shelf.favorites", "--star"],
+    ["recordings", "recording", "shelf.recordings", "--recording"],
+    ["screenshots", "screenshot", "shelf.screenshots", "--shot"],
+    ["exports", "export", "shelf.exports", "--export"],
     ["trash", "trash", "shelf.trash"],
   ];
 
@@ -79,9 +80,9 @@
 <nav aria-label={t("page.library")}>
   <div class="scroll">
     <ul>
-      {#each SHELVES as [shelf, icon, name] (shelf)}
+      {#each SHELVES as [shelf, icon, name, colour] (shelf)}
         <li>
-          <button class="item" aria-current={library.shelf === shelf && !onlyGame ? "page" : undefined} onclick={() => open(shelf)}>
+          <button class="item" style:--sign={colour && `var(${colour})`} aria-current={library.shelf === shelf && !onlyGame ? "page" : undefined} onclick={() => open(shelf)}>
             <Icon name={icon} /><span class="grow cut">{t(name)}</span>
             {#if counts[shelf]}<span class="num count">{number(counts[shelf])}</span>{/if}
           </button>
@@ -120,7 +121,7 @@
       <ul>
         {#each games as game (game.id)}
           <li>
-            <button class="item" aria-pressed={onlyGame === game.id} aria-current={onlyGame === game.id ? "true" : undefined} onclick={() => openGame(game.id)}>
+            <button class="item" style={tintOf(game.id)} aria-pressed={onlyGame === game.id} aria-current={onlyGame === game.id ? "true" : undefined} onclick={() => openGame(game.id)}>
               <GameIcon id={game.id} size={18} /><span class="grow cut">{game.name}</span>
               <span class="num count">{number(counts[`game:${game.id}`])}</span>
             </button>
@@ -134,7 +135,7 @@
     <button class="item" onclick={() => importFiles()}><Icon name="import" /><span class="cut">{t("library.import")}</span></button>
     {#if storage}
       <button class="storage" onclick={() => nav.go({ page: "settings", section: "storage" })} aria-label="{t('library.storage')}: {bytes(used)}">
-        <span class="bar"><i style:transform="scaleX({Math.max(0.01, Math.min(1, share))})"></i></span>
+        <span class={["bar", { full: share > 0.92 }]}><i style:transform="scaleX({Math.max(0.01, Math.min(1, share))})"></i></span>
         <span class="num minor dim">{limit ? t("library.ofLimit", { used: bytes(used), limit: bytes(limit) }) : t("library.used", { used: bytes(used), free: bytes(storage.freeBytes) })}</span>
       </button>
     {/if}
@@ -156,9 +157,12 @@
   li {
     margin-bottom: 1px;
   }
+  .item[style*="--sign"] > :global(svg) {
+    color: var(--sign);
+  }
   .count {
     color: var(--faint);
-    font-size: 13.5px;
+    font-size: 12.5px;
   }
   .head {
     display: flex;
@@ -219,8 +223,11 @@
   .bar i {
     display: block;
     height: 100%;
-    background: var(--dim);
+    background: var(--accent-fill);
     transform-origin: left;
+  }
+  .full i {
+    background: var(--recording);
   }
   :global([dir="rtl"]) .bar i {
     transform-origin: right;

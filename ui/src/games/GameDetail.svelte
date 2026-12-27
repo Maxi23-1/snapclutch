@@ -10,12 +10,14 @@
   import { openClip } from "../lib/actions";
   import type { AudioTrackConfig, GameInfo, Quality, RecordSettings } from "../lib/api";
   import { address, call, pickFiles } from "../lib/bridge";
+  import { TRACKS } from "../lib/colours";
   import { ago, bytes, clock, percent, pictureName, span } from "../lib/format";
   import { maybe, t, tn } from "../lib/i18n.svelte";
   import { library, NO_FILTER } from "../lib/library.svelte";
   import { nav } from "../lib/nav.svelte";
   import { confirm } from "../lib/sheets.svelte";
   import { app, attempt, saveGame } from "../lib/state.svelte";
+  import { tintOf } from "../lib/tint.svelte";
   import Card from "../settings/Card.svelte";
   import { differs, fpsOptions, heightOptions, lengthOptions, PARTS, sizeOf, type Part } from "../settings/choices";
 
@@ -92,15 +94,16 @@
     {#each record.audio as track (track.role)}
       <li>
         <Toggle on={track.enabled} label={t(`track.${track.role}`)} onchange={(enabled) => setTrack(track.role, { enabled })} />
+        <span class="role" style:color="var({TRACKS[track.role].colour})"><Icon name={TRACKS[track.role].icon} /></span>
         <span class="grow">{t(`track.${track.role}`)}</span>
-        <div class="volume"><Slider value={track.volume} max={2} step={0.05} reset={1} disabled={!track.enabled} label={t("sound.volume", { name: t(`track.${track.role}`) })} text={percent(track.volume)} oninput={(volume) => setTrack(track.role, { volume })} /></div>
+        <div class="volume"><Slider value={track.volume} colour={TRACKS[track.role].colour} max={2} step={0.05} reset={1} disabled={!track.enabled} label={t("sound.volume", { name: t(`track.${track.role}`) })} text={percent(track.volume)} oninput={(volume) => setTrack(track.role, { volume })} /></div>
         <span class="num minor dim value">{percent(track.volume)}</span>
       </li>
     {/each}
   </ul>
 {/snippet}
 
-<div class="page">
+<div class="page" style={tintOf(game.id)}>
   <header>
     <button class="btn icon bare back" aria-label={t("shell.back")} onclick={() => nav.go({ page: "games" })}><span class="mirror"><Icon name="back" /></span></button>
     <GameIcon id={game.id} size={56} />
@@ -167,6 +170,7 @@
     height: 100%;
     padding: 26px max(28px, calc((100% - 820px) / 2)) 40px;
     overflow-y: auto;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--tint, var(--stage)) 24%, var(--stage)), var(--stage) 300px) local;
   }
   header {
     display: flex;
@@ -185,15 +189,18 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    font-weight: 580;
+    font-weight: 550;
   }
   .head {
     display: flex;
     align-items: center;
     margin-bottom: 8px;
   }
+  .head .btn {
+    margin-inline-end: -13px;
+  }
   .head h2 {
-    font-size: 16px;
+    font-size: 15px;
   }
   .clips {
     display: grid;
@@ -226,8 +233,8 @@
     border-radius: 4px;
     background: rgb(8 9 10 / 0.78);
     color: #fff;
-    font-size: 12px;
-    font-weight: 640;
+    font-size: 11.5px;
+    font-weight: 620;
   }
   .line {
     display: flex;
@@ -241,7 +248,7 @@
   }
   .one {
     padding-block: 11px;
-    font-weight: 580;
+    font-weight: 550;
   }
   .words {
     flex: 1 1 220px;
@@ -254,9 +261,13 @@
     display: flex;
     gap: 8px;
   }
+  .role {
+    display: flex;
+    margin-inline-end: -3px;
+  }
   .own span {
-    color: var(--text);
-    font-weight: 580;
+    color: var(--accent-text);
+    font-weight: 550;
   }
   .own button {
     color: var(--dim);
@@ -308,7 +319,7 @@
     padding: 0 10px;
     border-radius: var(--r1);
     background: var(--raised);
-    font-size: 14px;
+    font-size: 13px;
   }
   .file button {
     color: var(--dim);

@@ -42,7 +42,7 @@
   {const plan = $derived(plans[mb])}
   {#if untouched && cut.clip.bytes <= mb * 1024 * 1024}<small class="dim">{t("share.fitsAlready")}</small>
   {:else if plan && !plan.fits}<small class="bad">{t("share.tooSmall")}</small>
-  {:else if plan}<span class="plan"><span class="gauge"><Ticks value={plan.quality / 100} tone="text" height={7} /></span><small class="dim num">{word(plan.quality)} · {t("share.plan", { height: plan.height, fps: number(plan.fps) })}</small></span>
+  {:else if plan}<span class="plan"><span class="gauge"><Ticks value={plan.quality / 100} tone={plan.quality >= 62 ? "good" : "accent"} height={7} /></span><small class="dim num">{word(plan.quality)} · {t("share.plan", { height: plan.height, fps: number(plan.fps) })}</small></span>
   {:else}<small class="faint">…</small>{/if}
 {/snippet}
 
@@ -75,7 +75,7 @@
   }
   .link {
     color: var(--dim);
-    font-size: 14px;
+    font-size: 13px;
     text-decoration: underline;
     text-underline-offset: 3px;
     text-decoration-color: var(--edge);
@@ -117,7 +117,7 @@
     width: 78px;
   }
   small {
-    font-size: 13.5px;
+    font-size: 12.5px;
   }
   .pin {
     position: absolute;
@@ -136,7 +136,7 @@
     color: var(--text);
   }
   .pin.on {
-    color: var(--accent-text);
+    color: var(--star);
   }
   .own {
     display: flex;

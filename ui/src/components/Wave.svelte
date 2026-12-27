@@ -1,5 +1,7 @@
 <script lang="ts">
   // A sound as marks of different height. Draws only what is in view, whatever the zoom.
+  import { app } from "../lib/state.svelte";
+
   let {
     peaks,
     from = 0,
@@ -25,6 +27,8 @@
   let height = $state(0);
 
   $effect(() => {
+    // The colour is another one in another theme.
+    void app.settings;
     if (!canvas || !width || !height) return;
     const ratio = devicePixelRatio;
     canvas.width = Math.round(width * ratio);

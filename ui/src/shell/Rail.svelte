@@ -54,8 +54,19 @@
     color: var(--text);
   }
   [aria-current] {
-    background: var(--raised);
-    color: var(--text);
+    position: relative;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  [aria-current]::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -9px;
+    width: 3px;
+    height: 20px;
+    border-start-end-radius: 3px;
+    border-end-end-radius: 3px;
+    background: var(--accent-fill);
   }
   .last {
     margin-top: auto;

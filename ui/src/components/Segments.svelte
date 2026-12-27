@@ -57,7 +57,7 @@
     padding: 0 12px;
     border-radius: var(--r1);
     color: var(--dim);
-    font-weight: 580;
+    font-weight: 550;
     white-space: nowrap;
     transition:
       background var(--quick),

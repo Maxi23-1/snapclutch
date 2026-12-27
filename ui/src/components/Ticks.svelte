@@ -7,6 +7,7 @@
     label,
     alive = false,
     colour,
+    sweep = 0,
   }: {
     /** 0 to 1, or `null` while it is not known. */
     value: number | null;
@@ -18,6 +19,8 @@
     alive?: boolean;
     /** Name of a colour in app.css, instead of a tone. */
     colour?: string;
+    /** Every new number sends a light along the marks once. */
+    sweep?: number;
   } = $props();
 </script>
 
@@ -29,6 +32,7 @@
   aria-label={label}
   aria-valuenow={value === null ? undefined : Math.round(value * 100)}
 >
+  {#if sweep}{#key sweep}<b></b>{/key}{/if}
   <i style:background={colour && `var(${colour})`} style:transform={value === null ? undefined : `scaleX(${Math.min(1, Math.max(0, value))})`}></i>
 </div>
 
@@ -49,6 +53,21 @@
   }
   :global([dir="rtl"]) i {
     transform-origin: right;
+  }
+  b {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    z-index: 1;
+    width: 40%;
+    background: linear-gradient(to right, transparent, rgb(255 255 255 / 0.85), transparent);
+    transform: translateX(-100%);
+    animation: sweep 0.9s ease-in-out;
+  }
+  @keyframes sweep {
+    to {
+      transform: translateX(260%);
+    }
   }
   .alive i {
     transition: transform 0.4s linear;

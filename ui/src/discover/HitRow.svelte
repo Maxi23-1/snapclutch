@@ -7,6 +7,7 @@
   import { t } from "../lib/i18n.svelte";
   import { app, attempt, toast } from "../lib/state.svelte";
   import { tip } from "../lib/tip.svelte";
+  import { sourceColour } from "./sources";
 
   let { hit, video, playing, onplay, onended }: { hit: Hit; video: boolean; playing: { url: string | null; video: boolean } | null; onplay: () => void; onended: () => void } = $props();
 
@@ -39,7 +40,7 @@
   };
 </script>
 
-<li class={{ video, on: playing }}>
+<li class={{ video, on: playing }} style:--tint={sourceColour(hit.source)}>
   <button class="picture" aria-label={playing ? t("discover.stop") : video ? t("discover.watch", { title: hit.title }) : t("discover.play", { title: hit.title })} onclick={onplay}>
     {#if hit.thumbnail && !broken}<img src={hit.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (broken = true)} />{/if}
     {#if playing?.url && playing.video}<!-- svelte-ignore a11y_media_has_caption --><video src={playing.url} playsinline {@attach quiet} {onended} ontimeupdate={(event) => (share = event.currentTarget.currentTime / event.currentTarget.duration || 0)}></video>{/if}
@@ -50,7 +51,7 @@
   <div class="words grow">
     <strong class="cut" dir="auto">{hit.title}</strong>
     {#if playing}<span class="progress"><Ticks value={playing.url ? share : null} height={7} /></span>
-    {:else}<small class="dim cut num" dir="auto">{about}</small>{/if}
+    {:else}<small class="dim cut" dir="auto">{about}</small>{/if}
   </div>
   <div class="acts">
     <button class="btn icon bare more" aria-label={t("discover.website")} {@attach tip(t("discover.website"))} onclick={() => call("open_link", { url: hit.pageUrl })}><Icon name="external" size={16} /></button>
@@ -88,7 +89,7 @@
     width: 40px;
     height: 40px;
     border-radius: var(--r1);
-    background: var(--raised);
+    background: color-mix(in srgb, var(--tint) 20%, var(--card));
     overflow: hidden;
   }
   img,
@@ -116,10 +117,10 @@
     gap: 1px;
   }
   strong {
-    font-weight: 620;
+    font-weight: 600;
   }
   small {
-    font-size: 14px;
+    font-size: 13px;
     min-height: 1.4em;
   }
   .progress {
@@ -144,7 +145,11 @@
     padding: 0;
   }
   li:hover .add:not(:hover) {
-    background: var(--raised);
+    background: var(--hover);
+  }
+  .add:hover {
+    background: var(--accent);
+    color: var(--on-accent);
   }
   .added {
     color: var(--good);
@@ -155,6 +160,7 @@
   }
   /* With a picture that is worth looking at. */
   .video {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
@@ -168,6 +174,14 @@
     height: auto;
     aspect-ratio: 16 / 9;
     border-radius: var(--r2);
+  }
+  /* On the picture, so that the title has the room. */
+  .video .more {
+    position: absolute;
+    top: 6px;
+    inset-inline-end: 6px;
+    background: rgb(8 9 10 / 0.66);
+    color: #fff;
   }
   .video .sign {
     opacity: 0;
@@ -184,7 +198,7 @@
     border-radius: calc(var(--round) * 8px);
     background: rgb(8 9 10 / 0.78);
     color: #fff;
-    font-size: 13px;
-    font-weight: 640;
+    font-size: 12px;
+    font-weight: 620;
   }
 </style>

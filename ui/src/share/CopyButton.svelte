@@ -50,23 +50,24 @@
     height: 32px;
     padding: 0 8px;
     border-radius: var(--r1);
-    background: var(--card);
+    background: var(--raised);
     color: var(--dim);
-    font-size: 14px;
-    font-weight: 620;
+    font-size: 13px;
+    font-weight: 600;
     overflow: hidden;
     transition:
       background var(--quick),
       color var(--quick);
   }
   .wide {
-    padding: 0 11px 0 9px;
+    padding: 0 10px 0 8px;
   }
   .copy:hover {
-    background: var(--hover);
-    color: var(--text);
+    background: color-mix(in srgb, var(--accent) 20%, var(--raised));
+    color: var(--accent-text);
   }
-  .busy {
+  .busy,
+  .busy:hover {
     color: var(--text);
   }
   .copy > :global(svg),
@@ -83,7 +84,9 @@
   :global([dir="rtl"]) i {
     transform-origin: right;
   }
-  .done {
+  .done,
+  .done:hover {
+    background: color-mix(in srgb, var(--good) 16%, var(--card));
     color: var(--good);
   }
   .failed {

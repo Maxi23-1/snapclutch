@@ -14,7 +14,7 @@
     gap: 10px;
   }
   h2 {
-    font-size: 16px;
+    font-size: 15px;
   }
   div {
     border-radius: var(--r2);

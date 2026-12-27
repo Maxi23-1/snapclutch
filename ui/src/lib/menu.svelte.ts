@@ -3,6 +3,8 @@ import type { IconName } from "../components/Icon.svelte";
 export interface MenuItem {
   label: string;
   icon?: IconName;
+  /** Name of a colour in app.css for the icon. */
+  colour?: string;
   /** An address of a small picture instead of an icon. */
   image?: string;
   /** Small text at the end, such as a number or the key that does the same. */

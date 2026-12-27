@@ -54,7 +54,7 @@
     height: var(--control);
     border-radius: var(--r1);
     background: var(--raised);
-    --key: var(--card);
+    --key: var(--hover);
     transition: background var(--quick);
   }
   .shortcut:hover {
@@ -66,7 +66,7 @@
     height: 100%;
     padding: 0 10px;
     border-radius: inherit;
-    font-weight: 580;
+    font-weight: 550;
   }
   .big {
     height: 52px;
