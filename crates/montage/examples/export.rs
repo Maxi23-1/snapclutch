@@ -82,6 +82,10 @@ fn main() {
                 edit(&mut project, length, &["temperature", "contrast"]);
                 output.target_mb = Some(20.0);
             }
+            "fast" => {
+                edit(&mut project, length, &["temperature", "contrast"]);
+                output.effort = snapclutch_core::Effort::Fast;
+            }
             "small" => output.target_mb = Some(10.0),
             other => panic!("{other} is not known"),
         }
@@ -98,9 +102,19 @@ fn main() {
         };
         let begun = Instant::now();
         let to = folder.join(format!("{kind}.mp4"));
-        let done = export.run(&to, &Cancel::default(), &mut |_| {}).unwrap();
+        let (mut first, mut last) = (0.0, 0.0);
+        let mut note = |progress: snapclutch_montage::Progress| {
+            let now = begun.elapsed().as_secs_f64();
+            if first == 0.0 && progress.share > 0.0 {
+                first = now;
+            }
+            if progress.share < 1.0 {
+                last = now;
+            }
+        };
+        let done = export.run(&to, &Cancel::default(), &mut note).unwrap();
         println!(
-            "{kind}: {:.2} s for {length:.1} s, {:?}",
+            "{kind}: {:.2} s for {length:.1} s, pictures from {first:.2} to {last:.2} s, {:?}",
             begun.elapsed().as_secs_f64(),
             done.iter()
                 .map(|it| (it.bytes / 1000, it.height, it.fps, it.encoder))
