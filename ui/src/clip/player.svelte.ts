@@ -1,6 +1,7 @@
 // Plays a clip with all of its sounds. A web view only plays the first sound of a video, so with several of
 // them each gets an element of its own that follows the picture.
 
+import { untrack } from "svelte";
 import type { LibraryClip } from "../lib/api";
 import { address } from "../lib/bridge";
 
@@ -39,8 +40,13 @@ export class Player {
     this.volumes = clip.tracks.map(() => 1);
   }
 
-  /** Takes over the element for as long as it exists. */
-  attach = (video: HTMLVideoElement) => {
+  /**
+   * Takes over the element for as long as it exists. Nothing that is read here may count as a reason to do it again: that
+   * would take the video away as soon as it plays.
+   */
+  attach = (video: HTMLVideoElement) => untrack(() => this.#take(video));
+
+  #take(video: HTMLVideoElement) {
     this.#video = video;
     if (this.clip.tracks.length > 1) {
       this.#sounds = this.clip.tracks.map(({ index }) => {
@@ -74,7 +80,7 @@ export class Player {
       this.#context?.close();
       this.#video = null;
     };
-  };
+  }
 
   #mix() {
     const own = this.#sounds.length === 0;
