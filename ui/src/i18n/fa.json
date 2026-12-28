@@ -57,7 +57,7 @@
   "shell.find": "هر چیزی را پیدا کن",
   "shell.minimize": "کوچک کردن",
   "shell.maximize": "بزرگ کردن",
-  "shell.restore": "کوچک‌تر کن",
+  "shell.restore": "بازگردانی اندازه",
   "shell.showSide": "نمایش فهرست",
   "shell.hideSide": "پنهان کردن فهرست",
 
@@ -352,8 +352,8 @@
   "game.forgetText": "کلیپ‌هایش در کتابخانه می‌مانند. Snapclutch دیگر برایش خودکار شروع نمی‌شود.",
   "game.generalSettings": "تنظیمات کلی",
 
-  "event.kill": "کُشتن",
-  "event.multiKill": "چند کُشتن پشت‌سرهم",
+  "event.kill": "کیل",
+  "event.multiKill": "چند کیل پشت‌سرهم",
   "event.ace": "Ace",
   "event.mvp": "بازیکن برتر",
   "event.death": "مرگ",
@@ -685,7 +685,7 @@
   "set.closeToTray.about": "پنجرهٔ بسته‌شده بعد از یک دقیقه، یا فوری هنگام اجرای بازی، حافظه‌اش را پس می‌دهد. خود ضبط‌کننده بسیار کم مصرف است.",
   "set.closeToTray.words": "سینی پس‌زمینه خروج بستن tray background quit exit",
   "set.keepWindowReady": "نگه داشتن پنجرهٔ بسته‌شده آماده",
-  "set.keepWindowReady.about": "آن وقت فوری باز می‌شود، اما تا وقتی بازی اجرا نمی‌شود حافظه را نگه می‌دارد.",
+  "set.keepWindowReady.about": "آن وقت فوری باز می‌شود، اما تا وقتی بازی اجرا نمی‌شود MEMORY را نگه می‌دارد.",
   "set.keepWindowReady.words": "حافظه سریع باز کردن شروع کند memory fast open start slow",
   "set.checkUpdates": "جست‌وجوی به‌روزرسانی",
   "set.checkUpdates.about": "روزی یک بار. بدون پرسیدن از شما چیزی نصب نمی‌شود.",
