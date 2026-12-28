@@ -6,7 +6,33 @@ export type Key = keyof typeof english;
 export type CountKey = Key extends infer K ? (K extends `${infer Base}_other` ? Base : never) : never;
 
 /** Languages the app is translated into, in their own names. */
-export const LANGUAGES: Record<string, string> = { en: "English" };
+export const LANGUAGES: Record<string, string> = {
+  en: "English",
+  es: "Español",
+  pt: "Português",
+  fr: "Français",
+  de: "Deutsch",
+  it: "Italiano",
+  nl: "Nederlands",
+  pl: "Polski",
+  cs: "Čeština",
+  ro: "Română",
+  sv: "Svenska",
+  tr: "Türkçe",
+  ru: "Русский",
+  uk: "Українська",
+  ar: "العربية",
+  fa: "فارسی",
+  hi: "हिन्दी",
+  bn: "বাংলা",
+  id: "Bahasa Indonesia",
+  vi: "Tiếng Việt",
+  th: "ไทย",
+  ja: "日本語",
+  ko: "한국어",
+  "zh-Hans": "简体中文",
+  "zh-Hant": "繁體中文",
+};
 
 const RIGHT_TO_LEFT = new Set(["ar", "fa", "he", "ur"]);
 const files = import.meta.glob<{ default: Messages }>(["../i18n/*.json", "!../i18n/en.json"]);
