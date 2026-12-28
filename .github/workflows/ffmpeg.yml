@@ -34,7 +34,9 @@ jobs:
     container: ${{ matrix.container }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Tools for Linux
         if: runner.os == 'Linux'
         env:
@@ -51,25 +53,25 @@ jobs:
       - name: Tools for macOS on Intel
         if: runner.os == 'macOS' && runner.arch == 'X64'
         run: |
-          pipx install meson
+          pipx install meson==1.13.1
           curl -fsSLo nasm.zip https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
           echo "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75  nasm.zip" | shasum -a 256 -c
           unzip -q nasm.zip -d "$RUNNER_TEMP"
           rm nasm.zip
           echo "$RUNNER_TEMP/nasm-2.16.03" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/nasm-2.16.03/nasm" -v && ninja --version && pkg-config --version
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ffmpeg-build/download
           key: sources-${{ hashFiles('packaging/ffmpeg/sources.txt') }}
           enableCrossOsArchive: true
       - run: bash packaging/ffmpeg/build.sh ${{ matrix.system }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ffmpeg-${{ matrix.system }}
           path: dist/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.system == 'windows-x86_64'
         with:
           name: sources
@@ -94,8 +96,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ffmpeg-${{ matrix.system }}
           path: dist
@@ -119,8 +123,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: all
       - name: Make the release

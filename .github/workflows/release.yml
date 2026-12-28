@@ -2,13 +2,14 @@ name: Release
 
 # A version tag makes a draft release, which someone then reviews and publishes by hand.
 # Running it from the Actions page only builds the installers, to try them.
+# Actions are named by commit, because a tag can be moved and these steps see the key that signs updates.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -27,13 +28,18 @@ jobs:
           - os: ubuntu-22.04
             system: linux
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
           targets: ${{ matrix.system == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install system libraries
         if: matrix.system == 'linux'
         run: >
@@ -42,14 +48,14 @@ jobs:
           patchelf rpm xdg-utils
       - run: bun install --frozen-lockfile
         working-directory: ui
-      - uses: tauri-apps/tauri-action@v1
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: app
-          tauriScript: bunx @tauri-apps/cli@2
+          tauriScript: bunx @tauri-apps/cli@2.13.1
           args: --config ../packaging/${{ matrix.system }}.json ${{ matrix.args }}
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: ${{ github.ref_type == 'tag' && format('Snapclutch {0}', github.ref_name) || '' }}
@@ -60,7 +66,7 @@ jobs:
       - name: Pack the portable version
         if: matrix.system == 'windows'
         run: bun packaging/portable.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.system == 'windows' && github.ref_type != 'tag'
         with:
           name: portable
