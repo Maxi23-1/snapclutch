@@ -3,6 +3,7 @@
 
 use super::screen::Bitmap;
 use crate::{area::Rect, tone::Tone};
+use std::time::{Duration, Instant};
 use windows::{
     core::{Interface, Result},
     Win32::{
@@ -152,19 +153,22 @@ impl Wide {
     }
 }
 
-/// The first answer can be about the pointer only and have an empty picture.
+/// Answers can be about the pointer only and have an empty picture, and while it moves there are many of them.
 unsafe fn first_picture(duplication: &IDXGIOutputDuplication) -> Result<ID3D11Texture2D> {
-    let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
-    let mut frame = None;
-    duplication.AcquireNextFrame(PATIENCE_MS, &mut info, &mut frame)?;
-    if info.LastPresentTime == 0 {
-        // Nothing may move any more, and then the empty one was all there is.
-        let empty = frame.take();
-        duplication.ReleaseFrame()?;
-        drop(empty);
+    let until = Instant::now() + Duration::from_millis(2 * u64::from(PATIENCE_MS));
+    loop {
+        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+        let mut frame = None;
         duplication.AcquireNextFrame(PATIENCE_MS, &mut info, &mut frame)?;
+        if info.LastPresentTime != 0 {
+            return frame.ok_or(E_FAIL)?.cast();
+        }
+        duplication.ReleaseFrame()?;
+        if Instant::now() > until {
+            // Colors that are too bright are better than a black picture.
+            return Err(E_FAIL.into());
+        }
     }
-    frame.ok_or(E_FAIL)?.cast()
 }
 
 /// A picture in the memory of the graphics card, as it can be read. A number instead of a pointer, because several

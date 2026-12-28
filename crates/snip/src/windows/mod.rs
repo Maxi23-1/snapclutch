@@ -78,6 +78,13 @@ fn inside(window: u64) -> Option<Rect> {
     }
 }
 
+pub fn is_covered(window: u64) -> bool {
+    use_real_pixels();
+    let handle = window as usize as HWND;
+    let is_in_front = unsafe { GetForegroundWindow() } == handle;
+    !is_in_front && inside(window).is_some_and(|inside| windows_below::is_covered(handle, inside))
+}
+
 pub fn shoot(shot: Shot) -> io::Result<Snip> {
     use_real_pixels();
     let monitors = monitors();

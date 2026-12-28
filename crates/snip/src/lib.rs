@@ -160,6 +160,13 @@ pub fn is_special_screen() -> bool {
     system::is_special_screen()
 }
 
+/// Something else is in front of a window, so that a picture of the screen does not show it. A recorder of the window
+/// still sees it.
+#[cfg(windows)]
+pub fn is_covered(window: u64) -> bool {
+    system::is_covered(window)
+}
+
 /// Puts a picture on the clipboard, in the forms that programs understand: PNG and a bitmap. `png` is the same picture.
 pub fn copy(picture: &Picture, png: &[u8]) -> io::Result<()> {
     system::copy(picture, png)

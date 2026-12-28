@@ -27,6 +27,39 @@ pub fn all() -> Vec<Rect> {
     found
 }
 
+/// Whether other windows are in front of a part of one. `inside` is where it is.
+pub fn is_covered(window: HWND, inside: Rect) -> bool {
+    struct Search {
+        window: HWND,
+        inside: Rect,
+        is_covered: bool,
+    }
+    unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
+        let search = &mut *(search as *mut Search);
+        if window == search.window {
+            return 0;
+        }
+        let covers = |place: Rect| hides(&place, &search.inside);
+        search.is_covered = place(window).is_some_and(covers);
+        // The first one is enough.
+        i32::from(!search.is_covered)
+    }
+    let mut search = Search {
+        window,
+        inside,
+        is_covered: false,
+    };
+    unsafe { EnumWindows(Some(look), &mut search as *mut _ as LPARAM) };
+    search.is_covered
+}
+
+/// Whether a window over another one takes enough of it to spoil a picture. The edge of a neighbour does not.
+fn hides(place: &Rect, inside: &Rect) -> bool {
+    let common = place.common(inside);
+    let area = |rect: &Rect| i64::from(rect.width()) * i64::from(rect.height());
+    !common.is_empty() && area(&common) * 100 > area(inside)
+}
+
 /// Without the invisible border that windows are held at. `None` if the user cannot see or click it.
 unsafe fn place(window: HWND) -> Option<Rect> {
     if IsWindowVisible(window) == 0 || IsIconic(window) != 0 {
@@ -69,4 +102,17 @@ unsafe fn place(window: HWND) -> Option<Rect> {
     }
     let place = rect(bounds);
     (place.width() >= SMALLEST && place.height() >= SMALLEST).then_some(place)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_neighbour_does_not_cover_a_window() {
+        let inside = Rect::new(0, 0, 1000, 1000);
+        assert!(hides(&Rect::new(-500, 200, 300, 900), &inside));
+        assert!(!hides(&Rect::new(998, 0, 2000, 1000), &inside));
+        assert!(!hides(&Rect::new(1000, 0, 2000, 1000), &inside));
+    }
 }

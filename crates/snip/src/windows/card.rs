@@ -164,6 +164,8 @@ struct Shown<'a> {
     bitmap: Bitmap,
     small: crate::Picture,
     hovered: Option<Part>,
+    /// Where the button of the mouse went down.
+    pressed: Option<Part>,
     words: Font,
     icons: Font,
     scale: f32,
@@ -197,6 +199,7 @@ impl<'a> Shown<'a> {
             ),
             layout,
             hovered: None,
+            pressed: None,
             words: Font::words(12.0 * scale),
             icons: Font::icons(15.0 * scale),
             scale,
@@ -260,9 +263,11 @@ impl<'a> Shown<'a> {
                     end = Instant::now() + SHOWN_AGAIN;
                     wake(Duration::ZERO);
                 }
-                WM_LBUTTONDOWN
-                    if self.layout.part(place_of(message.lParam)) == Some(Part::Picture) =>
-                {
+                WM_LBUTTONDOWN => {
+                    self.pressed = self.layout.part(place_of(message.lParam));
+                    if self.pressed != Some(Part::Picture) {
+                        continue;
+                    }
                     let mut at: POINT = unsafe { std::mem::zeroed() };
                     unsafe { GetCursorPos(&mut at) };
                     // Waits until it is clear whether this is a click.
@@ -281,7 +286,7 @@ impl<'a> Shown<'a> {
                     end = Instant::now() + SHOWN_AGAIN;
                     wake(Duration::ZERO);
                 }
-                WM_LBUTTONUP => match self.layout.part(place_of(message.lParam)) {
+                WM_LBUTTONUP => match self.clicked(place_of(message.lParam)) {
                     Some(Part::Open) => return Ok(Some(Choice::Open)),
                     Some(Part::Edit) => return Ok(Some(Choice::Edit)),
                     Some(Part::Delete) => return Ok(Some(Choice::Delete)),
@@ -298,6 +303,13 @@ impl<'a> Shown<'a> {
             }
         }
         Ok(None)
+    }
+
+    /// The part under the pointer, if the button also went down there. The card appears by itself, and whoever holds
+    /// the button in a game at that moment must not delete a clip by letting go.
+    fn clicked(&mut self, at: Point) -> Option<Part> {
+        let pressed = self.pressed.take();
+        self.layout.part(at).filter(|part| pressed == Some(*part))
     }
 
     fn draw(&mut self) {
@@ -392,6 +404,31 @@ mod tests {
                 assert_eq!(layout.buttons[0].is_empty(), !is_video);
             }
         }
+    }
+
+    #[test]
+    fn letting_go_of_a_button_pressed_elsewhere_is_no_click() {
+        let picture = crate::Picture {
+            width: 64,
+            height: 36,
+            pixels: vec![0; 64 * 36 * 4],
+            has_alpha: false,
+        };
+        let card = Card {
+            length: None,
+            picture,
+            file: Default::default(),
+            near: Rect::default(),
+        };
+        let look = crate::Look::example();
+        let mut shown = Shown::new(&look, &card, Layout::new(64, 36, false, 1.0), 1.0).unwrap();
+        let delete = shown.layout.buttons[3].middle();
+        assert_eq!(shown.clicked(delete), None);
+        shown.pressed = Some(Part::Close);
+        assert_eq!(shown.clicked(delete), None);
+        shown.pressed = Some(Part::Delete);
+        assert_eq!(shown.clicked(delete), Some(Part::Delete));
+        assert_eq!(shown.clicked(delete), None);
     }
 
     #[test]
