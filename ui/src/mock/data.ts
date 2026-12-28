@@ -135,6 +135,7 @@ export const settings: Settings = {
   startWithSystem: true,
   startHidden: true,
   closeToTray: true,
+  keepWindowReady: false,
   checkUpdates: true,
   mode: "games",
   record: {

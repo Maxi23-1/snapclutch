@@ -19,7 +19,7 @@ export const SECTIONS: { id: Section; group: Group; icon: IconName; settings: Se
   { id: "storage", group: "clips", icon: "storage", settings: ["clipsFolder", "folderPerGame", "fileName", "storageLimit", "cache"] },
   { id: "sharing", group: "clips", icon: "share", settings: ["targetMb", "presets", "effort", "floor", "margin", "exportCodec", "copyWhenDone"] },
   { id: "appearance", group: "app", icon: "palette", settings: ["theme", "accent", "scale", "roundness", "compact", "animations"] },
-  { id: "system", group: "app", icon: "power", settings: ["language", "startWithSystem", "startHidden", "closeToTray", "checkUpdates"] },
+  { id: "system", group: "app", icon: "power", settings: ["language", "startWithSystem", "startHidden", "closeToTray", "keepWindowReady", "checkUpdates"] },
   { id: "about", group: "app", icon: "info", settings: ["version", "hardware", "tours"] },
 ];
 

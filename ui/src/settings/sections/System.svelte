@@ -9,7 +9,7 @@
 
   let { settings }: { settings: Settings } = $props();
   const languages = $derived([{ value: null as string | null, label: t("language.system") }, ...Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))]);
-  const SWITCHES = ["startWithSystem", "startHidden", "closeToTray", "checkUpdates"] as const;
+  const SWITCHES = ["startWithSystem", "startHidden", "closeToTray", "keepWindowReady", "checkUpdates"] as const;
 </script>
 
 <Card>
@@ -17,6 +17,6 @@
 </Card>
 <Card>
   {#each SWITCHES as id (id)}
-    <Row {id}><Toggle on={settings[id]} disabled={id === "startHidden" && !settings.startWithSystem} label={t(`set.${id}`)} onchange={(on) => saveSettings({ [id]: on })} /></Row>
+    <Row {id}><Toggle on={settings[id]} disabled={(id === "startHidden" && !settings.startWithSystem) || (id === "keepWindowReady" && !settings.closeToTray)} label={t(`set.${id}`)} onchange={(on) => saveSettings({ [id]: on })} /></Row>
   {/each}
 </Card>

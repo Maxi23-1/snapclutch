@@ -5,7 +5,7 @@
   import TipHost from "./components/TipHost.svelte";
   import Toasts from "./components/Toasts.svelte";
   import { editPicture, importFiles, openClip } from "./lib/actions";
-  import { listen, onFileDrop } from "./lib/bridge";
+  import { call, listen, onFileDrop } from "./lib/bridge";
   import { isDraggingOut } from "./lib/drag.svelte";
   import { t, tn } from "./lib/i18n.svelte";
   import { commandKey, isTyping } from "./lib/keys";
@@ -33,7 +33,10 @@
   let dropping = $state(false);
 
   onMount(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => mark("first picture")));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      mark("first picture");
+      call("page_drawn").catch(() => {});
+    }));
     listen("editImage", ({ id }) => editPicture(id));
     listen("clips", ({ added }) => {
       const recording = added.find((clip) => clip.kind === "recording" && clip.markers.length);

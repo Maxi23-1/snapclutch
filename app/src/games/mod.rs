@@ -199,6 +199,9 @@ impl App {
     }
 
     fn game_changed(&self) {
+        if self.games.playing().is_some() {
+            self.let_window_go();
+        }
         self.look_at_recording();
         self.refresh_voice();
         self.refresh_detectors();

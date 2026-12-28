@@ -265,6 +265,8 @@ pub struct Settings {
     pub start_with_system: bool,
     pub start_hidden: bool,
     pub close_to_tray: bool,
+    /// Hide a closed window instead of ending it, so that it opens at once. A game that runs gets the memory anyway.
+    pub keep_window_ready: bool,
     pub check_updates: bool,
 
     pub mode: RecordMode,
@@ -351,6 +353,7 @@ impl Default for Settings {
             start_with_system: true,
             start_hidden: true,
             close_to_tray: true,
+            keep_window_ready: false,
             check_updates: true,
             mode: RecordMode::Games,
             record: RecordSettings::default(),

@@ -48,6 +48,13 @@ pub fn browser_process(window: &WebviewWindow, found: impl FnOnce(u32) + Send + 
     });
 }
 
+/// A page that cannot be seen draws nothing and stops its videos.
+pub fn set_visible(window: &WebviewWindow, on: bool) {
+    let _ = window.with_webview(move |webview| unsafe {
+        let _ = webview.controller().SetIsVisible(on);
+    });
+}
+
 /// Asks the browser to give back what it can while nobody looks.
 pub fn save_memory(window: &WebviewWindow, on: bool) {
     let level = if on {

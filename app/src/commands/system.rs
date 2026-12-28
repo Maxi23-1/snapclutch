@@ -78,6 +78,11 @@ pub async fn start(handle: AppHandle) -> Result<Start> {
 }
 
 #[command]
+pub fn page_drawn(app: Snapclutch) {
+    app.page_is_drawn();
+}
+
+#[command]
 pub async fn set_settings(handle: AppHandle, settings: Settings) -> Result<()> {
     slowly(handle, move |app| app.set_settings(settings)).await
 }
