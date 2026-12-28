@@ -5,6 +5,9 @@ use snapclutch_dsp::EffectConfig;
 
 /// Longest project, in seconds.
 const LONGEST: f64 = 3.0 * 3600.0;
+/// Seconds into a recording that a clip can begin at. Recordings may be far longer than a project, and a clip
+/// that began elsewhere would no longer fit its picture.
+const LATEST: f64 = 1e7;
 const MOST_TRACKS: usize = 32;
 const MOST_CLIPS: usize = 2000;
 
@@ -199,13 +202,14 @@ impl Project {
     /// Puts numbers that would break the mixer back into range. The window sends projects and they
     /// are read from disk, so neither is taken at its word.
     pub fn tidy(&mut self) {
-        let time = |value: &mut f64, least: f64| {
+        let within = |value: &mut f64, most: f64| {
             *value = if value.is_finite() {
-                value.clamp(least, LONGEST)
+                value.clamp(0.0, most)
             } else {
-                least
+                0.0
             };
         };
+        let time = |value: &mut f64| within(value, LONGEST);
         let level = |value: &mut f32| {
             *value = if value.is_finite() {
                 value.clamp(0.0, 10.0)
@@ -227,11 +231,11 @@ impl Project {
             };
             track.clips.truncate(MOST_CLIPS);
             for clip in &mut track.clips {
-                time(&mut clip.start, 0.0);
-                time(&mut clip.length, 0.0);
-                time(&mut clip.from, 0.0);
-                time(&mut clip.fade_in, 0.0);
-                time(&mut clip.fade_out, 0.0);
+                time(&mut clip.start);
+                time(&mut clip.length);
+                within(&mut clip.from, LATEST);
+                time(&mut clip.fade_in);
+                time(&mut clip.fade_out);
                 clip.fade_in = clip.fade_in.min(clip.length);
                 clip.fade_out = clip.fade_out.min(clip.length);
                 level(&mut clip.gain);
@@ -246,7 +250,7 @@ impl Project {
                     0.0
                 };
                 for point in &mut clip.points {
-                    time(&mut point.0, 0.0);
+                    time(&mut point.0);
                     level(&mut point.1);
                 }
                 clip.points.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -321,6 +325,20 @@ mod tests {
             ..clip
         };
         assert!(backwards(clip(0.0, 1.0, 4.0)).runs_into(&backwards(clip(1.0, 1.0, 2.0))));
+    }
+
+    #[test]
+    fn the_end_of_a_very_long_recording_stays_in_place() {
+        let hours = |hours: f64| hours * 3600.0;
+        let mut project = Project::default();
+        let clips = [4.5, f64::INFINITY, -1.0].map(|from| clip(0.0, 10.0, hours(from)));
+        project.tracks.push(Track {
+            clips: clips.into(),
+            ..Track::default()
+        });
+        project.tidy();
+        let from: Vec<_> = project.tracks[0].clips.iter().map(|it| it.from).collect();
+        assert_eq!(from, [hours(4.5), 0.0, 0.0]);
     }
 
     #[test]

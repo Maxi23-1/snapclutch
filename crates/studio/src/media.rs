@@ -8,13 +8,13 @@ use crate::{
 use snapclutch_dsp::{render_clip, ClipEdit};
 use snapclutch_playback::Decoder;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::{self, File},
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicI64, Ordering::*},
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
     },
     time::{Duration, SystemTime},
 };
@@ -299,6 +299,22 @@ impl Writer {
 pub struct Store {
     folder: PathBuf,
     open: Mutex<HashMap<String, Arc<Pcm>>>,
+    /// Names that somebody writes at the moment.
+    writing: Mutex<HashSet<String>>,
+    written: Condvar,
+}
+
+/// The right to write a recording. Two at once would spoil each other's file.
+struct Turn<'a> {
+    store: &'a Store,
+    name: &'a str,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        lock(&self.store.writing).remove(self.name);
+        self.store.written.notify_all();
+    }
 }
 
 impl Store {
@@ -307,6 +323,8 @@ impl Store {
         Ok(Self {
             folder,
             open: Mutex::default(),
+            writing: Mutex::default(),
+            written: Condvar::new(),
         })
     }
 
@@ -341,12 +359,31 @@ impl Store {
         fs::read(self.path(name).with_extension("peaks"))
     }
 
-    /// Stores what `fill` writes. If it fails, nothing is left behind.
+    /// Waits until nobody else writes this recording. Also says whether somebody did.
+    fn turn<'a>(&'a self, name: &'a str) -> (Turn<'a>, bool) {
+        let mut writing = lock(&self.writing);
+        let mut waited = false;
+        while !writing.insert(name.to_owned()) {
+            waited = true;
+            writing = self
+                .written
+                .wait(writing)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        (Turn { store: self, name }, waited)
+    }
+
+    /// Stores what `fill` writes. If it fails, nothing is left behind. If another thread is writing the same
+    /// recording already, this waits for it and takes what it made.
     pub fn write(
         &self,
         name: &str,
         fill: impl FnOnce(&mut Writer) -> io::Result<()>,
     ) -> io::Result<Arc<Pcm>> {
+        let (_turn, waited) = self.turn(name);
+        if let Some(pcm) = self.get(name).filter(|_| waited) {
+            return Ok(pcm);
+        }
         let mut writer = Writer::new(self.path(name))?;
         let (unfinished, pcm) = (writer.unfinished.clone(), writer.pcm.clone());
         lock(&self.open).insert(name.to_owned(), pcm.clone());
@@ -644,6 +681,50 @@ pub(crate) mod tests {
             .is_err());
         assert!(store.get("a").is_none());
         assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn two_who_need_the_same_recording_share_it() {
+        let folder = Folder::new("both");
+        let store = Store::new(folder.0.clone()).unwrap();
+        let second = vec![[0.25; 2]; 48_000];
+        // The editor still decodes what the export has just asked for.
+        let (begun, has_begun) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let editor = scope.spawn(|| {
+                store.write("a", |writer| {
+                    writer.push(&second)?;
+                    begun.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(200));
+                    writer.push(&second)
+                })
+            });
+            has_begun.recv().unwrap();
+            let export = store.write("a", |writer| writer.push(&second));
+            assert_eq!(export.unwrap().frames(), 96_000);
+            assert_eq!(editor.join().unwrap().unwrap().frames(), 96_000);
+        });
+        let mut out = [[0.0; 2]; 2];
+        store.get("a").unwrap().read(90_000, &mut out);
+        assert_eq!(out, [[0.25; 2]; 2]);
+        assert_eq!(store.overview("a").unwrap().len(), 375 * 3);
+
+        // If the first one gives up, the next does it.
+        let (begun, has_begun) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let written = store.write("b", |_| {
+                    begun.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(100));
+                    Err(io::ErrorKind::Interrupted.into())
+                });
+                assert!(written.is_err());
+            });
+            has_begun.recv().unwrap();
+            let export = store.write("b", |writer| writer.push(&second));
+            assert_eq!(export.unwrap().frames(), 48_000);
+        });
+        assert!(store.get("b").is_some());
     }
 
     #[test]
