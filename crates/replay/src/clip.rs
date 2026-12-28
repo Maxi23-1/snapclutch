@@ -173,7 +173,11 @@ impl Source<'_> {
                 at += data.len() as u64;
             }
         }
-        file.flush().map_err(Problem::Writing)
+        file.flush().map_err(Problem::Writing)?;
+        // Games crash whole computers, and then a clip that was only in the cache would be full of zeros. Some
+        // network drives cannot do this.
+        let _ = file.get_ref().sync_data();
+        Ok(())
     }
 }
 

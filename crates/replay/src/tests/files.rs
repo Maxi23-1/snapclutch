@@ -410,3 +410,17 @@ fn an_empty_recording_leaves_no_file() {
     assert!(folder.files().is_empty());
     assert!(Mp4Writer::create(&path, &streams[1..]).is_err());
 }
+
+#[test]
+fn a_disk_that_was_full_from_the_start_keeps_no_file() {
+    let folder = Folder::new("full");
+    let (streams, packets) = recording(Codec::H264, 3);
+    let path = folder.0.join("recording.mp4");
+    let mut writer = Mp4Writer::create(&path, &streams).unwrap();
+    writer.settle(true);
+    for packet in &packets {
+        let _ = writer.write(&packet.packet());
+    }
+    assert!(writer.finish().is_err());
+    assert!(folder.files().is_empty());
+}

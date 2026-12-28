@@ -34,6 +34,9 @@ const WAITING: u64 = 256 << 20;
 /// How often the system is asked to really write, for the case of a power cut.
 const SYNC: Duration = Duration::from_secs(10);
 
+/// Written batches that are kept for their memory. After a disk was slow there can be a lot of them.
+const SPARE: usize = 2;
+
 /// Writes a long recording. The file can be played at any moment, even after a crash.
 ///
 /// While it is recorded, the file is a row of fragments, each complete in itself. At the end an index of
@@ -45,7 +48,6 @@ const SYNC: Duration = Duration::from_secs(10);
 ///
 /// Dropping it without [`Self::finish`] completes the file later and without the last fragment.
 pub struct Mp4Writer {
-    path: PathBuf,
     codec: snapclutch_core::Codec,
     streams: Arc<[StreamInfo]>,
     headers: Option<Arc<Headers>>,
@@ -158,7 +160,6 @@ impl Mp4Writer {
         let thread = std::thread::Builder::new().name("recording file".into());
         let thread = thread.spawn(move || output.run(batches))?;
         Ok(Self {
-            path: path.to_owned(),
             codec: *codec,
             headers: Headers::find(*codec, headers).map(Arc::new),
             streams,
@@ -313,17 +314,10 @@ impl Mp4Writer {
             self.send(None);
         }
         self.to_disk = None;
-        let result = match self.thread.take().map(|t| t.join()) {
+        match self.thread.take().map(|t| t.join()) {
             Some(Ok(result)) => result,
             _ => Err(io::Error::other("the thread that writes the file is gone")),
-        };
-        if result.is_err() {
-            // Without a single picture there is nothing to keep.
-            if self.start.is_none() {
-                let _ = std::fs::remove_file(&self.path);
-            }
         }
-        result
     }
 }
 
@@ -359,10 +353,17 @@ impl Output {
                 }
             }
             batch.clear();
-            self.shared.empty.lock().unwrap().push(batch);
+            let mut empty = self.shared.empty.lock().unwrap();
+            if empty.len() < SPARE {
+                empty.push(batch);
+            }
+            drop(empty);
             self.shared.waiting.fetch_sub(bytes, Ordering::Relaxed);
         }
         if self.fragments == 0 {
+            // Without a single picture there is nothing to keep.
+            drop(self.file);
+            let _ = std::fs::remove_file(&self.path);
             let nothing = || io::Error::new(io::ErrorKind::InvalidData, "nothing was recorded yet");
             return Err(failed.unwrap_or_else(nothing));
         }
@@ -412,7 +413,8 @@ impl Output {
         self.len = at;
         self.fragments += 1;
         if self.synced.elapsed() >= SYNC {
-            self.file.sync_data()?;
+            // Some network drives cannot do this, and the recording is worth more than the precaution.
+            let _ = self.file.sync_data();
             self.synced = Instant::now();
         }
         Ok(())
@@ -497,7 +499,9 @@ impl Output {
         data.u64(self.len - self.free_at);
         self.file.seek(SeekFrom::Start(self.free_at))?;
         self.file.write_all(&data.0)?;
-        self.file.sync_data()
+        // From here on the file needs its index, so there is no way back.
+        let _ = self.file.sync_data();
+        Ok(())
     }
 }
 
