@@ -105,8 +105,9 @@ while a game fills the screen.
 
 **macOS.** Allow Snapclutch under *Privacy & Security → Screen & System Audio Recording* and start it again, and
 allow the microphone when asked. Since macOS 15 the system asks again from time to time. A signed build also needs
-the entitlement `com.apple.security.device.audio-input`, or macOS refuses the microphone without asking; the
-project does not have a file for entitlements yet.
+the entitlement `com.apple.security.device.audio-input`, or macOS refuses the microphone without asking. It is in
+`packaging/macos/entitlements.plist`. The builds are signed without a certificate of Apple and not notarised, so macOS
+refuses to open them until the user allows it under *Privacy & Security*.
 
 **Linux.** Install gpu-screen-recorder. If it is missing, the recorder says how for the system it runs on. The
 Flatpak of it is found too.

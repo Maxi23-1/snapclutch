@@ -2,7 +2,7 @@
 
 Snapclutch is a small recorder with a window that only exists while you look at it. The recorder is Rust and
 talks to the system directly. The window (Tauri 2 and Svelte 5, on the web view that the system already has) is
-destroyed when you close it, and the browser engine goes with it.
+destroyed a minute after you close it, or at once for a game, and the browser engine goes with it.
 
 ```
 app              Tauri shell: tray, hotkeys, library, settings, jobs, commands, the `snap` protocol
