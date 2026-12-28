@@ -7,7 +7,7 @@ use snapclutch_studio::Track as SoundTrack;
 use std::collections::HashSet;
 
 /// Longest project, in seconds. The same as in the sound editor.
-const LONGEST: f64 = 3.0 * 3600.0;
+const LONGEST: f64 = 12.0 * 3600.0;
 const MOST_TRACKS: usize = 32;
 const MOST_CLIPS: usize = 2000;
 const MOST_EFFECTS: usize = 32;

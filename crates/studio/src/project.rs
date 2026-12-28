@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use snapclutch_dsp::EffectConfig;
 
 /// Longest project, in seconds.
-const LONGEST: f64 = 3.0 * 3600.0;
+const LONGEST: f64 = 12.0 * 3600.0;
 /// Seconds into a recording that a clip can begin at. Recordings may be far longer than a project, and a clip
 /// that began elsewhere would no longer fit its picture.
 const LATEST: f64 = 1e7;

@@ -284,6 +284,7 @@ impl Project {
                 id: MEDIA.into(),
                 name: clip.title.clone(),
                 path: clip.path.clone(),
+                clip: Some(clip.id.clone()),
                 kind: if is_still { "image" } else { "video" }.into(),
                 duration: clip.duration,
                 width: clip.width,

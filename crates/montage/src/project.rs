@@ -223,6 +223,8 @@ pub struct Media {
     pub id: String,
     pub name: String,
     pub path: std::path::PathBuf,
+    /// The library clip that it is the file of, so that it is found again after it moved.
+    pub clip: Option<String>,
     /// `video`, `image` or `audio`.
     pub kind: String,
     pub duration: f64,
