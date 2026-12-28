@@ -667,7 +667,8 @@ fn samples_are_only_looked_at_once() {
         let plan = fit::plan_samples(&ffmpeg(), &samples, target, &settings, &none).unwrap();
         println!("{target} MB: {:?} {plan:?}", start.elapsed());
         assert!(index == 0 || start.elapsed().as_millis() < 100);
-        assert!(plan.quality >= last, "{target} MB");
+        // A little can go into a larger picture instead.
+        assert!(plan.quality >= last - 3.0, "{target} MB");
         last = plan.quality;
     }
     assert!(last > 90.0);

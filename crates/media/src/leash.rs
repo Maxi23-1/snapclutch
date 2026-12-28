@@ -143,10 +143,11 @@ mod tests {
             let work = format!("sleep 2; echo done >'{}'", file.display());
             ("/bin/sh", vec!["-c".to_owned(), work])
         };
+        let shell = PathBuf::from(shell);
         let mut command = Command::new(&shell);
         command.args(arguments).stdin(Stdio::null());
         command.stdout(Stdio::null()).stderr(Stdio::piped());
-        (shell.into(), command)
+        (shell, command)
     }
 
     /// This starts itself a second time, as the program that gets killed.
