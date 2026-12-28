@@ -9,7 +9,8 @@ use super::{
     windows_below,
 };
 use crate::{
-    area::{Drag, Point, Rect, Release},
+    area::{Point, Rect},
+    drag::{Drag, Release},
     paint::{dim, Canvas, Color, CARD, QUIET, TEXT},
     picture::Picture,
     Look, Mode, Outcome, Part, Snip,

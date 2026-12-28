@@ -7,6 +7,8 @@ mod area;
 mod picture;
 
 #[cfg(any(windows, test))]
+mod drag;
+#[cfg(any(windows, test))]
 mod paint;
 #[cfg(any(windows, test))]
 mod tone;
