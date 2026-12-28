@@ -35,6 +35,7 @@ export const ACTIONS: Record<Action, Sign> = {
   bookmark: { icon: "marker", colour: "--marker" },
   screenshot: { icon: "screenshot", colour: "--shot" },
   snip: { icon: "snip", colour: "--shot" },
+  snipVideo: { icon: "snipVideo", colour: "--recording" },
   toggleReplay: { icon: "replay", colour: "--clip" },
   toggleMic: { icon: "mic", colour: "--mic" },
   openWindow: { icon: "library", colour: "--dim" },

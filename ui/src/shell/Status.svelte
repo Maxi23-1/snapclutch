@@ -29,17 +29,20 @@
     swept = performance.now();
     untrack(() => sweep++);
   });
-  /** Without the replay there is only the recording that was started by hand. */
-  const alone = $derived(recording && !now.active);
+  /** A part of the screen, which no game has anything to do with. */
+  const region = $derived(recording && now.target === "region");
+  /** What counts is the recording that was started by hand, and not how far back the replay reaches. */
+  const alone = $derived(recording && (region || !now.active));
   const mood = $derived(now.problem ? "problem" : now.active || recording ? "on" : now.game || app.settings.mode === "manual" ? "off" : "waiting");
-  const title = $derived((now.active || recording) && now.target === "screen" ? t("status.screen") : (now.game?.name ?? t(mood === "waiting" ? "status.waiting" : app.settings.mode === "manual" ? "status.byHand" : "status.noGame")));
+  const title = $derived(region ? t("status.region") : (now.active || recording) && now.target === "screen" ? t("status.screen") : (now.game?.name ?? t(mood === "waiting" ? "status.waiting" : app.settings.mode === "manual" ? "status.byHand" : "status.noGame")));
   const line = $derived(
     mood === "problem" ? t("status.problem") : alone ? `${t(stats?.paused ? "status.paused" : "status.recording")} ${clock(stats?.recording ?? 0)}` : mood === "on" ? t("status.ready", { time: clock(buffered) }) : mood === "off" ? t(app.settings.mode === "manual" ? "status.byHandText" : "status.off") : t("status.waitingText"),
   );
 </script>
 
-<button class={["status", mood]} style={tintOf(now.game?.id)} bind:this={button} data-tour="status" aria-expanded={open} aria-label="{title}. {line}" onclick={() => (open = !open)}>
-  {#if now.game}<GameIcon id={now.game.id} size={30} />
+<button class={["status", mood]} style={tintOf(region ? undefined : now.game?.id)} bind:this={button} data-tour="status" aria-expanded={open} aria-label="{title}. {line}" onclick={() => (open = !open)}>
+  {#if region}<span class="sign region"><Icon name="snipVideo" /></span>
+  {:else if now.game}<GameIcon id={now.game.id} size={30} />
   {:else}<span class="sign"><Icon name={now.target === "screen" ? "system" : "games"} /></span>{/if}
   <span class="words">
     <strong class="cut">{title}</strong>
@@ -105,6 +108,10 @@
     border-radius: var(--r1);
     background: var(--raised);
     color: var(--faint);
+  }
+  .region {
+    background: color-mix(in srgb, var(--recording) 20%, var(--raised));
+    color: var(--recording);
   }
   .words {
     display: grid;

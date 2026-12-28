@@ -1,7 +1,7 @@
 // The Rust side for a browser, only while developing. `?` options in the address choose a situation:
 // clips=10000, state=waiting|recording|paused|problem|off, mode=manual, welcome, theme=light, seen=no, tools=missing, slow
 
-import type { AppError, CaptureStats, Catalog, Commands, Events, FitPlan, GameInfo, Hardware, Job, LibraryClip, Media, Output, Project, ProjectInfo, RecordSettings, Start } from "../lib/api";
+import type { AppError, CaptureStats, Catalog, Commands, Events, FitPlan, GameInfo, Hardware, Job, LibraryClip, Media, Output, Project, ProjectInfo, RecordSettings, Start, Storage } from "../lib/api";
 import type { Order } from "./artist";
 import { documents, fromBase64, imageHits, keep as keepPicture, pictureAt, smaller } from "./images";
 import { SCENE_OF, albums, dice, games, hits, makeClip, makeClips, settings, sources } from "./data";
@@ -61,11 +61,13 @@ count();
 
 const stats: CaptureStats = {
   encoder: "nvenc", codec: "h264", width: 1920, height: 1080, fps: 60, frames: 0, dropped: 0, bitrate: 19_600,
-  buffered: state === "playing" ? 41 : 60, memoryBytes: 0, diskBytes: 0, recording: state === "recording" || state === "paused" ? 134 : null, paused: state === "paused",
+  buffered: state === "playing" ? 41 : 60, memoryBytes: 0, diskBytes: 0, recording: ["recording", "paused", "region"].includes(state) ? 134 : null, paused: state === "paused",
 };
 /** Bookmarks of the running recording. */
 let marks: LibraryClip["markers"] = [];
 let muted = false;
+/** Whether it is a part of the screen that is being recorded. */
+let region = state === "region";
 
 const situation = (): Events["recording"] => {
   const active = replay && state !== "waiting" && state !== "problem";
@@ -73,7 +75,7 @@ const situation = (): Events["recording"] => {
     active,
     problem: state === "problem" ? { kind: "noEncoder" } : null,
     game: state === "waiting" || state === "off" ? null : { id: "blockhaven", name: "Blockhaven" },
-    target: active || stats.recording !== null ? "game" : null,
+    target: region ? "region" : active || stats.recording !== null ? "game" : null,
     micMuted: muted,
     stats: active || stats.recording !== null ? { ...stats } : null,
   };
@@ -89,6 +91,13 @@ setInterval(() => {
   if (stats.recording !== null && !stats.paused) stats.recording += 1;
   emit("stats", stats);
 }, 1000);
+
+/** Disks that something is wrong with. */
+const DISKS: Record<string, Pick<Storage, "freeBytes" | "totalBytes" | "writable">> = {
+  full: { freeBytes: 4.1e9, totalBytes: 931e9, writable: true },
+  locked: { freeBytes: 233e9, totalBytes: 931e9, writable: false },
+  gone: { freeBytes: 0, totalBytes: 0, writable: false },
+};
 
 let levelTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -302,7 +311,10 @@ const answers: Answers = {
       platform: (options.get("platform") as Start["platform"]) ?? "windows", missing: [], toolsReady: options.get("tools") !== "missing", update: null,
     };
   },
-  set_settings: ({ settings }) => void (world = settings),
+  set_settings: ({ settings }) => {
+    if (options.get("disk") === "refused" && settings.clipsFolder !== world.clipsFolder) fail("notAllowed");
+    world = settings;
+  },
   hardware: async ({ test }) => {
     await sleep(test ? 1400 : 60);
     return hardware;
@@ -340,13 +352,14 @@ const answers: Answers = {
     return clip;
   },
   toggle_recording: () => {
-    if (state === "problem") fail("nothingRecorded");
+    if (state === "problem" && !region) fail("nothingRecorded");
     if (stats.recording === null) {
       stats.recording = 0;
       marks = [];
     } else {
-      add({ ...makeClip(`n${nextId++}`, "blockhaven", "recording", Date.now(), Math.max(2, stats.recording), random), markers: marks });
+      add({ ...makeClip(`n${nextId++}`, region ? null : "blockhaven", "recording", Date.now(), Math.max(2, stats.recording), random), markers: marks });
       stats.recording = null;
+      region = false;
     }
     stats.paused = false;
     emit("recording", situation());
@@ -360,8 +373,16 @@ const answers: Answers = {
     if (stats.recording === null) return fail("nothingRecorded");
     marks = [...marks, { at: stats.recording, label }];
   },
-  snip: async () => {
+  snip: async ({ mode }) => {
     await sleep(500);
+    if (mode === "video") {
+      if (stats.recording !== null) return;
+      region = true;
+      stats.recording = 0;
+      stats.paused = false;
+      marks = [];
+      return emit("recording", situation());
+    }
     const clip = makeClip(`n${nextId++}`, "blockhaven", "screenshot", Date.now(), 0, random);
     add(clip);
     emit("editImage", { id: clip.id });
@@ -398,7 +419,7 @@ const answers: Answers = {
   storage: () => ({
     clipsBytes: clips.filter((clip) => !clip.trashed).reduce((sum, clip) => sum + clip.bytes, 0),
     trashBytes: clips.filter((clip) => clip.trashed).reduce((sum, clip) => sum + clip.bytes, 0),
-    cacheBytes: 412e6, freeBytes: 233e9, totalBytes: 931e9, folder: world.clipsFolder ?? "C:\\Users\\You\\Videos\\Snapclutch",
+    cacheBytes: 412e6, ...DISKS[options.get("disk") ?? ""] ?? { freeBytes: 233e9, totalBytes: 931e9, writable: true }, folder: world.clipsFolder ?? "C:\\Users\\You\\Videos\\Snapclutch",
   }),
   clear_cache: () => sleep(300) as never,
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon, { type IconName } from "../components/Icon.svelte";
   import GameIcon from "../components/GameIcon.svelte";
-  import { deleteAlbum, importFiles, newAlbum, renameAlbum } from "../lib/actions";
+  import { deleteAlbum, importFiles, newAlbum, renameAlbum, snip, snipVideo, takeScreenshot } from "../lib/actions";
   import type { Storage } from "../lib/api";
   import { call } from "../lib/bridge";
   import { drag } from "../lib/drag.svelte";
@@ -21,6 +21,13 @@
     ["screenshots", "screenshot", "shelf.screenshots", "--shot"],
     ["exports", "export", "shelf.exports", "--export"],
     ["trash", "trash", "shelf.trash"],
+  ];
+
+  const more = (): MenuItem[] => [
+    { label: t("library.import"), icon: "import", colour: "--import", run: () => void importFiles() },
+    { label: t("shell.screenshot"), icon: "screenshot", colour: "--shot", divided: true, run: () => void takeScreenshot() },
+    { label: t("shell.snip"), icon: "snip", colour: "--shot", run: () => void snip() },
+    { label: t("hotkey.snipVideo"), icon: "snipVideo", colour: "--recording", disabled: app.recording.stats?.recording != null, run: () => void snipVideo() },
   ];
 
   /** Everything is counted in one go, because there may be very many clips. */
@@ -132,7 +139,7 @@
   </div>
 
   <div class="foot">
-    <button class="item" onclick={() => importFiles()}><Icon name="import" /><span class="cut">{t("library.import")}</span></button>
+    <button class="item" aria-haspopup="menu" onclick={(event) => openMenu(event, more)}><Icon name="plus" /><span class="cut">{t("action.add")}</span></button>
     {#if storage}
       <button class="storage" onclick={() => nav.go({ page: "settings", section: "storage" })} aria-label="{t('library.storage')}: {bytes(used)}">
         <span class={["bar", { full: share > 0.92 }]}><i style:transform="scaleX({Math.max(0.01, Math.min(1, share))})"></i></span>

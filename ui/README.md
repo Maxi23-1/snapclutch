@@ -3,7 +3,8 @@
 Svelte 5 with runes, Vite and TypeScript. `bun install`, then:
 
 - `bun run dev` opens the interface in a browser with an invented library (`src/mock`). Options in the address choose
-  a situation: `?clips=10000`, `?state=waiting|recording|paused|problem|off`, `?mode=manual`, `?welcome`, `?theme=light`, `?seen=no`,
+  a situation: `?clips=10000`, `?state=waiting|recording|paused|region|problem|off`, `?mode=manual`,
+  `?disk=full|locked|gone|refused`, `?welcome`, `?theme=light`, `?seen=no`,
   `?tools=missing`, `?jobs`, `?slow`, `?update`, `?compact`, `?accent=4aa3ff`, `?platform=macos`.
 - `bun run check`, `bun run test`, `bun run build`.
 

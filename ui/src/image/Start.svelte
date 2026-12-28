@@ -4,7 +4,7 @@
   import Icon from "../components/Icon.svelte";
   import Num from "../components/Num.svelte";
   import Segments from "../components/Segments.svelte";
-  import { snip, takeScreenshot } from "../lib/actions";
+  import { snip, snipVideo, takeScreenshot } from "../lib/actions";
   import { pickFiles } from "../lib/bridge";
   import { timeOfDay, day } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
@@ -36,6 +36,7 @@
     <div class="ways">
       <button onclick={() => void snip()}><span class="tile" style:--tint="var(--shot)"><Icon name="snip" size={22} /></span><strong>{t("image.start.snip")}</strong><small class="dim">{t("image.start.snipText")}</small></button>
       <button onclick={() => void takeScreenshot()}><span class="tile" style:--tint="var(--shot)"><Icon name="screenshot" size={22} /></span><strong>{t("shell.screenshot")}</strong><small class="dim">{t("image.start.shotText")}</small></button>
+      <button disabled={app.recording.stats?.recording != null} onclick={() => void snipVideo()}><span class="tile" style:--tint="var(--recording)"><Icon name="snipVideo" size={22} /></span><strong>{t("hotkey.snipVideo")}</strong><small class="dim">{t("image.start.videoText")}</small></button>
       <button onclick={() => void studio.openClipboard()}><span class="tile"><Icon name="paste" size={22} /></span><strong>{t("image.start.clipboard")}</strong><small class="dim">{t("image.start.clipboardText")}</small></button>
       <button onclick={open}><span class="tile" style:--tint="var(--import)"><Icon name="folder" size={22} /></span><strong>{t("image.start.file")}</strong><small class="dim">{t("image.start.fileText")}</small></button>
     </div>
@@ -95,7 +96,7 @@
   }
   .ways {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 12px;
     margin-top: 20px;
   }
@@ -107,6 +108,10 @@
     border-radius: var(--r2);
     background: var(--card);
     transition: background var(--quick);
+  }
+  .ways button:disabled {
+    opacity: 0.5;
+    pointer-events: none;
   }
   .ways button:hover {
     background: var(--raised);

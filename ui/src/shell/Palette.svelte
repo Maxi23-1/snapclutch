@@ -3,7 +3,7 @@
   import GameIcon from "../components/GameIcon.svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
   import Keys from "../components/Keys.svelte";
-  import { addMarker, clipSeconds, importFiles, muteMic, openClip, pauseRecording, saveClip, setReplay, snip, takeScreenshot, toggleRecording } from "../lib/actions";
+  import { addMarker, clipSeconds, importFiles, muteMic, openClip, pauseRecording, saveClip, setReplay, snip, snipVideo, takeScreenshot, toggleRecording } from "../lib/actions";
   import { clock, day, shortSpan } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import { commandName } from "../lib/keys";
@@ -56,6 +56,7 @@
         : []),
       { key: "screenshot", group, label: t("shell.screenshot"), icon: "screenshot", colour: "--shot", keys: keyOf("screenshot"), run: () => void takeScreenshot() },
       { key: "snip", group, label: t("shell.snip"), icon: "snip", colour: "--shot", keys: keyOf("snip"), run: () => void snip() },
+      ...(now.stats?.recording == null ? [{ key: "snipVideo", group, label: t("hotkey.snipVideo"), icon: "snipVideo" as const, colour: "--recording", keys: keyOf("snipVideo"), run: () => void snipVideo() }] : []),
       { key: "canvas", group, label: t("palette.canvas"), icon: "brush", run: () => nav.go({ page: "image" }) },
       { key: "replay", group, label: now.active ? t("palette.replayOff") : t("palette.replayOn"), icon: "replay", run: () => void setReplay(!now.active) },
       { key: "mic", group, label: now.micMuted ? t("palette.micOn") : t("palette.micOff"), icon: now.micMuted ? "mic" : "micOff", run: () => void muteMic(!now.micMuted) },

@@ -32,7 +32,9 @@ export async function takeScreenshot() {
 }
 
 /** Opens the tool over the whole screen. What becomes of the picture is up to the settings. */
-export const snip = () => attempt(call("snip"));
+export const snip = () => attempt(call("snip", { mode: "photo" }));
+/** The same tool, and the part that is chosen is recorded until it is stopped like any recording by hand. */
+export const snipVideo = () => attempt(call("snip", { mode: "video" }));
 
 export const pauseRecording = (paused: boolean) => attempt(call("pause_recording", { paused }));
 export async function addMarker() {

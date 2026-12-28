@@ -166,6 +166,7 @@ export const settings: Settings = {
     { action: "screenshot", keys: "F7", gesture: "tap", seconds: null },
     { action: "bookmark", keys: "Alt+F8", gesture: "tap", seconds: null },
     { action: "snip", keys: "Shift+F7", gesture: "tap", seconds: null },
+    { action: "snipVideo", keys: "", gesture: "tap", seconds: null },
   ],
   sound: true,
   soundVolume: 0.6,

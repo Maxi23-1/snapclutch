@@ -5,10 +5,10 @@
   import Shortcut from "../../components/Shortcut.svelte";
   import Toggle from "../../components/Toggle.svelte";
   import type { Action, ScreenshotSettings, Settings } from "../../lib/api";
-  import { snip } from "../../lib/actions";
+  import { snip, snipVideo } from "../../lib/actions";
   import { ACTIONS } from "../../lib/colours";
   import { t } from "../../lib/i18n.svelte";
-  import { saveSettings } from "../../lib/state.svelte";
+  import { app, saveSettings } from "../../lib/state.svelte";
   import Card from "../Card.svelte";
   import Options from "../Options.svelte";
   import Row from "../Row.svelte";
@@ -17,7 +17,7 @@
   const shots = $derived(settings.screenshots);
   const set = (change: Partial<ScreenshotSettings>) => saveSettings({ screenshots: { ...shots, ...change } });
 
-  const KEYS: Action[] = ["screenshot", "snip"];
+  const KEYS: Action[] = ["screenshot", "snip", "snipVideo"];
   function setKeys(action: Action, keys: string) {
     const at = settings.hotkeys.findIndex((one) => one.action === action);
     saveSettings({ hotkeys: at < 0 ? [...settings.hotkeys, { action, keys, gesture: "tap", seconds: null }] : settings.hotkeys.with(at, { ...settings.hotkeys[at], keys }) });
@@ -47,9 +47,23 @@
   <Row id="shotFormat"><Segments value={shots.format} label={t("set.shotFormat")} options={(["png", "jpg", "webp"] as const).map((value) => ({ value, label: value.toUpperCase() }))} onchange={(format) => set({ format })} /></Row>
   <Row id="shotMagnifier"><Toggle on={shots.magnifier} label={t("set.shotMagnifier")} onchange={(magnifier) => set({ magnifier })} /></Row>
 </Card>
-<div><button class="btn" onclick={() => void snip()}><Icon name="snip" />{t("shot.try")}</button></div>
+<div class="try">
+  <button class="btn" onclick={() => void snip()}><Icon name="snip" />{t("shot.try")}</button>
+  <button class="btn" disabled={app.recording.stats?.recording != null} onclick={() => void snipVideo()}><Icon name="snipVideo" />{t("hotkey.snipVideo")}</button>
+  <p class="dim minor">{t("shot.video")}</p>
+</div>
 
 <style>
+  .try {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .try p {
+    flex-basis: 100%;
+    max-width: 64ch;
+    text-wrap: pretty;
+  }
   .keys {
     display: grid;
     gap: 12px;
