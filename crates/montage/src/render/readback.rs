@@ -5,7 +5,13 @@ use super::{
     gpu::GpuError,
 };
 use crate::{Project, Seen};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::{
+    sync::mpsc::{channel, Receiver, Sender},
+    time::Duration,
+};
+
+/// For news about a frame that is ready. It takes a moment only if another thread has it.
+const LONGEST_WAIT: Duration = Duration::from_secs(10);
 
 /// How a frame arrives in memory. The same two as in `snapclutch_media::Pixels`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,11 +196,16 @@ impl Readback {
             .poll(how)
             .map_err(|error| failed(error.to_string()))?;
         renderer.gpu.check()?;
-        match self.mapped.try_recv() {
-            Ok(result) => result.map_err(failed)?,
-            Err(_) if wait => return Err(failed("a finished frame did not arrive".into())),
-            Err(_) => return Ok(None),
-        }
+        let news = if wait {
+            // It is ready, but another export on the same card may be the one that was told, and about to pass it on.
+            let news = self.mapped.recv_timeout(LONGEST_WAIT);
+            news.map_err(|_| failed("a finished frame did not arrive".into()))?
+        } else if let Ok(news) = self.mapped.try_recv() {
+            news
+        } else {
+            return Ok(None);
+        };
+        news.map_err(failed)?;
         Ok(self.under_way.pop_front().map(|(_, slot)| slot))
     }
 
