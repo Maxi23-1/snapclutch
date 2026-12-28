@@ -35,6 +35,7 @@ pub fn register(builder: Builder<Wry>) -> Builder<Wry> {
         system::suspend_hotkeys,
         system::open_link,
         system::quit,
+        system::stay,
         system::check_update,
         system::install_update,
         recording::set_replay,

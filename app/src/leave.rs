@@ -24,6 +24,11 @@ impl Leaving {
         !insists
     }
 
+    /// The user goes on, so the next time is a new question.
+    pub fn answered(&self) {
+        lock(&self.0).take();
+    }
+
     fn is_open(&self, now: Instant) -> bool {
         lock(&self.0).is_some_and(|at| now - at < INSISTS.end)
     }
@@ -81,5 +86,8 @@ mod tests {
         assert!(!leaving.ask(after(5)));
         assert!(leaving.ask(after(6)));
         assert!(!leaving.is_open(after(70)) && leaving.ask(after(70)));
+        // Somebody who said no is asked again, because something else may be lost by then.
+        leaving.answered();
+        assert!(!leaving.is_open(after(75)) && leaving.ask(after(75)));
     }
 }

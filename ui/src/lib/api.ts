@@ -582,6 +582,8 @@ export interface Commands {
   open_link: [{ url: string }, void];
   /** Without another question. */
   quit: [{}, void];
+  /** The user was asked whether to quit, and does not want to. */
+  stay: [{}, void];
   check_update: [{}, { version: string; notes: string } | null];
   install_update: [{}, void];
 }

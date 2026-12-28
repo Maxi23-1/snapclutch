@@ -185,6 +185,12 @@ pub fn quit(app: Snapclutch) {
     app.handle.exit(0);
 }
 
+/// The user was asked and does not want to.
+#[command]
+pub fn stay(app: Snapclutch) {
+    app.leaving.answered();
+}
+
 #[command]
 pub async fn check_update(handle: AppHandle) -> Result<Option<Available>> {
     updates::check(&handle).await

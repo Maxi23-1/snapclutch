@@ -199,6 +199,7 @@ const offerUpdate = ({ version }: { version: string }) =>
 async function askToLeave({ making, unsaved }: Loss) {
   const text = [making ? tn("leave.making", making) : "", unsaved ? t("leave.unsaved") : ""].filter(Boolean).join(" ");
   if (await confirm({ title: t("leave.title"), text, action: t("leave.quit"), danger: true })) attempt(call("quit"));
+  else attempt(call("stay"));
 }
 
 // The beginning ----------------------------------------------------------------------------------------

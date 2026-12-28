@@ -604,6 +604,7 @@ const answers: Answers = {
   },
   install_update: () => {},
   quit: () => {},
+  stay: () => {},
 };
 
 if (options.has("jobs")) {
