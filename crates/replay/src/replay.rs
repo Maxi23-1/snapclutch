@@ -4,7 +4,7 @@ use crate::{
     nal::{Headers, Units},
     pool::{Block, Pool, BLOCK},
     quiet::quietly,
-    ring::{self, Ring},
+    ring::{self, Ring, Slot},
     Limits, Packet, SavedFile, StreamInfo, Time, Usage,
 };
 use std::{
@@ -21,6 +21,10 @@ const LEAD_IN: Time = SECOND / 10;
 
 /// If the sound is this far ahead, the picture stands still, and time goes on without it.
 const STILL: Time = SECOND / 2;
+
+/// Pictures come at least about once a second. If none came for this long, the computer slept, and what was
+/// before that is not part of the last seconds any more.
+const HOLE: Time = 10 * SECOND;
 
 /// How long to leave a disk alone after it failed.
 const RETRY: Duration = Duration::from_secs(30);
@@ -114,9 +118,12 @@ impl Replay {
             let open = state.video.open.entries.first();
             match open {
                 Some(key) if key.pts <= wanted => groups.len(),
-                _ => groups
-                    .partition_point(|g| g.start() <= wanted)
-                    .saturating_sub(1),
+                _ => {
+                    let from = groups.partition_point(|g| g.start() <= wanted);
+                    let from = from.saturating_sub(1);
+                    let is_old = groups.get(from).is_some_and(|g| g.end + HOLE < wanted);
+                    from + (is_old && (from + 1 < groups.len() || open.is_some())) as usize
+                }
             }
         });
         let video = state.video.span(from);
@@ -219,11 +226,11 @@ impl Shared {
         let wanted = state
             .end()
             .saturating_sub((self.limits.seconds as f64 * 1e9) as Time);
-        while state
-            .video
-            .next_start()
-            .is_some_and(|start| start <= wanted)
+        while let (Some(next), Some(front)) = (state.video.next_start(), state.video.groups.front())
         {
+            if next > wanted && front.end + HOLE >= wanted {
+                break;
+            }
             state.video.pop_front();
         }
         while state.memory_bytes() > self.limits.memory_bytes {
@@ -283,22 +290,15 @@ impl Shared {
             let places = state.places(self.limits.seconds, self.high_water());
             drop(state);
 
-            let mut slots = Vec::with_capacity(blocks.len());
-            let result = quietly(|| -> io::Result<Arc<Ring>> {
-                let ring = match ring {
-                    Some(ring) => ring,
-                    None => Ring::create(folder, places)?,
-                };
-                for block in &blocks {
-                    match ring.write(&block.data) {
-                        Ok(slot) => slots.push(slot),
-                        // The first ones arrived, and they count.
-                        Err(_) if !slots.is_empty() => break,
-                        Err(error) => return Err(error),
-                    }
-                }
-                Ok(ring)
-            });
+            let ring = match ring {
+                Some(ring) => Ok(ring),
+                None => quietly(|| Ring::create(folder, places)),
+            };
+            let result = ring.and_then(|ring| Ok((store(&ring, &blocks)?, ring)));
+            let (slots, result) = match result {
+                Ok((slots, ring)) => (slots, Ok(ring)),
+                Err(error) => (Vec::new(), Err(error)),
+            };
 
             state = self.state.lock().unwrap();
             for (block, slot) in blocks.iter().zip(slots) {
@@ -330,6 +330,32 @@ struct Leaving {
     audio: bool,
     number: u64,
     data: Arc<Block>,
+}
+
+/// Writes the blocks and says where they are. If not all fit, these are only the first ones.
+fn store(ring: &Arc<Ring>, blocks: &[Leaving]) -> io::Result<Vec<Slot>> {
+    // Taking and giving back places needs a lock that the capture threads take too.
+    let mut slots = Vec::with_capacity(blocks.len());
+    for _ in blocks {
+        match ring.take() {
+            Ok(slot) => slots.push(slot),
+            Err(_) if !slots.is_empty() => break,
+            Err(error) => return Err(error),
+        }
+    }
+    let mut written = 0;
+    let result = quietly(|| {
+        for (slot, block) in slots.iter().zip(blocks) {
+            slot.write(&block.data)?;
+            written += 1;
+        }
+        Ok(())
+    });
+    slots.truncate(written);
+    match result {
+        Err(error) if slots.is_empty() => Err(error),
+        _ => Ok(slots),
+    }
 }
 
 impl State {

@@ -61,26 +61,17 @@ impl Ring {
         self.places.lock().unwrap().count as u64 * BLOCK as u64
     }
 
-    /// Writes a full block to the next free place.
-    pub fn write(self: &Arc<Self>, block: &[u8]) -> io::Result<Slot> {
-        debug_assert_eq!(block.len(), BLOCK);
-        let slot = self.take()?;
-        #[cfg(test)]
-        if self.broken.writes.load(Ordering::Relaxed) {
-            return Err(io::ErrorKind::StorageFull.into());
-        }
-        write_at(&self.file, block, slot.index as u64 * BLOCK as u64)?;
-        Ok(slot)
-    }
-
-    fn take(self: &Arc<Self>) -> io::Result<Slot> {
+    /// The next free place. Only for the one thread that writes.
+    pub fn take(self: &Arc<Self>) -> io::Result<Slot> {
         let mut places = self.places.lock().unwrap();
         if places.free.is_empty() {
             // The picture became harder to compress, or a snapshot holds on to old places.
-            let more = (places.count / 8).max(16);
-            let count = places.count + more;
-            self.file.set_len(count as u64 * BLOCK as u64)?;
             let old = places.count;
+            let count = old + (old / 8).max(16);
+            // Nobody has to wait for the disk to give back a place.
+            drop(places);
+            self.file.set_len(count as u64 * BLOCK as u64)?;
+            places = self.places.lock().unwrap();
             places.free.extend(old..count);
             places.count = count;
         }
@@ -103,6 +94,16 @@ pub struct Slot {
 }
 
 impl Slot {
+    /// Writes a full block.
+    pub fn write(&self, block: &[u8]) -> io::Result<()> {
+        debug_assert_eq!(block.len(), BLOCK);
+        #[cfg(test)]
+        if self.ring.broken.writes.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
+        write_at(&self.ring.file, block, self.index as u64 * BLOCK as u64)
+    }
+
     /// Fills `block`, which has the size of a block.
     pub fn read(&self, block: &mut [u8]) -> io::Result<()> {
         #[cfg(test)]

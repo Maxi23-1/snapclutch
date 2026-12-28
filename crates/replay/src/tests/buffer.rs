@@ -401,3 +401,25 @@ fn nothing_to_save() {
     assert_eq!(replay.usage().seconds, 0.0);
     assert!(folder.files().is_empty());
 }
+
+#[test]
+fn a_sleep_is_not_part_of_a_clip() {
+    let folder = Folder::new("sleep");
+    let mut feed = feed(15.0, 64, None, 2_000);
+    feed.seconds(20);
+    // The clock of Windows goes on while the computer sleeps.
+    feed.next += 3 * 3600 * FPS;
+    feed.picture(true);
+    let duration = feed.check(&feed.replay.snapshot(None), &folder, feed.next);
+    assert!(duration < 0.1, "{duration}");
+    assert!(feed.replay.usage().seconds < 0.1);
+
+    // A shorter one that still fits into the replay, but not into the clip.
+    feed.next = (feed.next / FPS + 1) * FPS;
+    feed.seconds(2);
+    feed.next += 11 * FPS;
+    feed.seconds(1);
+    let duration = feed.check(&feed.replay.snapshot(Some(1.5)), &folder, feed.next);
+    assert!((duration - 1.0).abs() < 0.01, "{duration}");
+    assert!(feed.replay.usage().seconds > 13.0);
+}
