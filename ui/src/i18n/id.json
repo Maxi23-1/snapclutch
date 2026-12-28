@@ -54,7 +54,7 @@
   "shell.find": "Cari apa saja",
   "shell.minimize": "Perkecil",
   "shell.maximize": "Perbesar",
-  "shell.restore": "Perkecil",
+  "shell.restore": "Pulihkan ukuran",
   "shell.showSide": "Tampilkan daftar",
   "shell.hideSide": "Sembunyikan daftar",
 
@@ -672,7 +672,7 @@
   "set.closeToTray.about": "Jendela yang ditutup mengembalikan memorinya setelah semenit, atau langsung saat game berjalan. Perekamnya sendiri sangat ringan.",
   "set.closeToTray.words": "baki latar belakang keluar tutup tray background quit exit",
   "set.keepWindowReady": "Jaga jendela tertutup tetap siap",
-  "set.keepWindowReady.about": "Lalu jendela langsung terbuka, tapi menahan MEMORI selama tidak ada game yang berjalan.",
+  "set.keepWindowReady.about": "Lalu jendela langsung terbuka, tapi menahan MEMORY selama tidak ada game yang berjalan.",
   "set.keepWindowReady.words": "memori cepat buka mulai lambat memory fast open start slow",
   "set.checkUpdates": "Cari pembaruan",
   "set.checkUpdates.about": "Sehari sekali. Tidak ada yang dipasang tanpa bertanya.",
