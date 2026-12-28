@@ -12,7 +12,7 @@ mod scene;
 mod tidy;
 
 pub use catalog::*;
-pub use export::{Export, Progress};
+pub use export::{Export, Progress, Sample};
 pub use layout::*;
 pub use presets::*;
 pub use project::*;

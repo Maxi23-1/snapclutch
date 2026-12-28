@@ -11,17 +11,31 @@ use base64::{prelude::BASE64_STANDARD, Engine};
 use snapclutch_media::{best_encoder, FitPlan, Output};
 use snapclutch_montage::{
     render::{Gpu, Raster},
-    Export,
+    Export, Project, Sample,
 };
 use std::sync::{Arc, Mutex};
 
-/// The graphics card, kept while the editor is open because it takes a moment to start.
+/// What takes a moment to make, kept while the editor is open.
 #[derive(Default)]
-pub struct Card(Mutex<Option<Arc<Gpu>>>);
+pub struct Card {
+    /// The graphics card.
+    gpu: Mutex<Option<Arc<Gpu>>>,
+    /// For the sizes in the export window.
+    sample: Mutex<Option<Kept>>,
+}
+
+struct Kept {
+    /// Every change makes a new one.
+    project: Arc<Project>,
+    stretch: Stretch,
+    sample: Arc<Sample>,
+}
+
+type Stretch = (Option<f64>, Option<f64>);
 
 impl Card {
     fn get(&self) -> Result<Arc<Gpu>> {
-        let mut card = lock(&self.0);
+        let mut card = lock(&self.gpu);
         // After a crash of the driver only a new one helps.
         if let Some(gpu) = card.as_ref().filter(|gpu| gpu.check().is_ok()) {
             return Ok(gpu.clone());
@@ -32,7 +46,28 @@ impl Card {
     }
 
     pub fn rest(&self) {
-        lock(&self.0).take();
+        lock(&self.gpu).take();
+        lock(&self.sample).take();
+    }
+
+    fn sample(
+        &self,
+        project: &Arc<Project>,
+        stretch: Stretch,
+        make: impl FnOnce() -> Result<Sample>,
+    ) -> Result<Arc<Sample>> {
+        if let Some(kept) = &*lock(&self.sample) {
+            if Arc::ptr_eq(&kept.project, project) && kept.stretch == stretch {
+                return Ok(kept.sample.clone());
+            }
+        }
+        let sample = Arc::new(make()?);
+        *lock(&self.sample) = Some(Kept {
+            project: project.clone(),
+            stretch,
+            sample: sample.clone(),
+        });
+        Ok(sample)
     }
 }
 
@@ -148,7 +183,9 @@ impl App {
                 ffmpeg: &ffmpeg,
                 gpu: &self.editor.gpu.get()?,
             };
-            Ok(export.plan(target_mb, &cancel)?)
+            let card = &self.editor.gpu;
+            let sample = card.sample(&project, (from, to), || Ok(export.sample(&cancel)?))?;
+            Ok(export.plan_with(&sample, target_mb, &cancel)?)
         })
     }
 }

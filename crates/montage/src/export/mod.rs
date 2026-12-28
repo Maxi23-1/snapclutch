@@ -11,8 +11,8 @@ use crate::{render::*, Content, Project, Seen};
 use readers::Readers;
 use snapclutch_core::ExportSettings;
 use snapclutch_media::{
-    fit, Cancel, Done, Encode, EncodeSettings, Ffmpeg, FitPlan, MediaError, Output, Pixels, Rate,
-    Result, Sound,
+    fit, Cancel, Cut, Done, Encode, EncodeSettings, Ffmpeg, FitPlan, MediaError, Output, Pixels,
+    Rate, Result, Sound,
 };
 use snapclutch_studio::Store;
 use std::{
@@ -202,12 +202,29 @@ impl<'a> Export<'a> {
 
     /// What fitting the project into a size would mean.
     pub fn plan(&self, target_mb: f32, cancel: &Cancel) -> Result<FitPlan> {
+        self.plan_with(&self.sample(cancel)?, target_mb, cancel)
+    }
+
+    /// The part of a plan that is the same for all sizes.
+    pub fn sample(&self, cancel: &Cancel) -> Result<Sample> {
         let (from, to) = self.stretch()?;
         let infos = readers::probe_all(self.project, self.ffmpeg)?;
-        if let Some(cut) = plain::as_cut(self.project, from, to, &infos) {
-            return fit::plan(self.ffmpeg, &cut, target_mb, self.settings, cancel);
+        Ok(Sample(
+            match plain::as_cut(self.project, from, to, &infos) {
+                Some(cut) => Kind::Plain(cut),
+                None => self.sampled(from, to, &infos, cancel)?,
+            },
+        ))
+    }
+
+    /// `sample` has to be of the same project and stretch.
+    pub fn plan_with(&self, sample: &Sample, target_mb: f32, cancel: &Cancel) -> Result<FitPlan> {
+        match &sample.0 {
+            Kind::Plain(cut) => fit::plan(self.ffmpeg, cut, target_mb, self.settings, cancel),
+            Kind::Drawn(_, samples) => {
+                fit::plan_samples(self.ffmpeg, samples, target_mb, self.settings, cancel)
+            }
         }
-        self.sampled(target_mb, from, to, &infos, cancel, &mut |_| {})
     }
 
     /// `fit` never keeps more than 60 pictures per second, so drawing more would be for nothing.
@@ -222,13 +239,11 @@ impl<'a> Export<'a> {
     /// Draws only a few short stretches and lets them stand for all of it.
     fn sampled(
         &self,
-        target_mb: f32,
         from: f64,
         to: f64,
         infos: &HashMap<String, snapclutch_media::Info>,
         cancel: &Cancel,
-        progress: &mut dyn FnMut(f32),
-    ) -> Result<FitPlan> {
+    ) -> Result<Kind> {
         let (starts, length) = fit::sample_places(to - from);
         let shape = self.shape_to_fit();
         let places: Vec<_> = starts
@@ -243,13 +258,13 @@ impl<'a> Export<'a> {
             rate: Rate::Intermediate,
             has_sound: false,
         };
-        work.run(&places, &file.0, cancel, progress)?;
+        work.run(&places, &file.0, cancel, &mut |_| {})?;
         let samples = fit::Samples {
             path: file.0.clone(),
             duration: to - from,
             sound: sound::is_heard(self.project, from, to),
         };
-        fit::plan_samples(self.ffmpeg, &samples, target_mb, self.settings, cancel)
+        Ok(Kind::Drawn(file, samples))
     }
 
     /// One good intermediate, drawn once, and everything else is up to `fit`, which knows how to spend bits.
@@ -288,6 +303,19 @@ impl<'a> Export<'a> {
             &mut |share| clock.at(share),
         )
     }
+}
+
+/// What the plans for a project are made from. Its file is gone when this is dropped.
+pub struct Sample(Kind);
+
+enum Kind {
+    /// Nothing is drawn, so the recording itself can be asked.
+    Plain(Cut),
+    /// A few short stretches.
+    Drawn(
+        #[allow(dead_code, reason = "keeps the file")] Temporary,
+        fit::Samples,
+    ),
 }
 
 /// A file that nobody sees and that is gone in the end.
