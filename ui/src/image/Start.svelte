@@ -6,7 +6,7 @@
   import Segments from "../components/Segments.svelte";
   import { snip, snipVideo, takeScreenshot } from "../lib/actions";
   import { pickFiles } from "../lib/bridge";
-  import { timeOfDay, day } from "../lib/format";
+  import { ago, day, timeOfDay } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import { nav } from "../lib/nav.svelte";
   import { pictureOf } from "../lib/pictures";
@@ -22,7 +22,7 @@
   let draft = $state.raw<Draft | null>(null);
   onMount(() => void readDraft().then((found) => (draft = found ?? null)));
 
-  const shots = $derived(app.clips.filter((clip) => clip.trashed === null && clip.kind === "screenshot").slice(0, 12));
+  const shots = $derived(app.clips.filter((clip) => clip.trashed === null && clip.kind === "screenshot").slice(0, 10));
   const create = () => studio.openEmpty(width, height, { white: "#ffffff", dark: "#17181a", none: null }[ground]);
   async function open() {
     const [path] = await pickFiles({ filters: [{ name: t("image.pictures"), extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] }] });
@@ -45,11 +45,20 @@
       <div class="draft"><span class="tile"><Icon name="clock" size={20} /></span><div class="grow"><strong class="cut">{draft.title || t("image.untitled")}</strong><small class="dim">{t("image.draftText", { when: `${day(draft.at)}, ${timeOfDay(draft.at)}` })}</small></div><button class="btn main" onclick={() => void studio.openDraft()}>{t("image.goOn")}</button></div>
     {/if}
 
+    {#if shots.length}
+      <h2>{t("image.recent")}</h2>
+      <ul>
+        {#each shots as clip (clip.id)}
+          <li><button class="card" onclick={() => nav.go({ page: "image", clip: clip.id })}><img src={pictureOf(clip)} alt="" loading="lazy" /><strong class="cut" dir="auto">{clip.title}</strong><small class="dim cut">{ago(clip.created)}</small></button></li>
+        {/each}
+      </ul>
+    {/if}
+
     <h2>{t("image.new")}</h2>
     <form onsubmit={(event) => (event.preventDefault(), create())}>
       <div class="sizes">
         {#each SIZES as [name, w, h] (name)}
-          <button type="button" aria-pressed={width === w && height === h} onclick={() => ((width = w), (height = h))}><i style:aspect-ratio="{w} / {h}" class={{ tall: h > w }}></i><strong>{t(name as "image.new.screen")}</strong><small class="dim num">{w} × {h}</small></button>
+          <button type="button" aria-pressed={width === w && height === h} onclick={() => ((width = w), (height = h))}><i style:aspect-ratio="{w} / {h}" class={{ tall: h > w }}></i><strong>{t(name as "image.new.screen")}</strong><small class="dim num" dir="ltr">{w} × {h}</small></button>
         {/each}
       </div>
       <div class="row">
@@ -58,15 +67,6 @@
         <button class="btn main"><Icon name="plus" size={17} />{t("image.create")}</button>
       </div>
     </form>
-
-    {#if shots.length}
-      <h2>{t("image.recent")}</h2>
-      <ul>
-        {#each shots as clip (clip.id)}
-          <li><button class="card" onclick={() => nav.go({ page: "image", clip: clip.id })}><img src={pictureOf(clip)} alt="" loading="lazy" /><strong class="cut" dir="auto">{clip.title}</strong><small class="dim">{day(clip.created)}, {timeOfDay(clip.created)}</small></button></li>
-        {/each}
-      </ul>
-    {/if}
   </div>
 </section>
 
@@ -96,7 +96,7 @@
   }
   .ways {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
     gap: 12px;
     margin-top: 20px;
   }

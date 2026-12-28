@@ -28,6 +28,9 @@
   /* Behind what is chosen or on. Text and `--accent-text` can be read on it. */
   --accent-soft: color-mix(in srgb, var(--accent) 15%, var(--chrome));
 
+  --current-share: 16%;
+  --current-ground: var(--chrome);
+
   /* Kinds of things always have the same colour, whatever accent is chosen. A clip is the exception: it is ours. */
   --clip: var(--accent-line);
   --recording: #ff655a;
@@ -92,6 +95,10 @@
   --mic: #c72c53;
   --system: #067092;
   --app: #873fbb;
+  /* On white these stay clear. On the grey of the frame they would look dirty. */
+  --accent-soft: color-mix(in srgb, var(--accent) 21%, #fff);
+  --current-share: 21%;
+  --current-ground: #fff;
   --tint-light: 0.6;
   --tint-text: 0.44;
   --shade: rgb(30 34 38 / 0.62);
@@ -356,7 +363,7 @@ strong {
 /* The entry that is open. Something that belongs to a game brings the colour of the game along. */
 .item[aria-current] {
   color: var(--text);
-  background: color-mix(in srgb, var(--tint, var(--accent)) 16%, var(--chrome));
+  background: color-mix(in srgb, var(--tint, var(--accent)) var(--current-share), var(--current-ground));
 }
 .item[aria-current] > svg {
   color: var(--accent-text);
