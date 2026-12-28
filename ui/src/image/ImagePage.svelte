@@ -1,6 +1,6 @@
 <script lang="ts">
   // The image editor: tools on the left, the picture in the middle, how things look on the right.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import Icon from "../components/Icon.svelte";
   import Ticks from "../components/Ticks.svelte";
   import Tour from "../components/Tour.svelte";
@@ -33,16 +33,41 @@
   let leaving = $state.raw<{ then: () => void } | null>(null);
   let width = $state(innerWidth);
   let peek = $state(true);
-  const narrow = $derived(width < 940);
+  const narrow = $derived(width < 1080);
+  /** With little room it is either the pictures to add or the look, so that the picture keeps its place. */
+  const looking = $derived(!narrow || (peek && !studio.panel));
 
   // The page follows the address, and asks before it throws anything away.
   const wanted = $derived(nav.now.page === "image" ? nav.now.clip : undefined);
+  /** A new picture may be asked for before the library has heard of it. */
+  const known = $derived(!!wanted && app.clipById.has(wanted));
   $effect(() => {
-    const clip = wanted ? app.clipById.get(wanted) : undefined;
-    if (!clip || studio.clip === clip.id) return;
-    const open = () => void studio.openClip(clip);
-    if (studio.sheet && studio.isChanged) leaving = { then: open };
-    else open();
+    if (known && wanted) untrack(() => follow(wanted));
+  });
+  function follow(id: string) {
+    const clip = app.clipById.get(id);
+    if (!clip || studio.clip === id) return;
+    ask(() => void studio.openClip(clip));
+  }
+  function ask(then: () => void) {
+    if (studio.sheet && studio.isChanged && (studio.canUndo || !studio.clip)) leaving = { then };
+    else then();
+  }
+  // Going back from a picture to the start page puts the picture away.
+  let before: string | undefined;
+  $effect(() => {
+    const [id, here] = [wanted, nav.now.page === "image"];
+    untrack(() => {
+      const gone = before;
+      before = id;
+      if (here && !id && gone && gone === studio.clip) ask(() => studio.close());
+    });
+  });
+  // And the address follows the picture, which has another one after it was saved as a new one.
+  $effect(() => {
+    const id = studio.clip ?? undefined;
+    if (!studio.sheet) return;
+    untrack(() => !leaving && nav.now.page === "image" && nav.now.clip !== id && nav.replace({ page: "image", clip: id }));
   });
 
   onMount(() => {
@@ -125,12 +150,10 @@
   });
 
   function close() {
-    const then = () => {
+    ask(() => {
       studio.close();
       if (nav.now.page === "image" && nav.now.clip) nav.canBack ? nav.back() : nav.replace({ page: "image" });
-    };
-    if (studio.isChanged && (studio.canUndo || !studio.clip)) leaving = { then };
-    else then();
+    });
   }
   const zoomed = $derived(number(studio.view.zoom * 100, studio.view.zoom < 0.1 ? 1 : 0));
 </script>
@@ -159,15 +182,15 @@
       <button class="btn icon bare" aria-label={t("image.dragOut")} {@attach tip(t("image.dragOut"))} onpointerdown={(event) => event.button === 0 && void dragOut()}><Icon name="drag" size={17} /></button>
       <button class="btn" disabled={!!studio.busy || (!studio.isChanged && !!studio.clip)} {@attach tip(t("action.save"), keysOf("save"))} onclick={() => run("save")}><Icon name={studio.done === "save" ? "check" : "save"} size={17} /><span class="word">{t(studio.done === "save" ? "image.saved" : "action.save")}</span></button>
       <button class={["btn main copy", { done: studio.done === "copy" }]} data-tour="copyImage" disabled={studio.busy === "copy"} {@attach tip(t("image.copyAll"), keysOf("copy"))} onclick={() => void studio.copyAll()}><Icon name={studio.done === "copy" ? "copied" : "copy"} size={17} />{t(studio.done === "copy" ? "job.copied" : "action.copy")}</button>
-      {#if narrow}<button class={["btn icon bare", { on: peek }]} aria-label={t("player.details")} aria-pressed={peek} onclick={() => (peek = !peek)}><Icon name="settings" size={17} /></button>{/if}
+      {#if narrow}<button class={["btn icon bare", { on: looking }]} aria-label={t("player.details")} aria-pressed={looking} onclick={() => ((peek = !looking), studio.show(null))}><Icon name="settings" size={17} /></button>{/if}
     </header>
     <div class="body">
       {#if studio.sheet}
         <ToolStrip />
         {#if studio.panel}<Side />{/if}
         <Stage />
-        {#if !narrow || peek}
-          <aside class={{ over: narrow }} aria-label={t("player.details")} data-tour="look">
+        {#if looking}
+          <aside aria-label={t("player.details")} data-tour="look">
             <div class="tabs" role="tablist">
               <button role="tab" aria-selected={studio.tab === "look"} onclick={() => (studio.tab = "look")}>{t("image.tab.look")}</button>
               <button role="tab" aria-selected={studio.tab === "layers"} onclick={() => (studio.tab = "layers")}>{t("image.layers")}<span class="count num">{studio.items.length}</span></button>
@@ -201,7 +224,7 @@
 {#if leaving}<Leave then={leaving.then} onclose={(left) => {
   leaving = null;
   // Stayed: the address has to say again which picture is open.
-  if (!left && wanted && wanted !== studio.clip) nav.replace({ page: "image", clip: studio.clip ?? undefined });
+  if (!left && nav.now.page === "image" && wanted !== (studio.clip ?? undefined)) nav.replace({ page: "image", clip: studio.clip ?? undefined });
 }} />{/if}
 
 <style>
@@ -287,13 +310,6 @@
     width: clamp(272px, 20vw, 340px);
     min-height: 0;
     background: var(--chrome);
-  }
-  .over {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-end: 0;
-    z-index: 5;
-    box-shadow: var(--shadow);
   }
   .tabs {
     flex: none;

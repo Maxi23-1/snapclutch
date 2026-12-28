@@ -95,11 +95,14 @@
   }
   .ways {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
     gap: 12px;
     margin-top: 20px;
   }
   .ways button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     padding: 16px;
     border-radius: var(--r2);
     background: var(--card);

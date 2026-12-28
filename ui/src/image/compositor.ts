@@ -470,7 +470,10 @@ export class Compositor {
   /** The colour at a place, or `null` where there is nothing. */
   colourAt(x: number, y: number): string | null {
     if (x < 0 || y < 0 || x >= this.canvas.width || y >= this.canvas.height) return null;
-    const [r, g, b, alpha] = penOf(this.canvas).getImageData(Math.floor(x), Math.floor(y), 1, 1).data;
+    // Reading from the canvas itself again and again makes the browser take it off the graphics card for good.
+    const one = penOf(canvasOf(1, 1));
+    one.drawImage(this.canvas, -Math.floor(x), -Math.floor(y));
+    const [r, g, b, alpha] = one.getImageData(0, 0, 1, 1).data;
     return alpha < 8 ? null : "#" + [r, g, b].map((part) => part.toString(16).padStart(2, "0")).join("");
   }
 
