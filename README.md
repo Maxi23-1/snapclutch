@@ -29,8 +29,7 @@ makes it small enough for Discord, and you paste it into the chat. No account, n
 
 ## Install
 
-Everything is on the page of the [latest release](https://github.com/Maxi23-1/snapclutch/releases/latest). If that page is
-empty, the first version has not been published yet.
+Everything is on the page of the [latest release](https://github.com/Maxi23-1/snapclutch/releases/latest).
 
 | System | File | |
 | --- | --- | --- |
