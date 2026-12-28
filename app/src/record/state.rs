@@ -45,6 +45,8 @@ pub(super) struct State {
     pub silent: Vec<Silent>,
     /// Those of the recorder before this one that the user knows about.
     pub known_silent: Vec<(AudioRole, String)>,
+    /// A microphone has worked on this computer, now or on another day.
+    pub mic_has_worked: bool,
     /// The last file had to go into another folder than the user wants.
     pub elsewhere: bool,
 }
@@ -61,6 +63,8 @@ pub(super) struct Silent {
     pub role: AudioRole,
     pub name: String,
     pub since: Instant,
+    /// The user counts on it. Without that, the window says it and no notice does.
+    pub expected: bool,
     /// The user has seen a notice about it.
     pub told: bool,
 }
@@ -133,6 +137,27 @@ impl State {
         self.last.take_if(|last| !last.is_kept())
     }
 
+    /// Whether a microphone is being recorded, and has been for long enough to be sure.
+    pub fn mic_works(&self) -> bool {
+        let is_missing = self
+            .silent
+            .iter()
+            .any(|silent| silent.role == AudioRole::Mic);
+        !is_missing
+            && self.running.as_ref().is_some_and(|session| {
+                session.since.elapsed() >= START && session.wish.mics().next().is_some()
+            })
+    }
+
+    /// Many computers have no microphone, and their users know that.
+    fn is_expected(&self, role: AudioRole) -> bool {
+        let is_chosen = || {
+            let running = self.running.as_ref();
+            running.is_some_and(|session| session.wish.mics().any(|mic| mic.device.is_some()))
+        };
+        role != AudioRole::Mic || self.mic_has_worked || is_chosen()
+    }
+
     /// Something that a sound is recorded from is gone, or back.
     pub fn sound_changed(&mut self, role: AudioRole, name: String, is_silent: bool) {
         let known = self
@@ -141,7 +166,7 @@ impl State {
             .position(|silent| silent.role == role && silent.name == name);
         match (known, is_silent) {
             (None, true) => {
-                // Nobody has to hear with every game that there is no microphone.
+                // Nobody has to hear with every game that the microphone is still missing.
                 let has_just_begun = self
                     .running
                     .as_ref()
@@ -149,10 +174,12 @@ impl State {
                 let key = (role, name);
                 let told = has_just_begun && self.known_silent.contains(&key);
                 let (role, name) = key;
+                let expected = self.is_expected(role);
                 self.silent.push(Silent {
                     role,
                     name,
                     since: Instant::now(),
+                    expected,
                     told,
                 });
             }
@@ -178,7 +205,7 @@ impl State {
     pub fn news_of_silence(&mut self) -> Option<Notice> {
         let mut news = None;
         for silent in &mut self.silent {
-            if !silent.told && silent.since.elapsed() >= PATIENCE {
+            if silent.is_untold() && silent.since.elapsed() >= PATIENCE {
                 silent.told = true;
                 // The own voice is what cannot be had back in any other way.
                 news = match silent.role {
@@ -193,9 +220,15 @@ impl State {
     /// When there is something to do that nobody will ask for.
     pub fn next_chore(&self) -> Option<Instant> {
         let forget = self.last.as_ref().map(|last| last.ended + KEPT);
-        let untold = self.silent.iter().filter(|silent| !silent.told);
+        let untold = self.silent.iter().filter(|silent| silent.is_untold());
         let tell = untold.map(|silent| silent.since + PATIENCE);
         tell.chain(forget).min()
+    }
+}
+
+impl Silent {
+    fn is_untold(&self) -> bool {
+        self.expected && !self.told
     }
 }
 
@@ -210,7 +243,7 @@ pub(super) mod tests {
     use super::*;
     use crate::record::Wish;
     use snapclutch_capture::{CaptureError, Recorder, Saved, Snapshot};
-    use snapclutch_core::{CaptureConfig, CaptureStats};
+    use snapclutch_core::{AudioTrackConfig, CaptureConfig, CaptureStats};
     use std::{
         path::Path,
         sync::{
@@ -361,7 +394,10 @@ pub(super) mod tests {
 
     #[test]
     fn a_missing_sound_is_said_once_and_not_at_once() {
-        let mut state = State::default();
+        let mut state = State {
+            mic_has_worked: true,
+            ..State::default()
+        };
         state.sound_changed(AudioRole::Mic, "Microphone".into(), true);
         assert_eq!(state.news_of_silence(), None);
         assert!(state.next_chore().is_some());
@@ -377,14 +413,55 @@ pub(super) mod tests {
         assert!(!state.silent[0].told);
     }
 
+    /// What is said a while after the microphone went missing.
+    fn missing(state: &mut State) -> Option<Notice> {
+        state.sound_changed(AudioRole::Mic, "Microphone".into(), true);
+        state.silent[0].since = ago(6);
+        state.news_of_silence()
+    }
+
+    fn with_mic(mut session: Session, enabled: bool, device: Option<&str>) -> Session {
+        session.wish.config.audio = vec![AudioTrackConfig {
+            role: AudioRole::Mic,
+            enabled,
+            device: device.map(Into::into),
+            ..AudioTrackConfig::default()
+        }];
+        session
+    }
+
     #[test]
-    fn a_computer_without_a_microphone_says_so_only_once() {
-        let missing = |state: &mut State| {
-            state.sound_changed(AudioRole::Mic, "Microphone".into(), true);
-            state.silent[0].since = ago(6);
-            state.news_of_silence()
+    fn a_computer_without_a_microphone_gets_no_notice() {
+        let mut state = state(Some(with_mic(session(Some("a"), 1), true, None)));
+        assert_eq!(missing(&mut state), None);
+        assert!(state.next_chore().is_none());
+        assert_eq!(state.silent_sounds(), ["mic"]);
+        // Other sounds are there on every computer.
+        state.sound_changed(AudioRole::Game, "Game".into(), true);
+        state.silent[1].since = ago(6);
+        assert_eq!(state.news_of_silence(), Some(Notice::SoundSilent));
+        // The user chose one by name since then.
+        state.end(true);
+        state.running = Some(with_mic(session(Some("a"), 1), true, Some("usb")));
+        assert_eq!(missing(&mut state), Some(Notice::MicSilent));
+    }
+
+    #[test]
+    fn a_microphone_works_when_it_was_recorded_for_a_while() {
+        let works = |seconds, enabled| {
+            state(Some(with_mic(session(None, seconds), enabled, None))).mic_works()
         };
+        assert!(works(11, true) && !works(1, true) && !works(11, false));
+        assert!(!State::default().mic_works());
+        let mut state = state(Some(with_mic(session(None, 11), true, None)));
+        state.sound_changed(AudioRole::Mic, "Microphone".into(), true);
+        assert!(!state.mic_works());
+    }
+
+    #[test]
+    fn a_microphone_that_stays_away_is_missed_only_once() {
         let mut state = state(Some(session(Some("a"), 1)));
+        state.mic_has_worked = true;
         assert_eq!(missing(&mut state), Some(Notice::MicSilent));
         state.end(true);
         assert!(state.silent_sounds().is_empty());

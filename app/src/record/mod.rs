@@ -18,7 +18,6 @@ use crate::{
     games::Playing,
     notice::Notice,
     util::{lock, Id},
-    window,
 };
 use plan::{Situation, Step};
 use serde::Serialize;
@@ -26,6 +25,7 @@ use snapclutch_capture::{CaptureError, CaptureEvent, Recorder};
 use snapclutch_core::{AudioRole, CaptureStats, Hardware, Marker, RecordMode};
 use state::{Full, State};
 use std::{
+    path::PathBuf,
     sync::{
         mpsc::{channel, Receiver, RecvTimeoutError, Sender},
         Arc, Mutex,
@@ -135,6 +135,7 @@ impl Control {
 
 impl App {
     pub fn start_recorder(&self) {
+        lock(&self.recorder.state).mic_has_worked = self.microphone_note().exists();
         let (messages, inbox) = channel();
         *lock(&self.recorder.messages) = Some(messages);
         let handle = self.handle.clone();
@@ -584,6 +585,7 @@ impl App {
                 eprintln!("could not finish the recording: {error:?}");
             }
         }
+        self.note_microphone();
         let ended = lock(&self.recorder.state).end(kept);
         if let Some(session) = ended {
             session.recorder.end_capture();
@@ -592,10 +594,28 @@ impl App {
         }
     }
 
+    fn microphone_note(&self) -> PathBuf {
+        self.paths.root.join("microphone")
+    }
+
+    /// Remembers for good that a microphone worked, because only then is it news when there is none.
+    fn note_microphone(&self) {
+        let is_new = {
+            let mut state = lock(&self.recorder.state);
+            let is_new = !state.mic_has_worked && state.mic_works();
+            state.mic_has_worked |= is_new;
+            is_new
+        };
+        if is_new {
+            // Losing this only means that a missing one is not reported after the next start.
+            let _ = std::fs::write(self.microphone_note(), "");
+        }
+    }
+
     fn trim_memory(&self) {
         #[cfg(windows)]
-        if !window::is_open(&self.handle) {
-            window::trim_memory();
+        if !crate::window::is_open(&self.handle) {
+            crate::window::trim_memory();
         }
     }
 
@@ -659,6 +679,8 @@ impl App {
                 problem,
             } => {
                 eprintln!("sound of {name}: {}", problem.as_deref().unwrap_or("fine"));
+                // It may have worked until now.
+                self.note_microphone();
                 lock(&self.recorder.state).sound_changed(role, name, problem.is_some());
                 self.announce_recording();
                 None

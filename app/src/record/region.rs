@@ -11,7 +11,6 @@ use crate::{
     app::{self, App},
     error::{Kind, Result},
     util::lock,
-    window,
 };
 use snapclutch_capture::CaptureEvent;
 use snapclutch_core::{AudioRole, CaptureStats, Clip, Hardware};
@@ -129,10 +128,7 @@ impl App {
         // This also gives back what the recorder holds.
         let ended = lock(&self.recorder.state).region.take();
         drop(ended);
-        #[cfg(windows)]
-        if !window::is_open(&self.handle) {
-            window::trim_memory();
-        }
+        self.trim_memory();
         self.announce_recording();
         result
     }

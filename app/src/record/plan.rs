@@ -36,6 +36,12 @@ impl Wish {
         !matches!(self.config.target, Target::Window { .. })
     }
 
+    /// The microphones that are to be recorded.
+    pub fn mics(&self) -> impl Iterator<Item = &AudioTrackConfig> {
+        let tracks = self.config.audio.iter();
+        tracks.filter(|track| track.enabled && track.role == AudioRole::Mic)
+    }
+
     /// Otherwise it is only there for a recording that was started by hand.
     pub fn has_replay(&self) -> bool {
         self.config.replay_seconds > 0
