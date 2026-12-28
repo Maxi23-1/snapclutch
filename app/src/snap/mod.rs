@@ -167,6 +167,8 @@ fn find(app: &App, request: &Request<Vec<u8>>) -> Result<Reply> {
         "clip-thumb" => Ok(image(app.clip_thumbnail(id)?)),
         "media" => file(&app.media_file(id)?, wanted),
         "temporary" => file(&app.fetched_file(id)?, wanted),
+        "picture" => file(&app.fetched_picture(id)?, wanted),
+        "original" => file(&app.original_file(id)?, wanted),
         "strip" => {
             let count = address.number("count").unwrap_or(10);
             let height = address.number("height").unwrap_or(60);
@@ -251,6 +253,8 @@ fn kind_of(path: &Path) -> &'static str {
         "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp",
         "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "avif" => "image/avif",
         "mp3" => "audio/mpeg",
         "m4a" | "aac" => "audio/mp4",
         "ogg" | "opus" | "oga" => "audio/ogg",

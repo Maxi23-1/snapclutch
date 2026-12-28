@@ -5,8 +5,18 @@ use crate::{
     record::Why,
     util::Id,
 };
+use serde::Deserialize;
 use snapclutch_core::{Clip, GameProfile};
+use snapclutch_snip::Mode;
 use tauri::{command, AppHandle};
+
+/// What the window calls the modes.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SnipMode {
+    Photo,
+    Video,
+}
 
 #[command]
 pub fn set_replay(app: Snapclutch, on: bool) {
@@ -26,6 +36,25 @@ pub async fn toggle_recording(handle: AppHandle) -> Result<()> {
 #[command]
 pub async fn take_screenshot(handle: AppHandle) -> Result<Clip> {
     slowly(handle, |app| app.take_screenshot()).await
+}
+
+#[command]
+pub async fn pause_recording(handle: AppHandle, paused: bool) -> Result<()> {
+    slowly(handle, move |app| app.pause_recording(paused)).await
+}
+
+#[command]
+pub fn add_marker(app: Snapclutch, label: String) -> Result<()> {
+    app.mark_moment(label.trim())
+}
+
+#[command]
+pub async fn snip(handle: AppHandle, mode: Option<SnipMode>) -> Result<()> {
+    let mode = match mode {
+        Some(SnipMode::Video) => Mode::Video,
+        Some(SnipMode::Photo) | None => Mode::Photo,
+    };
+    slowly(handle, move |app| app.snip(mode)).await
 }
 
 #[command]

@@ -2,8 +2,10 @@
 
 use crate::{games::Playing, recommend, util::Id};
 use snapclutch_core::{
-    AudioRole, CaptureConfig, GameProfile, Hardware, RecordMode, RecordSettings, Settings, Target,
+    AudioRole, AudioTrackConfig, CaptureConfig, Codec, GameProfile, Hardware, RecordMode,
+    RecordSettings, Settings, Target,
 };
+use snapclutch_snip::{Part, Rect};
 use std::path::PathBuf;
 
 pub struct Situation<'a> {
@@ -33,6 +35,11 @@ impl Wish {
     pub fn is_of_screen(&self) -> bool {
         !matches!(self.config.target, Target::Window { .. })
     }
+
+    /// Otherwise it is only there for a recording that was started by hand.
+    pub fn has_replay(&self) -> bool {
+        self.config.replay_seconds > 0
+    }
 }
 
 /// The settings of the game, or the general ones.
@@ -52,7 +59,8 @@ pub fn wish(now: &Situation) -> Option<Wish> {
         RecordMode::Always => true,
         RecordMode::Manual => false,
     };
-    if !now.switch.unwrap_or(by_itself) && !now.recording {
+    let has_replay = now.switch.unwrap_or(by_itself);
+    if !has_replay && !now.recording {
         return None;
     }
     let own = record_settings(now.settings, now.profile);
@@ -81,9 +89,10 @@ pub fn wish(now: &Situation) -> Option<Wish> {
             cursor: record.cursor,
             audio,
             game_process: now.game.map(|game| game.front.process),
-            replay_seconds: record.replay_seconds,
+            // A recording by hand does not pay for a replay that nobody asked for.
+            replay_seconds: if has_replay { record.replay_seconds } else { 0 },
             memory_limit: memory,
-            spill_folder: now.settings.spill_to_disk.then(|| now.spill.clone()),
+            spill_folder: (has_replay && now.settings.spill_to_disk).then(|| now.spill.clone()),
             ..CaptureConfig::default()
         },
         game: now.game.map(|game| (game.id.clone(), game.name.clone())),
@@ -107,6 +116,55 @@ fn target(now: &Situation) -> Target {
             id: monitor.id.clone(),
         },
         None => Target::PrimaryMonitor,
+    }
+}
+
+/// Less than this looks bad, however small the picture is. In kilobits per second.
+const LEAST_BITRATE: u64 = 2_500;
+const MOST_BITRATE: u64 = 100_000;
+
+/// The same quality for a part of the screen only, in its full size.
+pub fn part(usual: Wish, part: &Part, area: Rect) -> Wish {
+    let whole = part.monitor_area;
+    let (width, height) = (area.width() as u32, area.height() as u32);
+    let usual_height = match usual.config.height {
+        0 => whole.height() as u64,
+        height => height.into(),
+    };
+    // The bitrate is meant for a wide picture of the usual height.
+    let usual_size = usual_height * usual_height * 16 / 9;
+    let size = u64::from(width) * u64::from(height);
+    let bitrate = u64::from(usual.config.bitrate) * size / usual_size.max(1);
+    let track = |role| {
+        let known = usual.config.audio.iter().find(|track| track.role == role);
+        AudioTrackConfig {
+            role,
+            // The bar can turn it on at any time. Until then it is muted.
+            enabled: true,
+            ..known.cloned().unwrap_or_default()
+        }
+    };
+    Wish {
+        config: CaptureConfig {
+            target: Target::Region {
+                monitor: part.monitor.clone(),
+                x: area.left - whole.left,
+                y: area.top - whole.top,
+                width,
+                height,
+            },
+            // It is meant to be sent to somebody, and everything plays this.
+            codec: Codec::H264,
+            height: 0,
+            bitrate: bitrate.clamp(LEAST_BITRATE, MOST_BITRATE) as u32,
+            audio: vec![track(AudioRole::Mic), track(AudioRole::System)],
+            // So the sound of the computer has the game in it.
+            game_process: None,
+            replay_seconds: 0,
+            spill_folder: None,
+            ..usual.config
+        },
+        game: usual.game,
     }
 }
 
@@ -147,6 +205,7 @@ mod tests {
     use super::*;
     use crate::games::Front;
     use snapclutch_core::{Monitor, Quality};
+    use snapclutch_snip::Picture;
 
     fn game(id: &str) -> Playing {
         Playing {
@@ -213,6 +272,75 @@ mod tests {
                 ..Self::default()
             }
         }
+    }
+
+    #[test]
+    fn a_recording_by_hand_has_no_replay() {
+        let mut setup = Setup {
+            recording: true,
+            ..Setup::mode(RecordMode::Manual, Some(game("a")))
+        };
+        let wish = setup.wish().unwrap();
+        assert!(!wish.has_replay());
+        assert_eq!(wish.config.spill_folder, None);
+        // Switched on meanwhile, the replay waits for the end of the recording.
+        setup.switch = Some(true);
+        let with_replay = setup.wish().unwrap();
+        assert!(with_replay.has_replay());
+        assert_eq!(
+            step(Some(&wish), true, Some(with_replay.clone())),
+            Step::Later
+        );
+        assert_eq!(
+            step(Some(&wish), false, Some(with_replay.clone())),
+            Step::Start(with_replay)
+        );
+        setup.recording = false;
+        setup.switch = None;
+        assert_eq!(step(Some(&wish), false, setup.wish()), Step::Stop);
+    }
+
+    #[test]
+    fn a_part_of_the_screen_has_the_same_quality() {
+        let whole = Rect::new(-1920, 0, 0, 1080);
+        let of = |area| {
+            let usual = Setup::default().wish().unwrap();
+            let usual = Wish {
+                config: CaptureConfig {
+                    height: 1080,
+                    bitrate: 20_000,
+                    ..usual.config
+                },
+                ..usual
+            };
+            let chosen = Part {
+                picture: Picture {
+                    width: 1,
+                    height: 1,
+                    pixels: vec![0; 4],
+                    has_alpha: false,
+                },
+                area,
+                monitor: "two".into(),
+                monitor_area: whole,
+            };
+            part(usual, &chosen, area).config
+        };
+        let config = of(Rect::new(-1820, 50, -860, 590));
+        let expected = Target::Region {
+            monitor: "two".into(),
+            x: 100,
+            y: 50,
+            width: 960,
+            height: 540,
+        };
+        assert_eq!(config.target, expected);
+        assert_eq!((config.bitrate, config.height), (5_000, 0));
+        assert_eq!((config.replay_seconds, config.game_process), (0, None));
+        let roles: Vec<_> = config.audio.iter().map(|track| track.role).collect();
+        assert_eq!(roles, [AudioRole::Mic, AudioRole::System]);
+        assert_eq!(of(whole).bitrate, 20_000);
+        assert_eq!(of(Rect::new(-1920, 0, -1760, 120)).bitrate, 2_500);
     }
 
     #[test]

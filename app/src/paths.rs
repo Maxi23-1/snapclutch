@@ -5,6 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::OnceLock,
+    time::Duration,
 };
 use tauri::{AppHandle, Manager};
 
@@ -100,9 +101,7 @@ impl Paths {
     /// Fails if nothing can be written there.
     fn prepare(&self) -> io::Result<()> {
         fs::create_dir_all(&self.root)?;
-        let probe = self.root.join(".writable");
-        fs::write(&probe, [])?;
-        fs::remove_file(probe)?;
+        try_writing(&self.root)?;
         self.clear_leftovers()
     }
 
@@ -174,14 +173,13 @@ impl Paths {
 
     /// Deletes what was made for the clipboard long ago.
     pub fn clear_shared(&self) {
-        const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
-        for file in fs::read_dir(self.shared()).into_iter().flatten().flatten() {
-            let changed = file.metadata().and_then(|data| data.modified()).ok();
-            let age = changed.and_then(|changed| changed.elapsed().ok());
-            if age.is_some_and(|age| age > DAY) {
-                let _ = remove(&file.path());
-            }
-        }
+        const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+        remove_older(&self.shared(), DAY);
+    }
+
+    /// What the image editor needs besides the picture itself: its layers and the original file.
+    pub fn images(&self) -> PathBuf {
+        self.root.join("images")
     }
 
     /// Unfinished files and the part of the replay that does not fit into memory. Emptied at every
@@ -222,6 +220,17 @@ impl Paths {
     }
 }
 
+/// Deletes what is in a folder and has not changed for this long.
+pub fn remove_older(folder: &Path, than: Duration) {
+    for file in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let changed = file.metadata().and_then(|data| data.modified()).ok();
+        let age = changed.and_then(|changed| changed.elapsed().ok());
+        if age.is_some_and(|age| age > than) {
+            let _ = remove(&file.path());
+        }
+    }
+}
+
 pub fn remove(path: &Path) -> io::Result<()> {
     if path.is_dir() {
         fs::remove_dir_all(path)
@@ -243,6 +252,13 @@ pub fn folder_size(folder: &Path) -> u64 {
             Err(_) => 0,
         })
         .sum()
+}
+
+/// Fails if nothing can be written into this folder. Only trying tells, because rights are not all that can forbid it.
+pub fn try_writing(folder: &Path) -> io::Result<()> {
+    let probe = folder.join(".writable");
+    fs::write(&probe, [])?;
+    fs::remove_file(probe)
 }
 
 #[cfg(test)]

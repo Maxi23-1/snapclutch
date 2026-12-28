@@ -8,6 +8,7 @@ use crate::{
     games::Games,
     hardware::Machine,
     hotkeys::Hotkeys,
+    images::Images,
     jobs::Jobs,
     levels::Levels,
     library::Library,
@@ -45,6 +46,7 @@ pub struct App {
     pub planning: Planning,
     pub editor: Editor,
     pub downloads: Downloads,
+    pub images: Images,
     pub hotkeys: Hotkeys,
     pub voice: Voice,
     pub detectors: Detectors,
@@ -76,6 +78,7 @@ impl App {
             planning: Planning::default(),
             editor: Editor::default(),
             downloads: Downloads::default(),
+            images: Images::default(),
             hotkeys: Hotkeys::default(),
             voice: Voice::default(),
             detectors: Detectors::default(),
@@ -153,6 +156,7 @@ impl App {
         self.stop_watching_games();
         self.stop_detectors();
         self.stop_listening();
+        snapclutch_snip::cancel();
         self.watch_levels(false);
         self.stop_recorder();
         self.jobs.cancel_all();

@@ -70,6 +70,7 @@ pub async fn start(handle: AppHandle) -> Result<Start> {
             update: app.updates.found(),
         };
         app.scan_library_aside();
+        app.page_is_ready();
         timing::mark("page answered");
         Ok(start)
     })

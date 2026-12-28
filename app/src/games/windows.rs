@@ -296,7 +296,8 @@ unsafe fn place(window: HWND) -> (String, Cover) {
     GetMonitorInfoW(monitor, &mut info as *mut _ as *mut MONITORINFO);
     let name = info.szDevice;
     let length = name.iter().position(|c| *c == 0).unwrap_or(name.len());
-    let name = String::from_utf16_lossy(&name[..length]);
+    // The recorder knows it by another name.
+    let name = snapclutch_snip::monitor_id(&String::from_utf16_lossy(&name[..length]));
     let mut bounds: RECT = std::mem::zeroed();
     if IsIconic(window) != 0 || GetWindowRect(window, &mut bounds) == 0 {
         return (name, Cover::Small);

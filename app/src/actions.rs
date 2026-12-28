@@ -2,6 +2,7 @@
 
 use crate::{app::App, error::Kind, notice::Notice, record::Why};
 use snapclutch_core::Action;
+use snapclutch_snip::Mode;
 
 impl App {
     /// May take a moment, so not on a thread that others wait for.
@@ -13,11 +14,18 @@ impl App {
             Action::ToggleRecording => self.toggle_full_recording().inspect_err(|_| {
                 self.give_notice(Notice::Failed);
             }),
-            // Until they are built, these say that they failed instead of doing nothing.
-            Action::PauseRecording | Action::Snip | Action::SnipVideo => {
-                self.give_notice(Notice::Failed);
-                Err(Kind::Unsupported.into())
+            Action::PauseRecording => {
+                let paused = self.full_recording().is_some_and(|(_, paused)| paused);
+                self.pause_recording(!paused).inspect_err(|error| {
+                    self.give_notice(if error.kind == Kind::NothingRecorded {
+                        Notice::NothingRecorded
+                    } else {
+                        Notice::Failed
+                    });
+                })
             }
+            Action::Snip => self.snip(Mode::Photo),
+            Action::SnipVideo => self.snip(Mode::Video),
             Action::Bookmark => {
                 let result = self.mark_moment("");
                 self.give_notice(match result {

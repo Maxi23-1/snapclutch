@@ -2,6 +2,7 @@
 
 mod editing;
 mod finding;
+mod images;
 mod library;
 mod recording;
 mod system;
@@ -38,6 +39,9 @@ pub fn register(builder: Builder<Wry>) -> Builder<Wry> {
         recording::save_clip,
         recording::toggle_recording,
         recording::take_screenshot,
+        recording::pause_recording,
+        recording::add_marker,
+        recording::snip,
         recording::mute_mic,
         recording::set_game,
         recording::forget_game,
@@ -58,6 +62,12 @@ pub fn register(builder: Builder<Wry>) -> Builder<Wry> {
         library::plan_fit,
         library::cancel_job,
         library::dismiss_job,
+        images::image_document,
+        images::image_save,
+        images::image_copy,
+        images::image_export,
+        images::image_fetch,
+        images::search_images,
         editing::catalog,
         editing::projects,
         editing::project_new,

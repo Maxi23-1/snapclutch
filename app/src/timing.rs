@@ -13,7 +13,8 @@ pub fn begin() {
     mark("main");
 }
 
-fn is_on() -> bool {
+/// Whether somebody measures.
+pub fn is_on() -> bool {
     STARTED.get().is_some_and(Option::is_some)
 }
 

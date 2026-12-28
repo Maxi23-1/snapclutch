@@ -36,7 +36,10 @@ impl Request {
                 }
                 "--clip" => Action::Clip,
                 "--record" => Action::ToggleRecording,
+                "--pause" => Action::PauseRecording,
                 "--screenshot" => Action::Screenshot,
+                "--snip" => Action::Snip,
+                "--snip-video" => Action::SnipVideo,
                 "--bookmark" => Action::Bookmark,
                 "--replay" => Action::ToggleReplay,
                 "--mic" => Action::ToggleMic,

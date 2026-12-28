@@ -78,6 +78,8 @@ pub struct Storage {
     free_bytes: u64,
     total_bytes: u64,
     folder: PathBuf,
+    /// Whether clips can be saved there.
+    writable: bool,
 }
 
 impl Library {
@@ -223,6 +225,25 @@ impl App {
         Ok(clip)
     }
 
+    /// Notes that we wrote the file of a clip anew.
+    pub fn renew_clip(&self, id: &str, change: impl FnOnce(&mut Clip)) -> Result<Clip> {
+        let changed = self.library.change(self.keeps_library(), |index| {
+            let Some(mut entry) = index.entries.get(id).cloned() else {
+                return (Vec::new(), None);
+            };
+            change(&mut entry.clip);
+            (vec![Line::put(&entry)], Some(entry.clip))
+        })?;
+        let clip = changed.ok_or_else(AppError::not_found)?;
+        // They show what it was before.
+        self.forget_pictures(id);
+        self.announce_clips(ClipNews {
+            changed: vec![clip.clone()],
+            ..ClipNews::default()
+        });
+        Ok(clip)
+    }
+
     pub fn set_albums(&self, albums: Vec<Album>) -> Result<()> {
         let changed = self.library.change(self.keeps_library(), |index| {
             let mut lines = vec![Line::Albums(albums.clone())];
@@ -319,7 +340,10 @@ impl App {
             let lines = removed.iter().cloned().map(Line::Drop).collect();
             (lines, (removed, failed))
         })?;
-        removed.iter().for_each(|id| self.forget_pictures(id));
+        for id in &removed {
+            self.forget_pictures(id);
+            self.forget_image(id);
+        }
         self.announce_clips(ClipNews {
             removed,
             ..ClipNews::default()
@@ -438,6 +462,7 @@ impl App {
         })?;
         // The folder may not be there before the first clip.
         let disk = folder.ancestors().find(|folder| folder.is_dir());
+        let writable = disk.is_some_and(|folder| crate::paths::try_writing(folder).is_ok());
         let (free_bytes, total_bytes) = disk.and_then(disk_space).unwrap_or((0, 0));
         Ok(Storage {
             clips_bytes,
@@ -446,6 +471,7 @@ impl App {
             free_bytes,
             total_bytes,
             folder,
+            writable,
         })
     }
 

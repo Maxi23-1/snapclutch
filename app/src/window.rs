@@ -306,6 +306,7 @@ impl App {
         self.suspend_hotkeys(false);
         self.watch_levels(false);
         self.stop_playing();
+        self.page_is_gone();
     }
 
     /// Ends what only makes sense with a window.

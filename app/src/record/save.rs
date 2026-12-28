@@ -12,6 +12,7 @@ use crate::{
     util::{lock, new_id, now_ms, Id},
 };
 use snapclutch_core::{AudioRole, AudioTrackConfig, Clip, ClipKind, Marker, TrackInfo};
+use snapclutch_snip::Picture;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -128,7 +129,9 @@ impl App {
 
     fn save_replay(&self, seconds: Option<u32>) -> Result<Clip> {
         let asked = Instant::now();
-        let session = self.recorder.session().ok_or(Kind::NothingRecorded)?;
+        let session = self.recorder.session();
+        let session = session.filter(|session| session.wish.has_replay());
+        let session = session.ok_or(Kind::NothingRecorded)?;
         let path = self.new_clip_path(session.wish.game.as_ref(), "mp4")?;
         let watch = {
             let title = self.title_for(session.wish.game.as_ref());
@@ -143,9 +146,7 @@ impl App {
             let found = markers(&state.marks, asked, saved.duration);
             // Older ones will not be in any clip.
             let keep = Duration::from_secs(session.wish.config.replay_seconds.into());
-            if state.full.is_none() {
-                state.marks.retain(|(at, _)| at.elapsed() < keep);
-            }
+            state.marks.retain(|(at, _)| at.elapsed() < keep);
             drop(state);
             self.keep_file(&session, &path, ClipKind::Replay, found)
         });
@@ -157,16 +158,26 @@ impl App {
     }
 
     /// Ends the full recording and puts it into the library.
-    pub(super) fn keep_full(&self, session: &Session, full: &Full) -> Result<()> {
+    pub(super) fn keep_full(&self, session: &Session, full: &Full) -> Result<Clip> {
         let saved = session.recorder.stop_recording()?;
-        let ended = Instant::now();
-        let mut found = markers(&lock(&self.recorder.state).marks, ended, saved.duration);
-        let begun = ended.duration_since(full.since).as_secs_f64();
-        found.retain(|marker| marker.at >= (saved.duration - begun).min(0.0));
-        self.keep_file(session, &full.path, ClipKind::Recording, found)?;
-        self.give_notice(Notice::RecordingSaved);
+        let mut marks = full.marks.clone();
+        for mark in &mut marks {
+            mark.at = mark.at.min(saved.duration);
+        }
+        let clip = self.keep_file(session, &full.path, ClipKind::Recording, marks)?;
         self.keep_storage_limit_aside();
-        Ok(())
+        Ok(clip)
+    }
+
+    /// What the recorder sees right now, also as PNG.
+    pub fn recorded_picture(&self) -> Result<(Picture, Vec<u8>)> {
+        let session = self.recorder.session().ok_or(Kind::NothingRecorded)?;
+        let file = self.paths.temporary().join(format!("{}.png", new_id()));
+        let taken = session.recorder.screenshot(&file).map_err(AppError::from);
+        let png = taken.and_then(|()| Ok(fs::read(&file)?));
+        let _ = fs::remove_file(&file);
+        let png = png?;
+        Ok((Picture::from_png(&png)?, png))
     }
 
     fn keep_file(
@@ -199,44 +210,8 @@ impl App {
         Ok(clip)
     }
 
-    pub(super) fn title_for(&self, game: Option<&(Id, String)>) -> String {
+    pub fn title_for(&self, game: Option<&(Id, String)>) -> String {
         game.map_or_else(|| self.word("screen"), |(_, name)| name.clone())
-    }
-
-    pub fn take_screenshot(&self) -> Result<Clip> {
-        let result = self.save_screenshot();
-        self.give_notice(match &result {
-            Ok(_) => Notice::ScreenshotSaved,
-            Err(error) if error.kind == Kind::NothingRecorded => Notice::NothingRecorded,
-            Err(_) => Notice::Failed,
-        });
-        result
-    }
-
-    fn save_screenshot(&self) -> Result<Clip> {
-        let session = self.recorder.session().ok_or(Kind::NothingRecorded)?;
-        let game = session.wish.game.as_ref();
-        let path = self.new_clip_path(game, "png")?;
-        let taken = session.recorder.screenshot(&path).map_err(AppError::from);
-        let clip = taken.and_then(|()| {
-            let info = probe::read(&path)?;
-            let clip = Clip {
-                id: new_id(),
-                path: path.clone(),
-                title: self.title_for(game),
-                kind: ClipKind::Screenshot,
-                game: game.map(|(id, _)| id.clone()),
-                created: now_ms(),
-                width: info.width,
-                height: info.height,
-                bytes: fs::metadata(&path)?.len(),
-                ..Clip::default()
-            };
-            self.add_clip(clip.clone())?;
-            Ok(clip)
-        });
-        self.path_is_finished(&path);
-        clip
     }
 }
 
