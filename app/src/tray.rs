@@ -107,6 +107,20 @@ impl Words {
     }
 }
 
+/// Whether the window in this language, or else in that of the system, has everything on the other side.
+#[cfg(windows)]
+pub fn reads_from_the_right(language: Option<&str>) -> bool {
+    let language = language
+        .map(str::to_owned)
+        .or_else(sys_locale::get_locale)
+        .unwrap_or_default();
+    let general = language.split(['-', '_']).next().unwrap_or_default();
+    // Those of `i18n.svelte.ts` that there are.
+    ["ar", "fa"]
+        .iter()
+        .any(|code| code.eq_ignore_ascii_case(general))
+}
+
 /// `pt-BR` finds `pt-BR.json`, or else `pt.json`.
 fn find(language: &str) -> Option<Value> {
     let language = language.replace('_', "-");
@@ -316,6 +330,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn some_languages_are_read_from_the_right() {
+        for language in ["ar", "ar-EG", "fa_IR"] {
+            assert!(reads_from_the_right(Some(language)), "{language}");
+        }
+        assert!(!reads_from_the_right(Some("en-US")) && !reads_from_the_right(Some("fr")));
+    }
 
     #[test]
     fn every_language_has_all_words() {

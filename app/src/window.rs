@@ -182,6 +182,7 @@ fn open(app: &App) -> Result<()> {
             accent: crate::notice::color(&settings.accent),
             scale: settings.scale,
             roundness: settings.roundness,
+            mirrored: crate::tray::reads_from_the_right(settings.language.as_deref()),
         },
         cover::Place {
             x: placement.x,

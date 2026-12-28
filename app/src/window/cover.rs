@@ -76,6 +76,8 @@ pub struct Look {
     pub scale: f32,
     /// 0 to 1.
     pub roundness: f32,
+    /// Everything is on the other side, for languages that are read from the right.
+    pub mirrored: bool,
 }
 
 /// Where the window will be, in real pixels, as it is remembered. Without a width it is put into the middle.
@@ -359,12 +361,17 @@ unsafe fn draw(canvas: HDC, look: &Look, width: i32, height: i32, scale: f32) {
         text,
         dim,
     } = if look.light { LIGHT } else { DARK };
-    let fill = |left: i32, top: i32, color: Color| {
+    let fill = |start: i32, top: i32, color: Color| {
         let [red, green, blue] = color.map(u32::from);
+        let (left, right) = if look.mirrored {
+            (0, width - start)
+        } else {
+            (start, width)
+        };
         let area = RECT {
             left,
             top,
-            right: width,
+            right,
             bottom: height,
         };
         let brush = CreateSolidBrush(blue << 16 | green << 8 | red);
@@ -381,10 +388,15 @@ unsafe fn draw(canvas: HDC, look: &Look, width: i32, height: i32, scale: f32) {
         (bar * scale).round() as i32,
         stage,
     );
-    let put = |left: f32, top: f32, size: f32, shape: &dyn Fn(f32, f32) -> Vec<(Color, f32)>| {
+    let put = |start: f32, top: f32, size: f32, shape: &dyn Fn(f32, f32) -> Vec<(Color, f32)>| {
         let picture = piece(chrome, size, scale, shape);
         let at = |place: f32| (place * scale).round() as i32;
-        blit(canvas, at(left), at(top), &picture);
+        let left = if look.mirrored {
+            width - at(start) - picture.side
+        } else {
+            at(start)
+        };
+        blit(canvas, left, at(top), &picture);
     };
     put((rail - 24.0) / 2.0, (bar - 24.0) / 2.0, 24.0, &|x, y| {
         let (x, y) = (x * 32.0 / 24.0, y * 32.0 / 24.0);
@@ -396,7 +408,9 @@ unsafe fn draw(canvas: HDC, look: &Look, width: i32, height: i32, scale: f32) {
     });
     let corner = look.roundness * 24.0;
     if corner >= 1.0 {
-        put(clips, bar, corner.ceil(), &|x, y| {
+        let size = corner.ceil();
+        put(clips, bar, size, &|x, y| {
+            let x = if look.mirrored { size - x } else { x };
             vec![(stage, away(x, y, corner, corner) - corner)]
         });
     }
@@ -404,13 +418,13 @@ unsafe fn draw(canvas: HDC, look: &Look, width: i32, height: i32, scale: f32) {
     put(9.0, bar + 6.0, 42.0, &|x, y| {
         vec![(chosen, rounded(x, y, 42.0, look.roundness * 14.0))]
     });
-    let right = width as f32 / scale;
+    let end = width as f32 / scale;
     for (place, icon) in [minimize as fn(f32, f32) -> f32, maximize, close]
         .into_iter()
         .enumerate()
     {
-        let left = right - 46.0 * (3 - place) as f32 + 15.0;
-        put(left, (bar - 16.0) / 2.0, 16.0, &|x, y| {
+        let start = end - 46.0 * (3 - place) as f32 + 15.0;
+        put(start, (bar - 16.0) / 2.0, 16.0, &|x, y| {
             // They are drawn on a grid of 20.
             vec![(dim, icon(x / 0.8, y / 0.8) * 0.8)]
         });
