@@ -49,7 +49,8 @@ export class Titles {
     this.#titles.clear();
   }
 
-  picture(clip: PictureClip, at: number, canvas: Project["canvas"]): Source | null {
+  /** `calm` shows it as it will stand once it has flown in. */
+  picture(clip: PictureClip, at: number, canvas: Project["canvas"], calm = false): Source | null {
     const { content } = clip;
     if (content.type !== "text" || !this.#renderer || !content.text.trim()) return null;
     const isReady = ready(content.font, () => (this.#titles.clear(), this.#changed()));
@@ -64,7 +65,8 @@ export class Titles {
       this.#titles.set(clip.id, title);
     }
     title.used = ++this.#frame;
-    const moment = at >= restsAfter(content) ? Infinity : at;
+    const rests = restsAfter(content);
+    const moment = at >= rests || (calm && rests < Infinity) ? Infinity : at;
     if (title.at !== moment || !title.texture) {
       this.#draw(title.made, Math.min(moment, 1e4));
       title.texture = this.#renderer.upload(this.#paper, this.#paper.width, this.#paper.height, title.texture);

@@ -146,7 +146,11 @@ class Player {
     let missing: string | null = null;
     this.#complete = this.#shown = true;
     const pictures: Pictures = (seen) => {
-      if (seen.clip.content.type === "text") return this.#titles.picture(seen.clip, seen.at, project.canvas);
+      if (seen.clip.content.type === "text") {
+        // A new text stands at the cursor, where one that flies in cannot be seen yet. An empty frame would look broken.
+        const calm = !playing && editor.clips.has(seen.clip.id) && seen.at < 1 / editor.fps;
+        return this.#titles.picture(seen.clip, seen.at, project.canvas, calm);
+      }
       const source = mediaOf(seen.clip, media);
       if (!source) return null;
       const picture = this.#videos.picture(seen, source, runs);

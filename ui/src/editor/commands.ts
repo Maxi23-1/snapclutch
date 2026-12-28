@@ -139,7 +139,8 @@ export const item = (id: CommandId, more: Partial<MenuItem> = {}): MenuItem => (
 
 export function addText(content = newText({ text: t("editor.sampleText") }), change: { x?: number; y?: number } = {}) {
   const id = editor.addDrawn(content, { x: { value: change.x ?? 0.5, keys: [] }, y: { value: change.y ?? 0.5, keys: [] } });
-  if (id && content.text === t("editor.sampleText")) editor.typing = id;
+  // Everything of it is marked, so whoever types on writes their own text. It also shows a text that is still flying in.
+  if (id) editor.typing = id;
 }
 
 /** Leaves its mark in the clipboard too, so that pasting brings back whatever was copied last. */

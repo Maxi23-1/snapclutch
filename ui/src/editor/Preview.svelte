@@ -37,7 +37,7 @@
   }
   $effect(() => player.resize(size.width * devicePixelRatio, size.height * devicePixelRatio));
   $effect(() => {
-    void [editor.now, editor.peek, editor.playing, editor.typing, editor.project, editor.winding];
+    void [editor.now, editor.peek, editor.playing, editor.typing, editor.clips, editor.project, editor.winding];
     player.paint();
   });
   // Only shaders that are new take time, so it is fine to look after every change.
