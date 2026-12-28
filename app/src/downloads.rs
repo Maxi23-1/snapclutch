@@ -371,6 +371,53 @@ mod tests {
         assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 2);
     }
 
+    /// What a page says about a hit must not make the window ask any other computer, such as one at home.
+    #[test]
+    fn the_window_only_loads_from_places_it_knows() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let rules = &config["app"]["security"]["csp"];
+        let allows = |kind: &str, host: &str| {
+            let rule = rules[kind].as_str().unwrap();
+            assert!(!rule
+                .split(' ')
+                .any(|it| matches!(it, "https:" | "http:" | "*")));
+            rule.split(' ')
+                .filter_map(|it| it.strip_prefix("https://"))
+                .any(|it| match it.strip_prefix('*') {
+                    Some(end) => host.ends_with(end),
+                    None => host == it,
+                })
+        };
+        for host in [
+            "i.ytimg.com",
+            "ts2.mm.bing.net",
+            "i.imgflip.com",
+            "media.tenor.com",
+            "api.openverse.org",
+            "upload.wikimedia.org",
+            "p16.tiktokcdn.com",
+            "i1.sndcdn.com",
+            "i.scdn.co",
+            "resources.tidal.com",
+        ] {
+            assert!(allows("img-src", host), "{host}");
+        }
+        assert!(allows("media-src", "www.myinstants.com"));
+        assert!(allows("media-src", "us-tuna-sounds-files.voicemod.net"));
+        for host in [
+            "router.local",
+            "192.168.1.1",
+            "example.com",
+            "evilytimg.com",
+        ] {
+            assert!(
+                !allows("img-src", host) && !allows("media-src", host),
+                "{host}"
+            );
+        }
+    }
+
     #[test]
     fn a_download_that_fails_leaves_nothing() {
         let folder = TestFolder::new();

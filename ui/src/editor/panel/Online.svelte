@@ -38,7 +38,8 @@
     const key = keyOf(hit);
     if (playing?.key === key) return void (playing = null);
     editor.pause();
-    const direct = finder.video ? null : hit.audioUrl;
+    // A pasted link may lead anywhere, so the window does not load it by itself.
+    const direct = finder.video || hit.source === "link" ? null : hit.audioUrl;
     playing = { key, url: direct };
     if (direct) return;
     const found = await attempt(call("preview", { hit, video: finder.video }));

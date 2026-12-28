@@ -28,7 +28,8 @@
   async function play(hit: Hit) {
     const key = keyOf(hit);
     if (playing?.key === key) return void (playing = null);
-    const direct = finder.video ? null : hit.audioUrl;
+    // A pasted link may lead anywhere, so the window does not load it by itself.
+    const direct = finder.video || hit.source === "link" ? null : hit.audioUrl;
     playing = { key, hit, video: finder.video, url: direct };
     if (direct) return;
     const found = await attempt(call("preview", { hit, video: finder.video }));
