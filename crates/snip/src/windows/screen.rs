@@ -269,12 +269,19 @@ fn copy_screen(to: HDC, area: Rect) -> io::Result<()> {
     Ok(())
 }
 
-/// A desktop that nobody has, for tests. Tests must not take pictures of the real one.
+/// A desktop that nobody has, for tests. Tests must not take pictures of the real one. `SNAPCLUTCH_DESKTOP` can name a
+/// file with the pixels of a nicer one, for the pictures of the guides (`scripts/pictures/snips.ts`).
 #[cfg(test)]
 pub fn invented(scale: f32) -> Screen {
     let area = Rect::new(0, 0, 1280, 720);
     let mut bitmap = Bitmap::new(area.width(), area.height()).unwrap();
-    invent(&mut bitmap);
+    match std::env::var_os("SNAPCLUTCH_DESKTOP") {
+        Some(file) => bitmap
+            .pixels_mut()
+            .as_flattened_mut()
+            .copy_from_slice(&std::fs::read(file).unwrap()),
+        None => invent(&mut bitmap),
+    }
     let monitor = Monitor {
         area,
         free: area,
