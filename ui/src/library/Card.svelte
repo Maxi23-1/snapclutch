@@ -7,6 +7,7 @@
   import { KINDS } from "../lib/colours";
   import { bytes, clock, timeOfDay } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
+  import { pictureOf } from "../lib/pictures";
   import { app, updateClip } from "../lib/state.svelte";
   import { tintOf } from "../lib/tint.svelte";
 
@@ -109,7 +110,7 @@
 >
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="picture" style={tintOf(clip.game)} style:height="{height}px" onpointermove={move} onpointerleave={leave}>
-    <img src={address(`clip-thumb/${clip.id}`)} alt="" loading="lazy" decoding="async" draggable="false" />
+    <img src={pictureOf(clip)} alt="" loading="lazy" decoding="async" draggable="false" />
     {#if share !== null}
       <div class="strip" style:width="{PICTURES * 100}%" style:transform="translateX({-(picture / PICTURES) * 100}%)" style:background-image="url({address(`strip/clip:${clip.id}?count=${PICTURES}&height=180`)})"></div>
       {#if playing}

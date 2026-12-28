@@ -3,6 +3,7 @@
   import { flushSync, onDestroy, onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import type { Id, PictureClip, Project, SoundClip } from "../lib/api";
+  import { markColour } from "../lib/colours";
   import { t } from "../lib/i18n.svelte";
   import { openContextMenu, openMenu, type MenuItem } from "../lib/menu.svelte";
   import { tip } from "../lib/tip.svelte";
@@ -161,7 +162,7 @@
       for (const marker of project?.markers ?? []) {
         const x = Math.round(xOf(marker.at));
         if (x < -8 || x > width + 8) continue;
-        pen.fillStyle = look.kinds["--marker"];
+        pen.fillStyle = look.kinds[markColour(marker)];
         pen.globalAlpha = 0.4;
         pen.fillRect(x, RULER, 1, height);
         pen.globalAlpha = 1;

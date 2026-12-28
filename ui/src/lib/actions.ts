@@ -1,9 +1,11 @@
 // What can be done with clips and with the recorder, for buttons, menus, keys and the command palette alike.
 
-import type { Id, LibraryClip, Output } from "./api";
+import type { Id, LibraryClip, Marker, Output } from "./api";
 import { call, pickFiles, pickSavePath } from "./bridge";
+import { span } from "./format";
 import { t, tn } from "./i18n.svelte";
 import { library } from "./library.svelte";
+import { around } from "./marks";
 import { nav } from "./nav.svelte";
 import { app, attempt, dismissJob, setAlbums, toast, updateClip } from "./state.svelte";
 import { askName, confirm, sheets, type Cut } from "./sheets.svelte";
@@ -39,9 +41,10 @@ export async function addMarker() {
 
 // Going to a clip --------------------------------------------------------------------------------------
 
-export function openClip(id: Id) {
+/** `at` is where it begins, if not at its start. */
+export function openClip(id: Id, at?: number) {
   const { shelf } = nav.now;
-  nav.go({ page: "library", shelf: nav.now.page === "library" ? shelf : "all", clip: id });
+  nav.go({ page: "library", shelf: nav.now.page === "library" ? shelf : "all", clip: id, at });
 }
 
 export async function openInEditor(clip: LibraryClip) {
@@ -117,6 +120,12 @@ export async function saveAs(cut: Cut, change: Partial<Output> = {}) {
 /** A finished copy has been seen on its button, so its line in the list of jobs can go. */
 export function forgetWhenDone(id: Id) {
   setTimeout(() => dismissJob(id), 6000);
+}
+
+/** The seconds around a bookmark, exactly as they were recorded. */
+export async function clipAround(clip: LibraryClip, marker: Marker) {
+  const [from, to] = around(marker.at, clip.duration);
+  if (await exportCut({ clip, from, to, volumes: null }, { quality: 100 })) toast(t("mark.making", { length: span(to - from) }));
 }
 
 // Keeping order ----------------------------------------------------------------------------------------

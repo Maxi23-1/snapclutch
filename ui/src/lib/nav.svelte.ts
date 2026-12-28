@@ -10,6 +10,8 @@ export interface Route {
   shelf?: string;
   /** Library: the clip that is open over it. Image: the picture that is open. */
   clip?: Id;
+  /** Library: the second that the open clip begins at. */
+  at?: number;
   game?: Id;
   /** Settings: a section, and the setting in it to point at. */
   section?: string;
@@ -57,7 +59,7 @@ class Nav {
   }
 
   #remember() {
-    const { clip: _, setting: __, ...place } = this.now;
+    const { clip: _, setting: __, at: ___, ...place } = this.now;
     this.#last.set(place.page, place);
   }
 }

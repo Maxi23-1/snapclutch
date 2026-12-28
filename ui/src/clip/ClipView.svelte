@@ -3,15 +3,17 @@
   import Empty from "../components/Empty.svelte";
   import Icon from "../components/Icon.svelte";
   import Slider from "../components/Slider.svelte";
-  import { copyFiles, copyToFit, openInEditor, trash } from "../lib/actions";
+  import { copyFiles, copyToFit, editPicture, openInEditor, trash } from "../lib/actions";
   import type { LibraryClip } from "../lib/api";
   import { address } from "../lib/bridge";
   import { percent } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import { commandKey, isTyping } from "../lib/keys";
   import { library } from "../lib/library.svelte";
+  import { nextMark } from "../lib/marks";
   import { menu } from "../lib/menu.svelte";
   import { nav } from "../lib/nav.svelte";
+  import { pictureOf } from "../lib/pictures";
   import { sheets, type Cut } from "../lib/sheets.svelte";
   import { app, updateClip } from "../lib/state.svelte";
   import { tip } from "../lib/tip.svelte";
@@ -24,7 +26,7 @@
 
   // The clip object changes with its title. The player only starts anew for another clip.
   const id = $derived(clip.id);
-  const player = $derived.by(() => (void id, untrack(() => new Player(clip))));
+  const player = $derived.by(() => (void id, untrack(() => new Player(clip, nav.now.at))));
   const video = $derived(clip.kind !== "screenshot");
   const cut = $derived<Cut>({ clip, from: player.from, to: player.to, volumes: player.mixed ? $state.snapshot(player.volumes) : null });
 
@@ -46,11 +48,11 @@
   const go = (to: LibraryClip | undefined) => {
     if (!to) return;
     library.focus = to.id;
-    nav.replace({ ...nav.now, clip: to.id });
+    nav.replace({ ...nav.now, clip: to.id, at: undefined });
   };
 
   function close() {
-    const { clip: back, ...place } = nav.now;
+    const { clip: back, at: _, ...place } = nav.now;
     if (nav.canBack) nav.back();
     else nav.replace(place);
     // The keyboard goes on where it was.
@@ -63,6 +65,11 @@
     const time = Math.round(player.time * 1000) / 1000;
     if (clip.markers.some((marker) => Math.abs(marker.at - time) < 0.05)) return;
     updateClip(clip.id, { markers: [...clip.markers, { at: time, label: "" }].sort((a, b) => a.at - b.at) });
+  }
+
+  function jump(way: 1 | -1) {
+    const to = nextMark(clip.markers, player.time, way);
+    if (to !== undefined) player.seek(to);
   }
 
   function full() {
@@ -88,6 +95,7 @@
     else if (!video) {
       if (key === "ArrowLeft") go(newer);
       else if (key === "ArrowRight") go(older);
+      else if (code === "KeyE" && clip.trashed === null) editPicture(clip.id);
       else return;
     } else if (key === " " || code === "KeyK") {
       // A focused button would be pressed by the space bar as well.
@@ -97,6 +105,8 @@
     else if (key === "ArrowRight") player.seek(player.time + (event.shiftKey ? 5 : 1));
     else if (code === "Comma") player.frame(-1);
     else if (code === "Period") player.frame(1);
+    else if (key === "ArrowUp") jump(-1);
+    else if (key === "ArrowDown") jump(1);
     else if (key === "Home") player.seek(player.from);
     else if (key === "End") player.seek(player.to);
     else if (code === "KeyI") player.setFrom(player.time);
@@ -121,7 +131,7 @@
     <div class="bar">
       {@render tool("back", t("action.close"), "Escape", close)}
       <h2 class="grow cut" dir="auto">{clip.title}</h2>
-      {#if video && clip.trashed === null}<button class="btn icon" aria-label={t("clip.edit")} {@attach tip(t("clip.edit"), "KeyE")} onclick={() => openInEditor(clip)}><Icon name="editor" /></button>{/if}
+      {#if clip.trashed === null}<button class="btn icon" aria-label={t(video ? "clip.edit" : "clip.editPicture")} {@attach tip(t(video ? "clip.edit" : "clip.editPicture"), "KeyE")} onclick={() => (video ? openInEditor(clip) : editPicture(clip.id))}><Icon name={video ? "editor" : "brush"} /></button>{/if}
       {#if clip.trashed === null}<div class="share"><ShareButton {cut} shorten={(seconds) => player.shorten(seconds)} /></div>{/if}
       {@render tool("list", peek ? t("player.hideDetails") : t("player.showDetails"), "", () => (peek = !peek), peek)}
     </div>
@@ -134,7 +144,7 @@
     {#key id}
       <div class="screen" style:aspect-ratio="{clip.width || 16} / {clip.height || 9}" style:--shape={(clip.width || 16) / (clip.height || 9)}>
         {#if !video}
-          <img src={address(`clip/${clip.id}`)} alt={clip.title} style:background-image="url({address(`clip-thumb/${clip.id}`)})" />
+          <img src={pictureOf(clip, "clip")} alt={clip.title} style:background-image="url({pictureOf(clip)})" />
         {:else if player.failed}
           <Empty icon="warning" title={t("player.failed")} text={t("player.failedText")} />
         {:else}
@@ -151,6 +161,10 @@
       <div class="controls">
         <div class="side">
           {@render tool("marker", t("player.addMarker"), "KeyM", mark)}
+          {#if clip.markers.length}
+            {@render tool("up", t("mark.previous"), "ArrowUp", () => jump(-1))}
+            {@render tool("down", t("mark.next"), "ArrowDown", () => jump(1))}
+          {/if}
           <span class="gap"></span>
           <button class="btn bare" {@attach tip(t("player.setStartHint"), "KeyI")} onclick={() => player.setFrom(player.time)}>{t("player.setStart")}</button>
           <button class="btn bare" {@attach tip(t("player.setEndHint"), "KeyO")} onclick={() => player.setTo(player.time)}>{t("player.setEnd")}</button>

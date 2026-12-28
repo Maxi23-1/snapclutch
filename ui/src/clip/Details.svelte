@@ -1,10 +1,11 @@
 <script lang="ts">
+  import Bookmarks from "../components/Bookmarks.svelte";
   import GameIcon from "../components/GameIcon.svelte";
   import Icon from "../components/Icon.svelte";
-  import { trash, restore, deleteForever, saveAs, openInEditor, toggleAlbum } from "../lib/actions";
+  import { clipAround, editPicture, trash, restore, deleteForever, saveAs, openInEditor, toggleAlbum } from "../lib/actions";
   import type { LibraryClip } from "../lib/api";
-  import { call } from "../lib/bridge";
-  import { bytes, clock, codecName, dateTime, fine, span } from "../lib/format";
+  import { address, call } from "../lib/bridge";
+  import { bytes, codecName, dateTime, span } from "../lib/format";
   import { number, t } from "../lib/i18n.svelte";
   import { openMenu } from "../lib/menu.svelte";
   import type { Cut } from "../lib/sheets.svelte";
@@ -26,8 +27,6 @@
     if (title && title !== clip.title) updateClip(clip.id, { title });
     else (event.currentTarget as HTMLInputElement).value = clip.title;
   }
-  const changeMarker = (at: number, label: string) => updateClip(clip.id, { markers: clip.markers.map((marker) => (marker.at === at ? { ...marker, label } : marker)) });
-  const removeMarker = (at: number) => updateClip(clip.id, { markers: clip.markers.filter((marker) => marker.at !== at) });
 </script>
 
 <div class="details" style={tintOf(clip.game)}>
@@ -54,13 +53,9 @@
     {#if video}
       <section>
         <h3 class="label">{t("detail.markers")}</h3>
-        {#each clip.markers.toSorted((a, b) => a.at - b.at) as marker (marker.at)}
-          <div class="marker">
-            <button class="num" onclick={() => player.seek(marker.at)}>{fine(marker.at)}</button>
-            <input class="grow" value={marker.label} placeholder={t("player.marker")} aria-label={t("player.markerAt", { time: clock(marker.at) })} maxlength="80" onchange={(event) => changeMarker(marker.at, event.currentTarget.value.trim())} onkeydown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
-            <button class="x" aria-label="{t('action.remove')}: {t('player.markerAt', { time: clock(marker.at) })}" onclick={() => removeMarker(marker.at)}><Icon name="close" size={13} /></button>
-          </div>
-        {:else}<p class="faint minor">{t("detail.noMarkers")}</p>{/each}
+        {#if clip.markers.length}
+          <Bookmarks markers={clip.markers} now={player.time} picture={(at) => ({ src: address(`clip/${clip.id}`), at })} clipLabel={t("mark.clip")} onjump={(at) => player.seek(at)} onchange={(markers) => updateClip(clip.id, { markers })} onclip={(marker) => clipAround(clip, marker)} />
+        {:else}<p class="faint minor">{t("detail.noMarkers")}</p>{/if}
       </section>
     {/if}
     <section>
@@ -79,7 +74,7 @@
   <div class="foot">
     {#if clip.trashed === null}
       <ShareButton {cut} shorten={(seconds) => player.shorten(seconds)} />
-      {#if video}<button class="btn wide" onclick={() => openInEditor(clip)}><Icon name="editor" />{t("clip.edit")}</button>{/if}
+      {#if video}<button class="btn wide" onclick={() => openInEditor(clip)}><Icon name="editor" />{t("clip.edit")}</button>{:else}<button class="btn wide" onclick={() => editPicture(clip.id)}><Icon name="brush" />{t("clip.editPicture")}</button>{/if}
       <div class="row">
         <button class="btn grow" onclick={() => saveAs(cut)}><Icon name="save" />{t("action.saveAs")}</button>
         <button class="btn icon" aria-label={t("clip.trash")} {@attach tip(t("clip.trash"), "Delete")} onclick={() => (onleave(), trash([clip.id]))}><Icon name="trash" /></button>
@@ -201,52 +196,6 @@
   .add:hover {
     color: var(--text);
     background: var(--card);
-  }
-  .marker {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 32px;
-  }
-  .marker .num {
-    padding: 3px 7px;
-    border-radius: calc(var(--round) * 8px);
-    background: color-mix(in srgb, var(--marker) 17%, transparent);
-    color: var(--marker);
-    font-size: 12.5px;
-    font-weight: 600;
-  }
-  .marker .num:hover {
-    background: color-mix(in srgb, var(--marker) 28%, transparent);
-  }
-  .marker input {
-    height: 26px;
-    padding: 0 6px;
-    border: 0;
-    border-radius: var(--r1);
-    background: none;
-    user-select: text;
-    -webkit-user-select: text;
-  }
-  .marker input:hover {
-    background: var(--card);
-  }
-  .marker input:focus {
-    outline: 2px solid var(--accent-line);
-    outline-offset: -2px;
-  }
-  .marker input::placeholder {
-    color: var(--faint);
-    opacity: 1;
-  }
-  .x {
-    padding: 6px;
-    color: var(--faint);
-    opacity: 0;
-  }
-  .marker:hover .x,
-  .x:focus-visible {
-    opacity: 1;
   }
   dl {
     display: grid;

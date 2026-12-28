@@ -1,9 +1,8 @@
 // Shortcuts as text, such as `Ctrl+Shift+KeyA`, and the way people know them.
 
+import { MODIFIERS, buttonOf, held } from "./chord";
 import { t } from "./i18n.svelte";
 import { app } from "./state.svelte";
-
-const MODIFIERS = ["Control", "Shift", "Alt", "Meta", "AltGraph"];
 
 const NAMES: Record<string, string> = {
   Escape: "Esc",
@@ -53,8 +52,7 @@ export function keyParts(keys: string): string[] {
 }
 
 function withModifiers(event: KeyboardEvent | MouseEvent, code: string): string {
-  const held = [event.ctrlKey && "Ctrl", event.shiftKey && "Shift", event.altKey && "Alt", event.metaKey && "Meta"].filter(Boolean);
-  return [...held, code].join("+");
+  return [...held(event), code].join("+");
 }
 
 /** What a key press stands for, or `null` while only modifiers are down. */
@@ -63,9 +61,8 @@ export function fromKeyboard(event: KeyboardEvent): string | null {
   return withModifiers(event, event.code);
 }
 
-/** Middle and side buttons can be shortcuts. Left and right have work to do. */
 export function fromMouse(event: MouseEvent): string | null {
-  const button = { 1: "MouseMiddle", 3: "Mouse4", 4: "Mouse5" }[event.button];
+  const button = buttonOf(event);
   return button ? withModifiers(event, button) : null;
 }
 

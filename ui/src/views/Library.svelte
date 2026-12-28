@@ -3,6 +3,7 @@
   import { library } from "../lib/library.svelte";
   import { app } from "../lib/state.svelte";
   import ClipGrid from "../library/ClipGrid.svelte";
+  import Offer from "../library/Offer.svelte";
   import Side from "../library/Side.svelte";
   import Toolbar from "../library/Toolbar.svelte";
   import Tour from "../components/Tour.svelte";
@@ -33,6 +34,7 @@
 {/if}
 <section class={{ full: !open || over }} inert={clip !== undefined}>
   <Toolbar side={open} ontoggle={toggle} />
+  <Offer />
   {#key library.shelf}<ClipGrid />{/key}
 </section>
 

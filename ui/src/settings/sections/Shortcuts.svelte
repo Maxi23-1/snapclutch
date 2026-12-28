@@ -5,6 +5,7 @@
   import type { Action, Gesture, Hotkey, Settings } from "../../lib/api";
   import { ACTIONS } from "../../lib/colours";
   import { t } from "../../lib/i18n.svelte";
+  import { sameKeys } from "../../lib/chord";
   import { app, saveSettings } from "../../lib/state.svelte";
   import { tip } from "../../lib/tip.svelte";
   import Card from "../Card.svelte";
@@ -12,7 +13,7 @@
 
   let { settings }: { settings: Settings } = $props();
 
-  const ORDER: Action[] = ["clip", "toggleRecording", "bookmark", "screenshot", "toggleReplay", "toggleMic", "openWindow"];
+  const ORDER: Action[] = ["clip", "toggleRecording", "pauseRecording", "bookmark", "screenshot", "snip", "toggleReplay", "toggleMic", "openWindow"];
   const GESTURES: Gesture[] = ["tap", "doubleTap", "hold"];
   const hotkeys = $derived(settings.hotkeys);
   /** With their place in the whole list, by which they are changed. */
@@ -27,7 +28,7 @@
   function clash(at: number): string | null {
     const mine = hotkeys[at];
     if (!mine.keys) return null;
-    const other = hotkeys.find((one, index) => index !== at && one.keys === mine.keys && one.gesture === mine.gesture);
+    const other = hotkeys.find((one, index) => index !== at && sameKeys(one.keys, mine.keys) && one.gesture === mine.gesture);
     return other ? t(`hotkey.${other.action}`) : null;
   }
   const gestures = $derived(GESTURES.map((value) => ({ value, label: t(`gesture.${value}`) })));

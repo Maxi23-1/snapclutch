@@ -1,5 +1,5 @@
 import type { Id, LibraryClip } from "../lib/api";
-import { copyFiles, copyManyToFit, copyToFit, deleteForever, newAlbum, openClip, openInEditor, restore, saveAs, setFavorite, toggleAlbum, trash, whole } from "../lib/actions";
+import { copyFiles, copyManyToFit, copyToFit, deleteForever, editPicture, newAlbum, openClip, openInEditor, restore, saveAs, setFavorite, toggleAlbum, trash, whole } from "../lib/actions";
 import { address, call } from "../lib/bridge";
 import { megabytes } from "../lib/format";
 import { maybe, t } from "../lib/i18n.svelte";
@@ -59,7 +59,7 @@ export function clipMenu(ids: Id[]): MenuItem[] {
   const favorite = clipsOf(ids).every((clip) => clip.favorite);
   return [
     ...(one ? [{ label: t("action.open"), icon: "play" as const, note: "↵", run: () => openClip(one.id) }] : []),
-    ...(one && video ? [{ label: t("clip.edit"), icon: "editor" as const, note: "E", run: () => openInEditor(one) }] : []),
+    ...(one ? [video ? { label: t("clip.edit"), icon: "editor" as const, note: "E", run: () => openInEditor(one) } : { label: t("clip.editPicture"), icon: "brush" as const, note: "E", run: () => editPicture(one.id) }] : []),
     ...(video
       ? [
           { label: t("clip.copyFit", { size: megabytes(targetMb) }), icon: "copy" as const, colour: "--accent-text", note: "C", divided: !!one, run: () => copyManyToFit(ids) },

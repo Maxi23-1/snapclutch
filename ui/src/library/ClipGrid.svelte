@@ -5,7 +5,7 @@
   import GameIcon from "../components/GameIcon.svelte";
   import Icon from "../components/Icon.svelte";
   import Keys from "../components/Keys.svelte";
-  import { copyFiles, copyManyToFit, importFiles, openClip, openInEditor, setFavorite, trash, deleteForever } from "../lib/actions";
+  import { copyFiles, copyManyToFit, importFiles, openClip, editPicture, openInEditor, setFavorite, trash, deleteForever } from "../lib/actions";
   import { KINDS, type Sign } from "../lib/colours";
   import { startDrag } from "../lib/drag.svelte";
   import { day } from "../lib/format";
@@ -97,7 +97,7 @@
     else if (event.key === "F2" && clip) rename(clip);
     else if (event.code === "KeyF" && ids.length) setFavorite(ids, !ids.every((id) => app.clipById.get(id)?.favorite));
     else if (event.code === "KeyC" && ids.length) copyManyToFit(ids);
-    else if (event.code === "KeyE" && clip) openInEditor(clip);
+    else if (event.code === "KeyE" && clip) clip.kind === "screenshot" ? editPicture(clip.id) : openInEditor(clip);
     else return;
     event.preventDefault();
   }

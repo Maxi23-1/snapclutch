@@ -32,8 +32,9 @@ export class Player {
   #frame = 0;
   #wanted: number | null = null;
 
-  constructor(clip: LibraryClip) {
+  constructor(clip: LibraryClip, at = 0) {
     this.clip = clip;
+    this.time = at;
     this.to = clip.duration;
     this.volumes = clip.tracks.map(() => 1);
   }
@@ -62,6 +63,7 @@ export class Player {
     const stop = $effect.root(() => {
       $effect(() => this.#mix());
     });
+    if (this.time) video.currentTime = this.time;
     video.play().catch(() => {});
     return () => {
       stop();

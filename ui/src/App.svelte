@@ -4,14 +4,14 @@
   import MenuHost from "./components/MenuHost.svelte";
   import TipHost from "./components/TipHost.svelte";
   import Toasts from "./components/Toasts.svelte";
-  import { importFiles } from "./lib/actions";
-  import { onFileDrop } from "./lib/bridge";
+  import { editPicture, importFiles, openClip } from "./lib/actions";
+  import { listen, onFileDrop } from "./lib/bridge";
   import { isDraggingOut } from "./lib/drag.svelte";
-  import { t } from "./lib/i18n.svelte";
+  import { t, tn } from "./lib/i18n.svelte";
   import { commandKey, isTyping } from "./lib/keys";
   import { nav, type Page } from "./lib/nav.svelte";
   import { sheets } from "./lib/sheets.svelte";
-  import { app } from "./lib/state.svelte";
+  import { app, toast } from "./lib/state.svelte";
   import { mark } from "./lib/timing";
   import Icon from "./components/Icon.svelte";
   import Rail from "./shell/Rail.svelte";
@@ -26,12 +26,21 @@
     discover: () => import("./views/Discover.svelte"),
     settings: () => import("./views/Settings.svelte"),
   };
+  /** Only the name, so that a new address on the same page does not build the page again. */
+  const page = $derived(nav.now.page);
   const RAIL: Page[] = ["library", "editor", "image", "games", "discover", "settings"];
 
   let dropping = $state(false);
 
   onMount(() => {
     requestAnimationFrame(() => requestAnimationFrame(() => mark("first picture")));
+    listen("editImage", ({ id }) => editPicture(id));
+    listen("clips", ({ added }) => {
+      const recording = added.find((clip) => clip.kind === "recording" && clip.markers.length);
+      // The library has a place for this offer.
+      if (!recording || nav.now.page === "library") return;
+      toast(tn("mark.offer", recording.markers.length), { action: { label: t("mark.look"), run: () => openClip(recording.id, recording.markers[0].at) } });
+    });
     onFileDrop((event) => {
       // Our own clips, on their way to another program.
       if (isDraggingOut()) return;
@@ -74,10 +83,10 @@
     <Titlebar />
     <Rail />
     <main>
-      {#if nav.now.page === "library"}
+      {#if page === "library"}
         <Library />
       {:else}
-        {#await PAGES[nav.now.page]() then { default: Content }}<Content />{/await}
+        {#await PAGES[page]() then { default: Content }}<Content />{/await}
       {/if}
     </main>
   </div>

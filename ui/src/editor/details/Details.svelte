@@ -5,6 +5,7 @@
   import { editor, type Tab } from "../editor.svelte";
   import CanvasTab from "./CanvasTab.svelte";
   import EffectsTab from "./EffectsTab.svelte";
+  import Marks from "./Marks.svelte";
   import MixTab from "./MixTab.svelte";
   import PictureTab from "./PictureTab.svelte";
   import SoundTab from "./SoundTab.svelte";
@@ -27,7 +28,7 @@
   </div>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="body" onpointerdown={(event) => (event.target as Element).closest("input[type=range]") && addEventListener("pointerup", () => setTimeout(() => editor.settle()), { once: true })}>
-    {#if tab === "canvas"}<CanvasTab />
+    {#if tab === "canvas"}{#if editor.project?.markers.length}<Marks />{/if}<CanvasTab />
     {:else if tab === "mix"}<MixTab />
     {:else if tab === "sound"}<SoundTab />
     {:else if clip}{#key clip.id}{#if tab === "effects"}<EffectsTab {clip} />{:else}<PictureTab {clip} />{/if}{/key}{/if}

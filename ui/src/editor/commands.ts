@@ -5,6 +5,7 @@ import type { IconName } from "../components/Icon.svelte";
 import { pickFiles } from "../lib/bridge";
 import { t, type Key } from "../lib/i18n.svelte";
 import { commandName, fromKeyboard, keyParts } from "../lib/keys";
+import { nextMark } from "../lib/marks";
 import type { MenuItem } from "../lib/menu.svelte";
 import { sheets } from "../lib/sheets.svelte";
 import type { Command } from "../lib/state.svelte";
@@ -39,6 +40,12 @@ export const SOUND = ["mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "wma"];
 export async function pick() {
   const paths = await pickFiles({ many: true, filters: [{ name: t("editor.files"), extensions: [...VIDEO, ...PICTURE, ...SOUND] }] });
   if (paths.length) editor.addFiles(paths);
+}
+
+const marked = () => !!editor.project?.markers.length;
+function toMark(way: 1 | -1) {
+  const to = nextMark(editor.project!.markers, editor.now, way);
+  if (to !== undefined) editor.go(to, true);
 }
 
 export const COMMANDS = {
@@ -80,6 +87,8 @@ export const COMMANDS = {
   right: { label: "editor.nudgeRight", keys: ["Alt+ArrowRight"], group: "arrange", can: chosen, run: () => editor.nudge(1 / editor.fps) },
   link: { label: "editor.link", icon: "link", keys: ["Ctrl+KeyL"], group: "arrange", can: () => editor.clips.size > 1 || editor.isLinked, run: () => (editor.isLinked ? editor.unlink() : editor.link()) },
   marker: { label: "player.addMarker", icon: "marker", keys: ["KeyM"], group: "arrange", can: any, run: () => editor.toggleMarker() },
+  previousMark: { label: "mark.previous", keys: ["Shift+ArrowUp"], group: "play", can: marked, run: () => toMark(-1) },
+  nextMark: { label: "mark.next", keys: ["Shift+ArrowDown"], group: "play", can: marked, run: () => toMark(1) },
   text: { label: "editor.addText", icon: "text", keys: ["KeyT"], group: "arrange", run: () => addText() },
   key: { label: "editor.addKeys", icon: "key", keys: ["Shift+KeyK"], group: "arrange", can: seen, run: () => addKeys() },
 

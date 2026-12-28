@@ -5,7 +5,7 @@
   import Slider from "../components/Slider.svelte";
   import Wave from "../components/Wave.svelte";
   import { address } from "../lib/bridge";
-  import { TRACKS } from "../lib/colours";
+  import { markColour, TRACKS } from "../lib/colours";
   import { clock, fine, percent, span } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import { rulerStep, rulerTimes } from "../lib/ruler";
@@ -30,8 +30,8 @@
   const shown = $derived({ from: left / Math.max(1, width), to: (left + view) / Math.max(1, width) });
   const step = $derived(rulerStep(perSecond || 1));
   const times = $derived(view ? rulerTimes(shown.from * duration, shown.to * duration, step) : []);
-  /** Enough for what is in view, in two steps so that zooming does not ask again and again. */
-  const pictures = $derived(Math.min(120, Math.max(1, zoom > 3 ? 120 : Math.ceil(view / PICTURE / 12) * 12)));
+  /** Enough for what is in view, in two steps so that zooming does not ask again and again. There are never more than 60. */
+  const pictures = $derived(Math.min(60, Math.max(1, zoom > 3 ? 60 : Math.ceil(view / PICTURE / 12) * 12)));
   const strip = $derived(address(`strip/clip:${clip.id}?count=${pictures}&height=${STRIP * 2}`));
   const cells = $derived.by(() => {
     const [first, last] = [Math.floor(left / PICTURE), Math.ceil((left + view) / PICTURE)];
@@ -176,7 +176,7 @@
       </div>
 
       {#each clip.markers as marker (marker.at)}
-        <button class="marker" style:transform={place(marker.at)} aria-label={marker.label || t("player.markerAt", { time: clock(marker.at) })} {@attach tip(marker.label || t("player.markerAt", { time: clock(marker.at) }))} onpointerdown={(event) => event.stopPropagation()} onclick={() => player.seek(marker.at)}></button>
+        <button class="marker" style:--mark="var({markColour(marker)})" style:transform={place(marker.at)} aria-label={marker.label || t("player.markerAt", { time: clock(marker.at) })} {@attach tip(marker.label || t("player.markerAt", { time: clock(marker.at) }))} onpointerdown={(event) => event.stopPropagation()} onclick={() => player.seek(marker.at)}></button>
       {/each}
       <div class="playhead" style:transform={place(player.time)}><b></b></div>
     </div>
@@ -335,7 +335,7 @@
     top: 12px;
     width: 10px;
     height: 12px;
-    background: var(--marker);
+    background: var(--mark);
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 68%, 0 100%);
   }
   .playhead {

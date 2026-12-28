@@ -1,7 +1,7 @@
 // Which sign and which colour stand for what. The colours are in app.css.
 
 import type { IconName } from "../components/Icon.svelte";
-import type { Action, AudioRole, ClipKind } from "./api";
+import type { Action, AudioRole, ClipKind, Marker } from "./api";
 
 export interface Sign {
   icon: IconName;
@@ -23,6 +23,10 @@ export const TRACKS: Record<AudioRole, Sign> = {
   system: { icon: "system", colour: "--system" },
   app: { icon: "program", colour: "--app" },
 };
+
+/** Colours for bookmarks, by the number that is kept with one. The first one is the usual one. */
+export const MARKS = ["--marker", "--mic", "--star", "--game", "--system"];
+export const markColour = (marker: Pick<Marker, "color">) => MARKS[marker.color ?? 0] ?? MARKS[0];
 
 export const ACTIONS: Record<Action, Sign> = {
   clip: { icon: "clip", colour: "--clip" },
