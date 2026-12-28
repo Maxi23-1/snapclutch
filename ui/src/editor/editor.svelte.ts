@@ -1005,9 +1005,12 @@ class Editor {
     this.beaten = new Set([...this.beaten, ...found.keys()]);
   }
 
-  /** The grid goes as fast as the chosen sound. */
+  /** The sounds that the tempo can come from. */
+  timed = $derived(this.tuned.length || !this.project ? this.tuned : edit.clipsOf(this.project).filter((clip): clip is SoundClip => !edit.isPicture(clip)));
+
+  /** The grid goes as fast as the chosen sound, or as the first one with a beat. */
   async takeTempo() {
-    const chosen = this.tuned;
+    const chosen = this.timed;
     if (!chosen.length || this.busy) return;
     const beats = await this.#beatsOf(chosen);
     const clip = chosen.find((clip) => beats.has(clip.media));

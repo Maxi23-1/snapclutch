@@ -47,7 +47,7 @@
     <button class="tap" onpointerdown={(event) => event.button === 0 && (event.preventDefault(), tap(event.currentTarget))} onkeydown={(event) => (event.key === "Enter" || event.key === " ") && !event.repeat && (event.preventDefault(), event.stopPropagation(), tap(event.currentTarget))}>
       <strong>{t("editor.tap")}</strong><small class="dim">{t("editor.tapAbout")}</small>
     </button>
-    <button class="btn" disabled={!editor.sounds.length || !!editor.busy} onclick={() => editor.takeTempo()}><Icon name="music" size={17} />{t("editor.takeTempo")}</button>
+    <button class="btn" disabled={!editor.timed.length || !!editor.busy} onclick={() => editor.takeTempo()}><Icon name="music" size={17} />{t("editor.takeTempo")}</button>
     {#if tempo}
       {const start = $derived(firstBar(tempo.bpm, editor.cursor))}
       <button class="btn" disabled={Math.abs(start - tempo.start) < 1e-4} onclick={() => editor.setTempo({ ...tempo, start })}><Icon name="line" size={17} />{t("editor.barHere")}</button>
