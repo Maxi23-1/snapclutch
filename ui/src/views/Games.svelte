@@ -16,13 +16,16 @@
   const plain = (text: string) => text.toLowerCase();
   const rank = (game: GameInfo) => (game.running ? Infinity : (game.lastPlayed ?? 0));
   const shown = $derived(app.games.filter((game) => plain(game.name).includes(plain(query.trim()))).sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name)));
-  const game = $derived(nav.now.game ? app.gameById.get(nav.now.game) : undefined);
+  const picked = $derived(nav.now.game ? app.gameById.get(nav.now.game) : undefined);
+  /** Without a choice, the one that is running or was played last. Small windows show the list first. */
+  const usual = app.games.toSorted((a, b) => rank(b) - rank(a))[0]?.id;
+  const game = $derived(picked ?? (usual ? app.gameById.get(usual) : undefined));
 
   const about = (game: GameInfo) =>
     [game.ignored ? t("game.ignored") : null, game.clips ? tn("library.count", game.clips) : null, game.lastPlayed ? ago(game.lastPlayed) : t("game.never")].filter(Boolean).join(" · ");
 </script>
 
-<aside class={{ alone: !game }}>
+<aside class={{ alone: !picked }}>
   <div class="top">
     <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={query} placeholder={t("game.search")} aria-label={t("game.search")} spellcheck="false" /></label>
     <button class="btn icon" aria-label={t("game.add")} {@attach tip(t("game.add"))} onclick={() => (sheets.open = { type: "game" })}><Icon name="plus" /></button>
@@ -43,7 +46,7 @@
   </ul>
 </aside>
 
-<section class={{ alone: !game }}>
+<section class={{ alone: !picked }}>
   {#if game}
     {#key game.id}<GameDetail {game} />{/key}
   {:else}

@@ -296,7 +296,8 @@
   }
   .step {
     width: min(640px, 100%);
-    margin: auto;
+    /* The title stays where it is from step to step. */
+    margin: clamp(0px, 16vh - 44px, 150px) auto auto;
     animation: rise var(--slow) var(--ease);
   }
   h1 {
