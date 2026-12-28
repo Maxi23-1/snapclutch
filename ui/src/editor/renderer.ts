@@ -71,7 +71,8 @@ export class Renderer {
   resize(width: number, height: number) {
     if (width === this.width && height === this.height) return;
     [this.width, this.height] = [width, height];
-    this.#levels = Math.min(8, Math.max(1, Math.floor(Math.log2(Math.max(1, Math.min(width, height) >> 1))) - 2));
+    // As many as the widest blur needs. The same as `blur_levels` in crates/montage.
+    this.#levels = Math.min(10, Math.max(1, Math.ceil(Math.log2((height * 0.09) / 0.764))));
     for (const old of [...this.#free, ...this.#freeCopies]) this.gl.deleteTexture(old.it);
     this.#free = [];
     this.#freeCopies = [];

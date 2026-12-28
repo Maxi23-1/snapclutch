@@ -59,10 +59,14 @@ struct Copies {
 /// Drawings that fit into one frame. More than anybody stacks up, and they are dropped beyond it.
 const MOST_DRAWINGS: u64 = 4096;
 
-/// How many smaller copies a canvas has. The smallest is about 8 pixels high.
-pub(crate) fn blur_levels(width: u32, height: u32) -> u32 {
-    let half = (width.min(height) / 2).max(1);
-    half.ilog2().saturating_sub(2).clamp(1, 8)
+/// The widest blur of any stage or effect, as a share of the height of the canvas.
+const WIDEST_BLUR: f64 = 0.09;
+
+/// How many smaller copies a canvas has: as many as the widest blur needs. The same as in `renderer.ts`, and what
+/// `blurred_of` in the shaders counts with.
+pub(crate) fn blur_levels(height: u32) -> u32 {
+    let level = (f64::from(height) * WIDEST_BLUR / 0.764).log2().ceil();
+    (level as u32).clamp(1, 10)
 }
 
 impl Renderer {
@@ -226,7 +230,7 @@ impl Renderer {
     fn data(&self, size: (u32, u32)) -> Data {
         let mut data = [0.0; DATA_BYTES as usize / 4];
         (data[0], data[1]) = (size.0 as f32, size.1 as f32);
-        data[3] = blur_levels(size.0, size.1) as f32;
+        data[3] = blur_levels(size.1) as f32;
         data[8..12].copy_from_slice(&[0.5, 0.5, 1.0, 1.0]);
         data
     }
@@ -349,7 +353,7 @@ impl Renderer {
             return free.clone();
         }
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let count = blur_levels(self.width, self.height);
+        let count = blur_levels(self.height);
         let texture = self.texture(
             width,
             height,
