@@ -12,20 +12,38 @@ use super::{newest, system, Tool, Tools};
 use crate::net::Http;
 use crate::{process, SourceError};
 
-/// Names the folder too. Raise it with every new build, as in `8.0.1`, and fill in all of [`FILES`].
-const VERSION: &str = "8.0";
-const RELEASE: &str = "https://github.com/Maxi23-1/snapclutch/releases/download/ffmpeg-8.0";
+/// Names the folder too. Raise it with every new build, and fill in all of [`FILES`].
+const VERSION: &str = "8.1.4";
+const RELEASE: &str = "https://github.com/Maxi23-1/snapclutch/releases/download/ffmpeg-8.1.4";
 /// System, processor, published file and its SHA-256. Each is a zip with nothing but the program in it.
-/// Without a checksum there is no download for that system yet.
-const FILES: [(&str, &str, &str, &str); 6] = [
-    ("windows", "x86_64", "ffmpeg-windows-x86_64.zip", ""),
-    ("windows", "aarch64", "ffmpeg-windows-aarch64.zip", ""),
-    ("macos", "x86_64", "ffmpeg-macos-x86_64.zip", ""),
-    ("macos", "aarch64", "ffmpeg-macos-aarch64.zip", ""),
-    ("linux", "x86_64", "ffmpeg-linux-x86_64.zip", ""),
-    ("linux", "aarch64", "ffmpeg-linux-aarch64.zip", ""),
+/// Other systems use the one that they have, if it can do enough.
+const FILES: [(&str, &str, &str, &str); 4] = [
+    (
+        "windows",
+        "x86_64",
+        "ffmpeg-windows-x86_64.zip",
+        "31ac24f3afe20f7aaf3f9d48ed816e0db4327885d39d105875435acc968c659d",
+    ),
+    (
+        "macos",
+        "x86_64",
+        "ffmpeg-macos-x86_64.zip",
+        "23298508c4b679a89a52267955cae3c976ac143d7a7130c3df030bdf3037d3ea",
+    ),
+    (
+        "macos",
+        "aarch64",
+        "ffmpeg-macos-aarch64.zip",
+        "b147762fe837507e9858d60b2e88522c6160976362af2c18de57856733a84a00",
+    ),
+    (
+        "linux",
+        "x86_64",
+        "ffmpeg-linux-x86_64.zip",
+        "cb9a9d744103d0cfb3ac23b7ef1ac07f57296b6c5b5597e9c254a49065671900",
+    ),
 ];
-const MAX_BYTES: u64 = 200 * 1024 * 1024;
+const MAX_BYTES: u64 = 50 * 1024 * 1024;
 
 #[cfg(windows)]
 const PROGRAM: &str = "ffmpeg.exe";
@@ -37,6 +55,8 @@ const LOCAL: &str = "SNAPCLUTCH_FFMPEG";
 /// Of the ones that others installed.
 const OLDEST: u64 = 7;
 const ENCODERS: [&str; 2] = ["libx264", "aac"];
+/// Judges the quality while a wanted size is searched.
+const FILTER: &str = "libvmaf";
 const ANSWER_TIME: Duration = Duration::from_secs(20);
 
 /// The published file for this system and its checksum.
@@ -44,7 +64,7 @@ fn published() -> Option<(&'static str, &'static str)> {
     use std::env::consts::{ARCH, OS};
     let mut files = FILES.iter();
     let (_, _, file, hash) = files.find(|(os, arch, ..)| (*os, *arch) == (OS, ARCH))?;
-    (!hash.is_empty()).then_some((file, hash))
+    Some((file, hash))
 }
 
 /// The one that a variable names, then ours, then one that belongs to the system.
@@ -59,7 +79,7 @@ pub(super) async fn find(root: &Path) -> Option<Tool> {
     }
     let path = system::on_path("ffmpeg")?;
     let version = version_of(&path).await?;
-    (is_recent(&version) && has_encoders(&path).await).then_some(Tool { path, version })
+    (is_recent(&version) && can_do_enough(&path).await).then_some(Tool { path, version })
 }
 
 impl Tools {
@@ -151,14 +171,25 @@ fn is_recent(version: &str) -> bool {
     }
 }
 
-async fn has_encoders(program: &Path) -> bool {
-    let lines = lines_of(program, &["-hide_banner", "-encoders"]).await;
-    let lines = lines.unwrap_or_default();
-    let names: Vec<_> = lines
+async fn can_do_enough(program: &Path) -> bool {
+    let encoders = names_of(program, "-encoders").await;
+    ENCODERS
         .iter()
-        .filter_map(|line| line.split_whitespace().nth(1))
-        .collect();
-    ENCODERS.iter().all(|encoder| names.contains(encoder))
+        .all(|one| encoders.iter().any(|it| it == one))
+        && names_of(program, "-filters")
+            .await
+            .iter()
+            .any(|it| it == FILTER)
+}
+
+/// The second word of each line, as in " V....D libx264  ...".
+async fn names_of(program: &Path, list: &str) -> Vec<String> {
+    let lines = lines_of(program, &["-hide_banner", list]).await;
+    let lines = lines.unwrap_or_default();
+    let names = lines
+        .iter()
+        .filter_map(|line| line.split_whitespace().nth(1));
+    names.map(str::to_owned).collect()
 }
 
 #[cfg(test)]
@@ -191,7 +222,7 @@ mod tests {
         for (os, arch, file, hash) in FILES {
             assert!(file.contains(os) && file.contains(arch) && file.ends_with(".zip"));
             let is_hash = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
-            assert!(hash.is_empty() || is_hash, "{file}");
+            assert!(is_hash, "{file}");
         }
         assert!(super::super::parse_version(VERSION).is_some());
     }
