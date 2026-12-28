@@ -66,19 +66,17 @@ impl App {
         let name = game
             .as_ref()
             .map(|game| (game.id.clone(), game.name.clone()));
-        if self.recorder.is_running()
-            && (cfg!(not(windows)) || snapclutch_snip::is_special_screen())
-        {
+        let from_recorder = |game: Option<(Id, String)>| {
+            let (picture, png) = self.recorded_picture()?;
+            let area = Rect::new(0, 0, picture.width as i32, picture.height as i32);
+            let snip = Snip { picture, area };
+            Ok::<_, AppError>(Taken { snip, png, game })
+        };
+        let records = self.recorder.is_running();
+        if records && (cfg!(not(windows)) || snapclutch_snip::is_special_screen()) {
             // The recorder already sees what the screen hides from everybody else.
-            match self.recorded_picture() {
-                Ok((picture, png)) => {
-                    let area = Rect::new(0, 0, picture.width as i32, picture.height as i32);
-                    return Ok(Taken {
-                        snip: Snip { picture, area },
-                        png,
-                        game: name,
-                    });
-                }
+            match from_recorder(name.clone()) {
+                Ok(taken) => return Ok(taken),
                 Err(error) => eprintln!("the recorder has no picture: {error:?}"),
             }
         }
@@ -87,8 +85,11 @@ impl App {
             _ => Shot::Screen,
         };
         // A window can be gone or minimised.
-        let snip =
-            snapclutch_snip::shoot(shot).or_else(|_| snapclutch_snip::shoot(Shot::Screen))?;
+        let snip = snapclutch_snip::shoot(shot).or_else(|_| snapclutch_snip::shoot(Shot::Screen));
+        let snip = match snip {
+            Err(_) if records => return from_recorder(name),
+            snip => snip?,
+        };
         let png = snip.picture.png()?;
         Ok(Taken {
             snip,

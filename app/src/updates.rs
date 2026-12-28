@@ -9,8 +9,6 @@ use std::{sync::Mutex, time::Duration};
 use tauri::AppHandle;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-/// Stands in `tauri.conf.json` until releases are signed.
-const NO_KEY: &str = "REPLACE_WITH_UPDATER_PUBLIC_KEY";
 /// Where the portable version sends the user, because there the installer would make a second one.
 const DOWNLOADS: &str = "https://github.com/Maxi23-1/snapclutch/releases/latest";
 const FIRST_LOOK: Duration = Duration::from_secs(20);
@@ -41,17 +39,8 @@ impl From<&Update> for Available {
     }
 }
 
-fn is_configured(handle: &AppHandle) -> bool {
-    let updater = handle.config().plugins.0.get("updater");
-    let key = updater.and_then(|updater| updater["pubkey"].as_str());
-    key.is_some_and(|key| !key.is_empty() && key != NO_KEY)
-}
-
-/// The newer version, if there is one and this build can be updated at all.
+/// The newer version, if there is one.
 async fn find(handle: &AppHandle) -> Result<Option<Update>> {
-    if !is_configured(handle) {
-        return Ok(None);
-    }
     let closing = handle.clone();
     // On Windows the installer starts and this process ends without the usual farewell.
     let updater = handle
@@ -82,9 +71,6 @@ pub async fn install(handle: &AppHandle) -> Result<()> {
 
 /// Looks a few times a day while the user wants that.
 pub fn watch(handle: AppHandle) {
-    if !is_configured(&handle) {
-        return;
-    }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_LOOK).await;
         loop {
