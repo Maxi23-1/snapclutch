@@ -685,7 +685,7 @@
   "set.closeToTray.about": "A closed window gives its memory back after a minute, or at once for a game. The recorder itself needs very little.",
   "set.closeToTray.words": "tray background quit exit",
   "set.keepWindowReady": "Keep the closed window ready",
-  "set.keepWindowReady.about": "It opens at once then, but holds memory while no game runs.",
+  "set.keepWindowReady.about": "It opens at once then, but holds about 60 MB of memory while no game runs.",
   "set.keepWindowReady.words": "memory fast open start slow",
   "set.checkUpdates": "Look for updates",
   "set.checkUpdates.about": "Once a day. Nothing is installed without asking.",
