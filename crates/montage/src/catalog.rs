@@ -214,7 +214,7 @@ const EFFECTS: &[Entry] = entries! { "effects":
     glow, "Glow", LIGHT, "Bright places shine onto what is around them.", 2,
         [percent("amount", "Amount", 55.0), percent("threshold", "From brightness", 60.0),
          percent("size", "Size", 50.0), color("color", "Colour", 0xffffff)];
-    streaks, "Light streaks", LIGHT, "Long horizontal streaks from bright places, as from a cinema lens.", 2,
+    streaks, "Light streaks", LIGHT, "Long horizontal streaks from bright places, as from a cinema lens.", 3,
         [percent("amount", "Amount", 60.0), percent("threshold", "From brightness", 75.0),
          percent("length", "Length", 60.0), color("color", "Colour", 0x6fb4ff)];
     lightleak, "Light leak", LIGHT, "Warm light that falls into the camera and wanders.", 1,

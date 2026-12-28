@@ -1,11 +1,12 @@
 // The finished canvas in 8 bits. `extra.x`: 0 is RGBA, 1 the brightness of NV12, 2 its colours.
 
 // A fine pattern hides the steps between 8-bit values in smooth areas. It is weaker than one step, so that values
-// that are whole already stay as they are, even after cards rounded them down to 16 bits on the way.
+// that are whole already stay as they are, even after cards rounded them down to 16 bits twice on the way: above
+// a half that takes up to 0.11 of a step each time.
 // It rounds here, because cards may be off by more than half a step when they do it.
 vec4 whole(vec4 c, vec2 pixel) {
   float wave = fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
-  return floor(c * 255.0 + 0.5 + (wave - 0.5) * 0.7) / 255.0;
+  return floor(c * 255.0 + 0.5 + (wave - 0.5) * 0.55) / 255.0;
 }
 
 vec4 stage(vec2 uv) {
