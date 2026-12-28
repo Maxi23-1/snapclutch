@@ -16,6 +16,7 @@ snapclutch-dsp = { workspace = true }
 snapclutch-media = { workspace = true }
 snapclutch-montage = { workspace = true }
 snapclutch-playback = { workspace = true }
+snapclutch-snip = { workspace = true }
 snapclutch-sources = { workspace = true }
 snapclutch-studio = { workspace = true }
 snapclutch-beat = { path = "../crates/beat" }

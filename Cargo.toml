@@ -20,6 +20,7 @@ snapclutch-studio = { path = "crates/studio" }
 snapclutch-playback = { path = "crates/playback" }
 snapclutch-sources = { path = "crates/sources" }
 snapclutch-dsp = { path = "crates/dsp" }
+snapclutch-snip = { path = "crates/snip" }
 
 [profile.dev]
 debug = 0
@@ -52,6 +53,8 @@ opt-level = 3
 [profile.release.package.snapclutch-playback]
 opt-level = 3
 [profile.release.package.snapclutch-replay]
+opt-level = 3
+[profile.release.package.snapclutch-snip]
 opt-level = 3
 [profile.release.package.snapclutch-stretch]
 opt-level = 3
