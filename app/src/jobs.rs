@@ -241,6 +241,21 @@ impl Jobs {
         lock(&self.0).list.iter().any(|job| !job.state.is_over())
     }
 
+    /// Whether this one waits or runs.
+    pub fn goes_on(&self, id: &str) -> bool {
+        let state = lock(&self.0);
+        state
+            .list
+            .iter()
+            .any(|job| job.id == id && !job.state.is_over())
+    }
+
+    /// Videos and downloads that would be lost now.
+    pub fn unfinished(&self) -> usize {
+        let is_lost = |job: &&Job| job.kind != JobKind::Tools && !job.state.is_over();
+        lock(&self.0).list.iter().filter(is_lost).count()
+    }
+
     /// What runs goes on; only less is started.
     pub fn game_runs(&self, on: bool) {
         lock(&self.0).game = on;
@@ -250,6 +265,19 @@ impl Jobs {
         let mut state = lock(&self.0);
         state.waiting.clear();
         state.cancels.values().for_each(Cancel::cancel);
+    }
+
+    /// Waits until nothing runs any more, so that cancelled work can clean up behind itself. Not for ever: a
+    /// disk or a website may not answer.
+    pub fn settle(&self, most: Duration) {
+        let start = Instant::now();
+        let is_running = || {
+            let state = lock(&self.0);
+            state.heavy + state.light > 0
+        };
+        while is_running() && start.elapsed() < most {
+            std::thread::sleep(Duration::from_millis(15));
+        }
     }
 }
 
@@ -397,6 +425,35 @@ mod tests {
         state.game = false;
         assert_eq!(next(&mut state).as_deref(), Some("d"));
         assert_eq!(next(&mut state), None);
+    }
+
+    #[test]
+    fn work_that_ends_is_waited_for() {
+        let jobs = Jobs::default();
+        let mut job = Job::new(JobKind::Export, "a".into());
+        job.state = JobState::Running;
+        let id = job.id.clone();
+        {
+            let mut state = lock(&jobs.0);
+            state.list.push(job);
+            state.list.push(Job::new(JobKind::Tools, String::new()));
+            state.heavy = 1;
+        }
+        assert!(jobs.goes_on(&id) && jobs.unfinished() == 1);
+        let start = Instant::now();
+        jobs.settle(Duration::from_millis(60));
+        assert!(start.elapsed() >= Duration::from_millis(60));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                let mut state = lock(&jobs.0);
+                state.heavy = 0;
+                state.list[0].state = JobState::Cancelled;
+            });
+            jobs.settle(Duration::from_secs(20));
+        });
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert!(!jobs.goes_on(&id) && jobs.unfinished() == 0);
     }
 
     #[test]

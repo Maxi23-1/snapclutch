@@ -301,6 +301,7 @@ impl Open {
             app.preview_file(&self.project().id, &media.id)
         });
         if copy.exists() {
+            super::stores::touch(&copy);
             return Ok(());
         }
         let info = snapclutch_media::probe(ffmpeg, &media.path)?;

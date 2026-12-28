@@ -13,6 +13,9 @@ use std::{
 /// Bytes of decoded sound that are kept, about 90 minutes. Decoding a clip again takes a moment.
 const MOST: u64 = 2 << 30;
 
+/// Bytes of lighter copies. To make one of an hour again takes some minutes.
+const MOST_PREVIEWS: u64 = 10 << 30;
+
 /// The stores that somebody still uses. An export may outlive the editor.
 #[derive(Default)]
 pub struct Stores(Mutex<HashMap<Id, Weak<Store>>>);
@@ -42,6 +45,29 @@ fn too_much(mut folders: Vec<Folder>, most: u64) -> Vec<PathBuf> {
         gone.push(folder);
     }
     gone
+}
+
+/// Remembers that a file was of use today, so that it is among the last to go.
+pub fn touch(file: &Path) {
+    if let Ok(file) = fs::File::options().write(true).open(file) {
+        let _ = file.set_modified(SystemTime::now());
+    }
+}
+
+/// Deletes the lighter copies of videos that were not used for the longest time. Call it when no project is open.
+pub fn tidy_previews(folder: &Path) {
+    delete_oldest(folder, MOST_PREVIEWS);
+}
+
+fn delete_oldest(folder: &Path, most: u64) {
+    let files = fs::read_dir(folder).into_iter().flatten().flatten();
+    let files = files.filter_map(|file| {
+        let about = file.metadata().ok()?;
+        Some((about.modified().ok(), about.len(), file.path()))
+    });
+    for file in too_much(files.collect(), most) {
+        let _ = fs::remove_file(file);
+    }
 }
 
 impl Stores {
@@ -100,6 +126,22 @@ mod tests {
             too_much(folders, 60),
             [PathBuf::from("a"), PathBuf::from("b")]
         );
+    }
+
+    #[test]
+    fn copies_that_were_used_last_stay() {
+        let folder = TestFolder::new();
+        for (at, name) in ["old", "used", "new"].iter().enumerate() {
+            let file = folder.0.join(name);
+            fs::write(&file, [0; 10]).unwrap();
+            let time = SystemTime::now() - Duration::from_secs(1000 - at as u64);
+            let file = fs::File::options().write(true).open(file).unwrap();
+            file.set_modified(time).unwrap();
+        }
+        touch(&folder.0.join("old"));
+        delete_oldest(&folder.0, 20);
+        assert!(folder.0.join("old").exists() && folder.0.join("new").exists());
+        assert!(!folder.0.join("used").exists());
     }
 
     #[test]

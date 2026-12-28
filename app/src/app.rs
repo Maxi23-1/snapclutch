@@ -11,6 +11,7 @@ use crate::{
     hotkeys::Hotkeys,
     images::Images,
     jobs::Jobs,
+    leave::Leaving,
     levels::Levels,
     library::Library,
     paths::{instance_name, is_portable, Paths},
@@ -28,8 +29,11 @@ use crate::{
 };
 use snapclutch_core::Settings;
 use snapclutch_sources::Sources;
-use std::sync::Mutex;
+use std::{sync::Mutex, time::Duration};
 use tauri::{plugin::TauriPlugin, AppHandle, Manager, RunEvent, Wry};
+
+/// How long the end waits for cancelled work to clean up behind itself.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 /// Everything that outlives the window.
 ///
@@ -44,6 +48,7 @@ pub struct App {
     pub recorder: Control,
     pub library: Library,
     pub jobs: Jobs,
+    pub leaving: Leaving,
     pub planning: Planning,
     pub forecasts: Forecasts,
     pub editor: Editor,
@@ -77,6 +82,7 @@ impl App {
             recorder: Control::default(),
             library: Library::new(paths.library()),
             jobs: Jobs::default(),
+            leaving: Leaving::default(),
             planning: Planning::default(),
             forecasts: Forecasts::default(),
             editor: Editor::default(),
@@ -103,7 +109,11 @@ impl App {
                 let games = lock(&self.games.file).clone();
                 store::save(&self.paths.games(), &games)
             }
-            Document::Project => self.save_project(),
+            Document::Project => {
+                let saved = self.save_project();
+                self.tell_about_saving(&saved);
+                saved
+            }
         };
         if let Err(error) = result {
             eprintln!("could not save {document:?}: {error}");
@@ -139,7 +149,7 @@ impl App {
         timing::mark("games");
         self.perform(request);
         self.apply_autostart();
-        self.paths.clear_shared();
+        self.clear_leftovers();
         self.keep_storage_limit_aside();
         self.fetch_missing_tools();
         if let Err(error) = self.rescue_recording() {
@@ -163,6 +173,7 @@ impl App {
         self.watch_levels(false);
         self.stop_recorder();
         self.jobs.cancel_all();
+        self.jobs.settle(PATIENCE);
         self.stop_forecasting();
         self.rest_editor();
         window::remember(self);

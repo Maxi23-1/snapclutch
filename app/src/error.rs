@@ -20,6 +20,10 @@ pub enum Kind {
     Cancelled,
     NothingRecorded,
     CannotFit,
+    /// A newer version of the app made it.
+    TooNew,
+    /// Something else has to end first.
+    Busy,
     Other,
 }
 

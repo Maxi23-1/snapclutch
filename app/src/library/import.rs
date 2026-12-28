@@ -38,6 +38,9 @@ impl App {
 
     /// Finds out what is in a file. Fast for most, and with FFmpeg for the rest.
     pub fn examine(&self, path: &Path) -> Result<Clip> {
+        if probe::names_other_files(path)? {
+            return Err(AppError::unsupported("a list of files"));
+        }
         let mut clip = Clip {
             id: new_id(),
             path: path.to_owned(),
@@ -123,14 +126,6 @@ impl App {
             clip.path = names::free_path(&folder, &names::safe(&clip.title), &ext, Path::exists);
             snapclutch_studio::link_or_copy(file, &clip.path)?;
         }
-        Ok(clip)
-    }
-
-    /// Takes over a file that we made ourselves and that is in place already.
-    pub fn adopt(&self, path: &Path, change: impl FnOnce(&mut Clip)) -> Result<Clip> {
-        let mut clip = self.examine(path)?;
-        change(&mut clip);
-        self.add_clip(clip.clone())?;
         Ok(clip)
     }
 }

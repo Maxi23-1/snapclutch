@@ -4,7 +4,8 @@ use super::Open;
 use crate::{
     app::App,
     error::{AppError, Kind, Result},
-    util::{lock, new_id, Id},
+    library::probe::names_other_files,
+    util::{new_id, Id},
 };
 use serde::Deserialize;
 use snapclutch_media::{Cancel, Info};
@@ -42,6 +43,7 @@ fn describe(path: &Path, info: &Info) -> Media {
             .to_string_lossy()
             .into_owned(),
         path: path.to_owned(),
+        clip: None,
         kind: match video {
             Some(_) if info.still => "image",
             Some(_) => "video",
@@ -90,7 +92,7 @@ impl App {
                 media
             }
         };
-        lock(&open.work).add(media.clone());
+        open.add(media.clone());
         open.prepare(&self.handle);
         Ok(media)
     }
@@ -98,6 +100,9 @@ impl App {
     fn media_of_file(&self, open: &Open, path: &Path) -> Result<Media> {
         if !path.is_absolute() || !path.is_file() {
             return Err(Kind::NotFound.into());
+        }
+        if names_other_files(path)? {
+            return Err(AppError::unsupported("a list of files"));
         }
         let ffmpeg = self.ffmpeg()?;
         let mut media = describe(path, &snapclutch_media::probe(&ffmpeg, path)?);

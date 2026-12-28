@@ -248,7 +248,9 @@ fn open(app: &App) -> Result<()> {
         WindowEvent::CloseRequested { api, .. } => {
             let handle = events.app_handle();
             if !app::with(handle, |app| app.settings().close_to_tray) {
-                handle.exit(0);
+                // It may have a question first.
+                api.prevent_close();
+                app::with(handle, App::leave);
             } else if put_away(&events) {
                 api.prevent_close();
             }

@@ -30,6 +30,12 @@ pub async fn delete_clips(handle: AppHandle, ids: Vec<Id>) -> Result<()> {
     slowly(handle, move |app| app.delete_clips(&ids)).await
 }
 
+/// Names of the projects that need one of these clips.
+#[command]
+pub async fn projects_with(handle: AppHandle, ids: Vec<Id>) -> Result<Vec<String>> {
+    slowly(handle, move |app| app.projects_with(&ids)).await
+}
+
 #[command]
 pub async fn import_clips(handle: AppHandle, paths: Vec<PathBuf>) -> Result<Vec<Clip>> {
     slowly(handle, move |app| app.import_clips(&paths)).await

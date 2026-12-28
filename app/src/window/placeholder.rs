@@ -104,7 +104,7 @@ unsafe extern "system" fn respond(
             app::with(&*handle, |app| {
                 app.window.placeholder.remove();
                 if !app.settings().close_to_tray {
-                    app.handle.exit(0);
+                    app.leave();
                 }
             });
             0

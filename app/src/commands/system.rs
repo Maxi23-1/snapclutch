@@ -3,6 +3,7 @@ use crate::{
     error::{AppError, Kind, Result},
     games::GameInfo,
     jobs::Job,
+    leave::Loss,
     levels::{self, SoundProgram},
     library::Album,
     recommend::{self, Reason},
@@ -30,6 +31,8 @@ pub struct Start {
     missing: Vec<&'static str>,
     tools_ready: bool,
     update: Option<Available>,
+    /// The window opened to ask whether to quit.
+    leaving: Option<Loss>,
 }
 
 /// What this system cannot do.
@@ -68,6 +71,7 @@ pub async fn start(handle: AppHandle) -> Result<Start> {
             missing: missing(),
             tools_ready: app.seems_to_have_tools(),
             update: app.updates.found(),
+            leaving: app.open_question(),
         };
         app.scan_library_aside();
         app.page_is_ready();
@@ -173,6 +177,12 @@ pub async fn open_link(handle: AppHandle, url: String) -> Result<()> {
         tauri_plugin_opener::open_url(url, None::<&str>).map_err(AppError::other)
     })
     .await
+}
+
+/// The user knows what is lost.
+#[command]
+pub fn quit(app: Snapclutch) {
+    app.handle.exit(0);
 }
 
 #[command]

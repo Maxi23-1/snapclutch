@@ -94,16 +94,22 @@ pub fn load(path: &Path) -> io::Result<Index> {
     }
     if damaged > 0 {
         eprintln!("library: {damaged} of {lines} lines were damaged");
-        // Whatever is in them might still be of use to somebody.
-        fs::write(path.with_extension("damaged"), &bytes)?;
     }
     if lines > index.entries.len() + index.albums.len().min(1) + MOST_OUTDATED {
-        rewrite(path, &index)?;
+        // Whatever is in damaged lines might still be of use to somebody.
+        let kept = match damaged {
+            0 => Ok(()),
+            _ => fs::write(path.with_extension("damaged"), &bytes),
+        };
+        // On a full disk the long file still says everything.
+        if let Err(error) = kept.and_then(|()| rewrite(path, &index)) {
+            eprintln!("library: could not be written anew: {error}");
+        }
     }
     Ok(index)
 }
 
-/// Adds lines without reading the rest.
+/// Adds lines without reading the rest: all of them, or none if that fails.
 pub fn append(path: &Path, lines: &[Line]) -> io::Result<()> {
     if lines.is_empty() {
         return Ok(());
@@ -113,9 +119,10 @@ pub fn append(path: &Path, lines: &[Line]) -> io::Result<()> {
     }
     let mut options = OpenOptions::new();
     let mut file = options.create(true).read(true).append(true).open(path)?;
+    let before = file.metadata()?.len();
     let mut bytes = Vec::new();
     // The computer may have been switched off in the middle of a line.
-    if file.metadata()?.len() > 0 {
+    if before > 0 {
         let mut last = [0];
         file.seek(SeekFrom::End(-1))?;
         file.read_exact(&mut last)?;
@@ -127,8 +134,17 @@ pub fn append(path: &Path, lines: &[Line]) -> io::Result<()> {
         serde_json::to_writer(&mut bytes, line)?;
         bytes.push(b'\n');
     }
-    file.write_all(&bytes)?;
-    file.sync_data()
+    let written = file.write_all(&bytes).and_then(|()| file.sync_data());
+    drop(file);
+    written.inspect_err(|_| cut_back(path, before))
+}
+
+/// Takes back what a full disk let through, or it would count after the next start.
+fn cut_back(path: &Path, length: u64) {
+    let file = OpenOptions::new().write(true).open(path);
+    if let Err(error) = file.and_then(|file| file.set_len(length)) {
+        eprintln!("library: a change that failed could not be taken back: {error}");
+    }
 }
 
 fn rewrite(path: &Path, index: &Index) -> io::Result<()> {
@@ -205,7 +221,46 @@ mod tests {
         let mut ids: Vec<_> = index.entries.keys().collect();
         ids.sort();
         assert_eq!(ids, ["a", "c"]);
-        assert!(path.with_extension("damaged").exists());
+    }
+
+    #[test]
+    fn a_change_that_failed_leaves_no_trace() {
+        let folder = TestFolder::new();
+        let path = folder.0.join("clips.jsonl");
+        append(&path, &[Line::put(&clip("a", "one"))]).unwrap();
+        let before = fs::read(&path).unwrap();
+        append(
+            &path,
+            &[Line::put(&clip("b", "two")), Line::Drop("a".into())],
+        )
+        .unwrap();
+        cut_back(&path, before.len() as u64);
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_written_anew_still_opens() {
+        let folder = TestFolder::new();
+        let path = folder.0.join("clips.jsonl");
+        let lines: Vec<Line> = (0..MOST_OUTDATED + 10)
+            .map(|n| Line::put(&clip("a", &n.to_string())))
+            .collect();
+        append(&path, &lines).unwrap();
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(b"{ torn\n"))
+            .unwrap();
+        // Something is in the way, as good as a full disk.
+        let damaged = path.with_extension("damaged");
+        fs::create_dir(&damaged).unwrap();
+        let long = fs::metadata(&path).unwrap().len();
+        assert_eq!(load(&path).unwrap().entries.len(), 1);
+        assert_eq!(fs::metadata(&path).unwrap().len(), long);
+        fs::remove_dir(&damaged).unwrap();
+        assert_eq!(load(&path).unwrap().entries.len(), 1);
+        assert!(fs::metadata(&path).unwrap().len() < long);
+        assert!(damaged.is_file());
     }
 
     #[test]

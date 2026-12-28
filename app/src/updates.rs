@@ -1,6 +1,6 @@
 use crate::{
     app::{self, App},
-    error::{AppError, Result},
+    error::{AppError, Kind, Result},
     paths::is_portable,
     util::lock,
 };
@@ -60,6 +60,10 @@ pub async fn check(handle: &AppHandle) -> Result<Option<Available>> {
 pub async fn install(handle: &AppHandle) -> Result<()> {
     if is_portable() {
         return tauri_plugin_opener::open_url(DOWNLOADS, None::<&str>).map_err(AppError::other);
+    }
+    // The installer ends this process.
+    if app::with(handle, |app| app.loss().is_some()) {
+        return Err(Kind::Busy.into());
     }
     let update = find(handle).await?.ok_or_else(AppError::not_found)?;
     update

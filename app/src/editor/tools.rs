@@ -4,7 +4,7 @@ use super::Open;
 use crate::{
     app::App,
     error::{AppError, Result},
-    util::{lock, new_id},
+    util::new_id,
 };
 use serde::{Deserialize, Serialize};
 use snapclutch_montage::Media;
@@ -93,7 +93,7 @@ impl App {
             sounds: vec![title],
             ..Media::default()
         };
-        lock(&open.work).add(media.clone());
+        open.add(media.clone());
         Ok(media)
     }
 

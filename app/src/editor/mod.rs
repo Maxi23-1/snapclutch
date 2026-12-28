@@ -2,6 +2,7 @@
 //!
 //! Everything about it is dropped when the window closes, so that the tray holds nothing of it.
 
+mod files;
 mod media;
 mod output;
 mod play;
@@ -15,18 +16,23 @@ pub use tools::{Beats, Tool};
 use crate::{
     app::App,
     error::{AppError, Kind, Result},
-    paths::remove,
     store::{self, Document},
     util::{is_safe_id, lock, new_id, Id},
 };
+use files::Used;
 use serde::Serialize;
+use snapclutch_core::Clip;
 use snapclutch_media::Cancel;
-use snapclutch_montage::{render::Rasters, Content, Media, Project};
+use snapclutch_montage::{render::Rasters, Content, Media, Project, ReadError};
 use snapclutch_studio::Live;
 use std::{
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc, Condvar, Mutex,
+    },
 };
 use stores::Stores;
 use work::Work;
@@ -41,6 +47,10 @@ pub struct Editor {
     player: play::Player,
     stores: Stores,
     gpu: output::Card,
+    /// The window and the thread that saves may both want to write the project.
+    saving: Mutex<()>,
+    /// Somebody was told that it cannot be saved.
+    is_unsaved: AtomicBool,
 }
 
 /// An open project.
@@ -52,6 +62,8 @@ struct Open {
     /// Texts that the window drew.
     rasters: Mutex<Rasters>,
     work: Mutex<Work>,
+    /// All media that it had since it was opened. The window only names them.
+    known: Mutex<HashMap<Id, Media>>,
     /// Some work was finished.
     done: Condvar,
     /// Ends the work when the project is closed.
@@ -79,6 +91,37 @@ impl Open {
             .or_else(|| lock(&self.work).added(id))
             .ok_or_else(AppError::not_found)
     }
+
+    /// Takes in one that the window is about to put into the project.
+    fn add(&self, media: Media) {
+        lock(&self.known).insert(media.id.clone(), media.clone());
+        lock(&self.work).add(media);
+    }
+
+    /// The window arranges media, but which files they are is not up to it.
+    fn check(&self, project: &mut Project) {
+        files::correct(&mut project.media, &lock(&self.known));
+    }
+
+    /// Clips of the library are somewhere else now. True if it has one of them.
+    fn follow(&self, clips: &[Clip]) -> bool {
+        let mut has_moved = false;
+        for media in lock(&self.known).values_mut() {
+            let clip = clips
+                .iter()
+                .find(|clip| media.clip.as_ref() == Some(&clip.id));
+            if let Some(clip) = clip.filter(|clip| clip.path != media.path) {
+                media.path.clone_from(&clip.path);
+                has_moved = true;
+            }
+        }
+        if has_moved {
+            let mut project = (*self.project()).clone();
+            self.check(&mut project);
+            *lock(&self.project) = Arc::new(project);
+        }
+        has_moved
+    }
 }
 
 /// `ProjectInfo` of the window.
@@ -94,17 +137,29 @@ pub struct ProjectInfo {
     thumbnail: Option<String>,
 }
 
-fn read(folder: &Path) -> Result<Project> {
+/// Also says whether it is the version before the last change, because the last one is broken.
+fn read(folder: &Path) -> Result<(Project, bool)> {
     let file = folder.join(PROJECT);
-    let text = |path: &Path| fs::read_to_string(path).map_err(AppError::from);
-    let mut project = Project::read(&text(&file)?).or_else(|error| {
-        // The version before the last change.
-        let backup = text(&file.with_extension("json.bak")).ok();
-        let backup = backup.and_then(|text| Project::read(&text).ok());
-        backup.ok_or_else(|| AppError::unsupported(error))
-    })?;
+    let read = |path: &Path| {
+        let bytes = fs::read(path)?;
+        Project::read(&String::from_utf8_lossy(&bytes)).map_err(|error| match error {
+            ReadError::TooNew(_) => AppError::new(Kind::TooNew, error),
+            ReadError::Broken(_) => AppError::unsupported(error),
+        })
+    };
+    let (mut project, is_old) = match read(&file) {
+        Ok(project) => (project, false),
+        // One of a newer version is fine as it is. The older one would replace it.
+        Err(error) if matches!(error.kind, Kind::Unsupported | Kind::NotFound) => {
+            match read(&file.with_extension("json.bak")) {
+                Ok(project) => (project, true),
+                Err(_) => return Err(error),
+            }
+        }
+        Err(error) => return Err(error),
+    };
     keep_safe(&mut project);
-    Ok(project)
+    Ok((project, is_old))
 }
 
 /// Ids become names of files.
@@ -116,16 +171,6 @@ fn is_empty(project: &Project) -> bool {
     project.media.is_empty()
         && project.pictures.iter().all(|track| track.clips.is_empty())
         && project.sounds.iter().all(|track| track.clips.is_empty())
-}
-
-/// Deletes downloads that the project does not list any more. While it was open they served to undo.
-fn drop_unused(project: &Project, files: &Path) {
-    for file in fs::read_dir(files).into_iter().flatten().flatten() {
-        let path = file.path();
-        if !project.media.iter().any(|media| media.path == path) {
-            let _ = remove(&path);
-        }
-    }
 }
 
 impl Editor {
@@ -175,25 +220,61 @@ impl App {
             }
         }
         let folder = self.project_folder(id)?;
-        let mut project = read(&folder)?;
+        let (mut project, is_old) = read(&folder)?;
         project.id = id.to_owned();
-        self.follow_clip(&mut project);
-        drop_unused(&project, &folder.join(FILES));
+        let files = folder.join(FILES);
+        files::come_along(&mut project, &files);
+        self.follow_clips(&mut project);
+        if is_old {
+            // It must not become the backup of what is good.
+            let broken = folder.join(PROJECT);
+            let _ = fs::rename(&broken, broken.with_extension("json.damaged"));
+        } else {
+            files::drop_unused(&folder, &files);
+        }
         self.enter(project, folder)
     }
 
-    /// The file of the clip may have moved since, for example out of the trash.
-    fn follow_clip(&self, project: &mut Project) {
-        let clip = project.clip.as_ref().and_then(|id| self.clip(id).ok());
-        let Some(clip) = clip else {
-            return;
-        };
-        for media in &mut project.media {
-            let is_same = media.path.file_stem() == clip.path.file_stem() || media.id == "m1";
-            if is_same && !media.path.exists() {
-                media.path.clone_from(&clip.path);
-            }
+    /// Files of clips may have moved since, for example into the trash or out of it.
+    fn follow_clips(&self, project: &mut Project) {
+        match self.all_clips() {
+            Ok(clips) => files::follow(project, &clips),
+            Err(error) => eprintln!("could not look for the clips of a project: {error:?}"),
         }
+    }
+
+    /// Tells the open project where clips have gone.
+    pub fn clips_moved(&self, clips: &[Clip]) {
+        if self.editor.open().is_ok_and(|open| open.follow(clips)) {
+            self.saver.mark(Document::Project);
+        }
+    }
+
+    /// What the projects need, each with its name.
+    pub fn projects_and_files(&self) -> Vec<(String, Used)> {
+        let open = self
+            .editor
+            .open()
+            .ok()
+            .map(|open| (open.folder.clone(), open.project()));
+        let folders = fs::read_dir(self.paths.projects());
+        let mut all: Vec<_> = folders
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|folder| folder.path())
+            .filter(|folder| open.as_ref().is_none_or(|(it, _)| it != folder))
+            .filter_map(|folder| Used::read(&folder))
+            .collect();
+        all.extend(open.map(|(_, project)| Used::by(&project)));
+        all
+    }
+
+    /// Clips that some project needs.
+    pub fn clips_in_projects(&self) -> Used {
+        self.projects_and_files()
+            .into_iter()
+            .fold(Used::default(), |all, (_, used)| all.and(used))
     }
 
     /// An empty project, or one with a clip of the library in it. What was made in the editor opens the
@@ -215,16 +296,18 @@ impl App {
                 ..Project::default()
             },
         };
-        fs::create_dir_all(&folder)?;
         self.enter(project, folder)
     }
 
     fn enter(&self, project: Project, folder: PathBuf) -> Result<Project> {
-        self.close_project();
+        self.close_project()?;
+        fs::create_dir_all(&folder)?;
         let store = self
             .editor
             .stores
             .open(&self.paths.decoded(), &project.id)?;
+        let known = project.media.iter().cloned();
+        let known = known.map(|media| (media.id.clone(), media)).collect();
         let open = Arc::new(Open {
             live: Arc::new(Live::new(project.sound_project(), store)),
             project: Mutex::new(Arc::new(project.clone())),
@@ -233,9 +316,12 @@ impl App {
             work: Mutex::default(),
             done: Condvar::new(),
             closing: Cancel::default(),
+            known: Mutex::new(known),
         });
         *lock(&self.editor.open) = Some(open.clone());
-        fs::write(self.last_project_file(), &project.id)?;
+        if let Err(error) = fs::write(self.last_project_file(), &project.id) {
+            eprintln!("the next start will not come back to this project: {error}");
+        }
         self.saver.mark(Document::Project);
         open.prepare(&self.handle);
         Ok(project)
@@ -249,27 +335,58 @@ impl App {
             return Ok(());
         }
         project.tidy();
-        keep_safe(&mut project);
+        open.check(&mut project);
         open.set(project);
         self.saver.mark(Document::Project);
         open.prepare(&self.handle);
         Ok(())
     }
 
-    /// Of the open one. For the thread that writes.
+    /// The open one, if there is something in it.
     pub fn save_project(&self) -> io::Result<()> {
-        match self.editor.open() {
-            Ok(open) => store::save(&open.folder.join(PROJECT), &*open.project()),
-            Err(_) => Ok(()),
+        let _one = lock(&self.editor.saving);
+        let Ok(open) = self.editor.open() else {
+            return Ok(());
+        };
+        let project = open.project();
+        let file = open.folder.join(PROJECT);
+        if is_empty(&project) && !file.exists() {
+            return Ok(());
+        }
+        fs::create_dir_all(&open.folder)?;
+        store::save(&file, &*project)
+    }
+
+    /// Says once that the work of the user is not on the disk.
+    pub fn tell_about_saving(&self, saved: &io::Result<()>) {
+        let was_unsaved = self.editor.is_unsaved.swap(saved.is_err(), Relaxed);
+        if let Err(error) = saved {
+            if !was_unsaved {
+                let error = io::Error::from(error.kind());
+                self.tell_window("unsaved", || AppError::from(error));
+            }
         }
     }
 
-    /// One without anything in it leaves nothing behind.
-    pub fn close_project(&self) {
+    /// Names of projects that need one of these clips.
+    pub fn projects_with(&self, ids: &[Id]) -> Result<Vec<String>> {
+        let mut clips = self.all_clips()?;
+        clips.retain(|clip| ids.contains(&clip.id));
+        let mut projects = self.projects_and_files();
+        projects.retain(|(_, used)| clips.iter().any(|clip| used.has(clip)));
+        Ok(projects.into_iter().map(|(name, _)| name).collect())
+    }
+
+    /// It stays open if it cannot be saved, because then it is nowhere else.
+    pub fn close_project(&self) -> Result<()> {
         self.stop_playing();
-        if let Err(error) = self.save_project() {
-            eprintln!("could not save the project: {error}");
-        }
+        self.save_project()?;
+        self.drop_project();
+        Ok(())
+    }
+
+    /// One without anything in it leaves nothing behind.
+    fn drop_project(&self) {
         let Some(open) = lock(&self.editor.open).take() else {
             return;
         };
@@ -279,11 +396,15 @@ impl App {
         }
         drop(open);
         self.editor.stores.tidy(&self.paths.decoded());
+        stores::tidy_previews(&self.paths.previews());
     }
 
     /// For when the window is gone.
     pub fn rest_editor(&self) {
-        self.close_project();
+        if let Err(error) = self.close_project() {
+            // The window finds it again as it was left.
+            eprintln!("the project stays open: {error:?}");
+        }
         self.editor.player.rest();
         self.editor.gpu.rest();
         self.planning.stop();
@@ -301,9 +422,18 @@ impl App {
                     .modified()
                     .ok()?;
                 let changed = changed.duration_since(std::time::UNIX_EPOCH).ok()?;
-                let project = read(&folder.path()).ok()?;
+                let id = folder.file_name().into_string().ok()?;
+                let project = match read(&folder.path()) {
+                    Ok((project, _)) => project,
+                    // It is still there, and opening it says what is wrong.
+                    Err(error) if error.kind == Kind::TooNew => Project {
+                        name: Used::read(&folder.path())?.0,
+                        ..Project::default()
+                    },
+                    Err(_) => return None,
+                };
                 Some(ProjectInfo {
-                    id: folder.file_name().into_string().ok()?,
+                    id,
                     duration: project.length(),
                     thumbnail: project
                         .clip
@@ -322,11 +452,13 @@ impl App {
     pub fn delete_project(&self, id: &str) -> Result<()> {
         let folder = self.project_folder(id)?;
         if self.editor.open().is_ok_and(|open| open.folder == folder) {
-            self.close_project();
+            self.stop_playing();
+            self.drop_project();
         }
         if folder.exists() {
             fs::remove_dir_all(&folder)?;
         }
+        self.forget_pictures(id);
         self.editor.stores.forget(&self.paths.decoded(), id);
         for file in fs::read_dir(self.paths.previews())
             .into_iter()
@@ -371,27 +503,25 @@ mod tests {
         };
         store::save(&file, &project("one")).unwrap();
         store::save(&file, &project("two")).unwrap();
-        assert_eq!(read(&folder.0).unwrap().name, "two");
+        let (project, is_old) = read(&folder.0).unwrap();
+        assert_eq!((project.name.as_str(), is_old), ("two", false));
         fs::write(&file, "{ \"name\": \"thr").unwrap();
-        assert_eq!(read(&folder.0).unwrap().name, "one");
+        let (project, is_old) = read(&folder.0).unwrap();
+        assert_eq!((project.name.as_str(), is_old), ("one", true));
+        // The power went out between two steps of saving.
+        fs::remove_file(&file).unwrap();
+        assert_eq!(read(&folder.0).unwrap().0.name, "one");
     }
 
     #[test]
-    fn unused_downloads_are_deleted() {
+    fn a_project_of_a_newer_version_is_left_alone() {
         let folder = TestFolder::new();
-        let (kept, gone) = (folder.0.join("a.mp4"), folder.0.join("b.mp4"));
-        fs::write(&kept, "x").unwrap();
-        fs::write(&gone, "x").unwrap();
-        let project = Project {
-            media: vec![Media {
-                id: "a".into(),
-                path: kept.clone(),
-                ..Media::default()
-            }],
-            ..Project::default()
-        };
-        drop_unused(&project, &folder.0);
-        assert!(kept.exists() && !gone.exists());
-        assert!(!is_empty(&project) && is_empty(&Project::default()));
+        let file = folder.0.join(PROJECT);
+        let project = Project::default();
+        store::save(&file, &project).unwrap();
+        store::save(&file, &project).unwrap();
+        fs::write(&file, r#"{ "version": 99, "name": "Later" }"#).unwrap();
+        assert_eq!(read(&folder.0).unwrap_err().kind, Kind::TooNew);
+        assert_eq!(Used::read(&folder.0).unwrap().0, "Later");
     }
 }

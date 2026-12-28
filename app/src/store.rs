@@ -48,7 +48,11 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     file.sync_all()?;
     drop(file);
     if path.exists() {
-        fs::copy(path, beside(path, ".bak"))?;
+        let backup = beside(path, ".bak");
+        // On a full disk the new version counts more than the one before. Half a backup would be worse than none.
+        if fs::copy(path, &backup).is_err() {
+            let _ = fs::remove_file(backup);
+        }
     }
     fs::rename(fresh, path)
 }

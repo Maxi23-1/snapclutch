@@ -79,7 +79,8 @@ impl App {
     /// One at a time, so a second request gets the job of the first.
     pub fn install_tools(&self) -> Id {
         let mut job = lock(&self.tools.job);
-        if let Some(id) = &*job {
+        // One that was cancelled while it waited never got to say that it is over.
+        if let Some(id) = job.as_ref().filter(|id| self.jobs.goes_on(id)) {
             return id.clone();
         }
         let id = self.start_job(JobKind::Tools, "", |app, tracker| {

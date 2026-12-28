@@ -17,6 +17,8 @@ mod hardware;
 mod hotkeys;
 mod images;
 mod jobs;
+mod leave;
+mod leftovers;
 mod levels;
 mod library;
 mod names;

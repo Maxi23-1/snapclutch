@@ -206,11 +206,27 @@ impl App {
                 self.new_path(name.as_deref(), title, "mp4")?
             }
         };
+        if let Some(folder) = output.path.as_deref().and_then(Path::parent) {
+            self.note_place(folder);
+        }
         let made = make(&to);
+        let finished = made.and_then(|made| self.keep_output(output, of, title, project, made));
         if is_kept {
+            // Only now, so that no look at the folder takes the video for one from elsewhere.
             self.path_is_finished(&to);
         }
-        let made = made?;
+        finished
+    }
+
+    fn keep_output(
+        &self,
+        output: &Output,
+        of: Option<&Clip>,
+        title: &str,
+        project: Option<&str>,
+        made: Vec<Done>,
+    ) -> Result<Finished> {
+        let game = of.and_then(|clip| clip.game.as_ref());
         if made.is_empty() {
             return Err(Kind::Other.into());
         }
@@ -219,7 +235,7 @@ impl App {
             quality: made.iter().filter_map(|done| done.quality).reduce(f32::min),
             ..Finished::default()
         };
-        if is_kept {
+        if output.path.is_none() && !output.copy {
             for (at, file) in finished.files.iter().enumerate() {
                 let clip = self.adopt(file, |clip| {
                     clip.kind = ClipKind::Export;

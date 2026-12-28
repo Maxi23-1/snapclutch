@@ -66,8 +66,58 @@ fn png(start: &[u8]) -> Option<Found> {
     })
 }
 
+/// Whether a file is a playlist or something like it, whatever it is called. FFmpeg would open what it names, and
+/// a name such as `\\\\server\\file` hands the login of the user to that server.
+pub fn names_other_files(path: &Path) -> io::Result<bool> {
+    const SIGNS: [&str; 9] = [
+        "#extm3u",
+        "ffconcat",
+        "[playlist]",
+        "[reference]",
+        "<mpd",
+        "<smil",
+        "<asx",
+        "<playlist",
+        "<smoothstreamingmedia",
+    ];
+    let mut start = Vec::new();
+    File::open(path)?.take(4096).read_to_end(&mut start)?;
+    // No video, picture or sound is text from the start.
+    let is_text = !start.contains(&0)
+        && match std::str::from_utf8(&start) {
+            Ok(text) => !text.is_empty(),
+            // The last letter may be cut in two.
+            Err(error) => error.error_len().is_none(),
+        };
+    let words = String::from_utf8_lossy(&start).to_lowercase();
+    Ok(is_text || SIGNS.iter().any(|sign| words.contains(sign)))
+}
+
+/// Whether the camera was held on its side, from the `APP1` part of a JPEG. Everything that shows the picture turns
+/// it, so its sides are swapped.
+fn is_on_its_side(part: &[u8]) -> Option<bool> {
+    let tiff = part.strip_prefix(b"Exif\0\0")?;
+    let is_little = tiff.starts_with(b"II");
+    let number = |at: usize, length: usize| {
+        let bytes = tiff.get(at..at.checked_add(length)?)?.iter();
+        let add = |all: usize, byte: &u8| all << 8 | usize::from(*byte);
+        Some(if is_little {
+            bytes.rev().fold(0, add)
+        } else {
+            bytes.fold(0, add)
+        })
+    };
+    let list = number(4, 4)?;
+    (0..number(list, 2)?)
+        .map(|entry| list + 2 + entry * 12)
+        .find(|at| number(*at, 2) == Some(0x0112))
+        .and_then(|at| number(at + 8, 2))
+        .map(|turn| (5..=8).contains(&turn))
+}
+
 fn jpeg(file: &mut File) -> io::Result<Option<Found>> {
     let mut file = io::BufReader::new(file);
+    let mut is_turned = false;
     loop {
         let mut head = [0; 4];
         file.read_exact(&mut head)?;
@@ -79,13 +129,18 @@ fn jpeg(file: &mut File) -> io::Result<Option<Found>> {
         if matches!(head[1], 0xC0..=0xCF) && !matches!(head[1], 0xC4 | 0xC8 | 0xCC) {
             let mut frame = [0; 5];
             file.read_exact(&mut frame)?;
-            return Ok((|| {
-                Some(Found {
-                    height: u16_at(&frame, 1)?,
-                    width: u16_at(&frame, 3)?,
-                    ..Found::default()
-                })
-            })());
+            let (height, width) = (u16_at(&frame, 1), u16_at(&frame, 3));
+            return Ok(height.zip(width).map(|(height, width)| Found {
+                width: if is_turned { height } else { width },
+                height: if is_turned { width } else { height },
+                ..Found::default()
+            }));
+        }
+        if head[1] == 0xE1 {
+            let mut part = vec![0; length as usize - 2];
+            file.read_exact(&mut part)?;
+            is_turned |= is_on_its_side(&part).unwrap_or(false);
+            continue;
         }
         file.seek_relative(length - 2)?;
     }
@@ -337,5 +392,54 @@ pub mod tests {
         ];
         let found = read_bytes(&jpeg.concat()).unwrap();
         assert_eq!((found.width, found.height), (640, 360));
+    }
+
+    #[test]
+    fn photos_are_as_tall_as_they_are_shown() {
+        let photo = |exif: &[u8]| {
+            let length = (exif.len() as u16 + 2).to_be_bytes();
+            let start = [&[0xFF, 0xD8, 0xFF, 0xE1][..], &length, exif].concat();
+            let frame = [0xFF, 0xC0, 0, 17, 8, 1, 104, 2, 128, 3];
+            let found = read_bytes(&[&start[..], &frame].concat()).unwrap();
+            (found.width, found.height)
+        };
+        let little = |turn: u8| {
+            let mut exif = b"Exif\0\0II*\0\x08\0\0\0\x02\0".to_vec();
+            exif.extend([0x0F, 1, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+            exif.extend([0x12, 1, 3, 0, 1, 0, 0, 0, turn, 0, 0, 0]);
+            exif
+        };
+        assert_eq!(photo(&little(1)), (640, 360));
+        assert_eq!(photo(&little(3)), (640, 360));
+        assert_eq!(photo(&little(6)), (360, 640));
+        let big = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x08\0\0";
+        assert_eq!(photo(big), (360, 640));
+        // Damaged ones are only not turned.
+        for length in 0..big.len() {
+            assert_eq!(photo(&big[..length]).0 + photo(&big[..length]).1, 1000);
+        }
+        assert_eq!(photo(b"Exif\0\0II*\0\xFF\xFF\xFF\xFF"), (640, 360));
+    }
+
+    #[test]
+    fn lists_of_files_are_no_videos() {
+        let folder = TestFolder::new();
+        let path = folder.0.join("video.mp4");
+        let is_list = |bytes: &[u8]| {
+            fs::write(&path, bytes).unwrap();
+            names_other_files(&path).unwrap()
+        };
+        assert!(is_list(b"#EXTM3U\n#EXTINF:10,\n\\\\server\\share\\a.ts\n"));
+        assert!(is_list(
+            b"ffconcat version 1.0\nfile '//server/share/a.mp4'\n"
+        ));
+        // Hidden behind bytes that are no text.
+        assert!(is_list(b"#EXTM3U\n# \xFF\0\n//server/share/a.ts\n"));
+        assert!(is_list(b"<?xml version='1.0'?>\n<!-- \0 -->\n<MPD></MPD>"));
+        assert!(is_list("Zeile für Zeile".as_bytes()));
+        assert!(!is_list(&small_movie(3, &["Game"])));
+        assert!(!is_list(&[0xFF, 0xFB, 0x90, 0x64, 0x12, 0x34]));
+        assert!(!is_list(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"));
+        assert!(!is_list(b""));
     }
 }

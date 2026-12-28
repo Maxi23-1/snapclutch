@@ -10,13 +10,13 @@ mod pictures;
 pub mod probe;
 mod scan;
 mod sounds;
+mod trash;
 
 pub use index::Album;
 
 use crate::{
     app::App,
     error::{AppError, Kind, Result},
-    names,
     util::{aside, lock, now_ms, Id},
     window,
 };
@@ -25,7 +25,7 @@ use pictures::Pictures;
 use serde::{Deserialize, Serialize};
 use snapclutch_core::{Clip, Marker};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -39,6 +39,8 @@ pub struct Library {
     open: Mutex<Option<Index>>,
     /// Only one look at the folder at a time.
     scanning: Mutex<()>,
+    /// What came in since the start. The clock may say something else about their age.
+    fresh: Mutex<HashSet<Id>>,
     pub pictures: Pictures,
 }
 
@@ -88,6 +90,7 @@ impl Library {
             path: folder.join("clips.jsonl"),
             open: Mutex::default(),
             scanning: Mutex::default(),
+            fresh: Mutex::default(),
             pictures: Pictures::default(),
         }
     }
@@ -116,9 +119,37 @@ impl Library {
         })
     }
 
+    /// Adds clips that were found and not made, unless somebody else has added their file meanwhile.
+    fn add_found(&self, keep: bool, found: Vec<Entry>) -> Result<Vec<Clip>> {
+        self.change(keep, |index| {
+            let known: HashSet<PathBuf> = index.clips().map(|clip| scan::key(&clip.path)).collect();
+            let is_new = |entry: &Entry| !known.contains(&scan::key(&entry.clip.path));
+            let found: Vec<Entry> = found.into_iter().filter(is_new).collect();
+            let lines = found.iter().map(Line::put).collect();
+            (lines, found.into_iter().map(|entry| entry.clip).collect())
+        })
+    }
+
+    /// Puts in a file that we made. If a look at the folder was faster, that clip becomes this one.
+    fn adopt(&self, keep: bool, clip: &mut Clip) -> Result<bool> {
+        self.change(keep, |index| {
+            let key = scan::key(&clip.path);
+            let known = index.clips().find(|known| scan::key(&known.path) == key);
+            if let Some(known) = known {
+                clip.id.clone_from(&known.id);
+            }
+            (vec![Line::put(&clip.clone().into())], known.is_some())
+        })
+    }
+
     /// Forgets the list until somebody needs it again.
     pub fn rest(&self) {
         lock(&self.open).take();
+    }
+
+    fn note_fresh<'a>(&self, clips: impl IntoIterator<Item = &'a Clip>) {
+        let ids = clips.into_iter().map(|clip| clip.id.clone());
+        lock(&self.fresh).extend(ids);
     }
 
     /// Only of a list that is in memory, because only the window wants to know.
@@ -150,6 +181,12 @@ impl App {
             .ok_or_else(AppError::not_found)
     }
 
+    pub fn all_clips(&self) -> Result<Vec<Clip>> {
+        let keep = self.keeps_library();
+        self.library
+            .read(keep, |index| Ok(index.clips().cloned().collect()))
+    }
+
     /// Everything, for a window that just opened.
     pub fn clips_and_albums(&self) -> Result<(Vec<Clip>, Vec<Album>)> {
         self.library.read(true, |index| {
@@ -158,6 +195,7 @@ impl App {
     }
 
     fn announce_clips(&self, news: ClipNews) {
+        self.clips_moved(&news.changed);
         if !(news.added.is_empty() && news.changed.is_empty() && news.removed.is_empty()) {
             self.tell_window("clips", || news);
         }
@@ -166,6 +204,25 @@ impl App {
     /// Costs one line in a file, however large the library is.
     pub fn add_clip(&self, clip: Clip) -> Result<()> {
         self.add_clips(vec![clip])
+    }
+
+    /// Takes over a file that we made ourselves and that is in place already.
+    pub fn adopt(&self, path: &Path, change: impl FnOnce(&mut Clip)) -> Result<Clip> {
+        let mut clip = self.examine(path)?;
+        change(&mut clip);
+        let was_known = self.library.adopt(self.keeps_library(), &mut clip)?;
+        self.library.note_fresh([&clip]);
+        let mut news = ClipNews::default();
+        if was_known {
+            news.changed.push(clip.clone());
+        } else {
+            news.added.push(clip.clone());
+        }
+        self.announce_clips(news);
+        if clip.game.is_some() {
+            self.announce_games();
+        }
+        Ok(clip)
     }
 
     fn add_clips(&self, clips: Vec<Clip>) -> Result<()> {
@@ -180,6 +237,7 @@ impl App {
                 lines.into_iter().for_each(|line| index.apply(line));
             }
         }
+        self.library.note_fresh(&clips);
         let has_games = clips.iter().any(|clip| clip.game.is_some());
         self.announce_clips(ClipNews {
             added: clips,
@@ -270,76 +328,31 @@ impl App {
     /// The clips can still be restored.
     pub fn trash_clips(&self, ids: &[Id]) -> Result<()> {
         let root = self.clips_folder();
-        let now = now_ms();
-        self.move_clips(ids, |entry| {
-            if entry.clip.trashed.is_some() {
-                return false;
-            }
-            entry.clip.trashed = Some(now);
-            // On another disk it only gets marked, because copying it takes too long.
-            if entry.clip.path.starts_with(&root) {
-                let ext = entry.clip.path.extension().unwrap_or_default().to_owned();
-                let mut to = trash_folder(&root).join(&entry.clip.id);
-                to.set_extension(ext);
-                if fs::rename(&entry.clip.path, &to).is_ok() {
-                    entry.home = Some(std::mem::replace(&mut entry.clip.path, to));
-                }
-            }
-            true
-        })
+        let changed = self
+            .library
+            .trash(self.keeps_library(), ids, &root, now_ms())?;
+        self.announce_moved(changed);
+        Ok(())
     }
 
+    /// One that cannot be put back stays in the trash, and the others still leave it.
     pub fn restore_clips(&self, ids: &[Id]) -> Result<()> {
-        self.move_clips(ids, |entry| {
-            if entry.clip.trashed.take().is_none() {
-                return false;
-            }
-            if let Some(home) = entry.home.take() {
-                if let Err(error) = go_home(&mut entry.clip.path, &home) {
-                    eprintln!("could not put a clip back: {error}");
-                    entry.home = Some(home);
-                }
-            }
-            true
-        })
+        let (changed, failed) = self.library.restore(self.keeps_library(), ids)?;
+        self.announce_moved(changed);
+        failed.map_or(Ok(()), |error| Err(error.into()))
     }
 
-    /// `change` moves the file and says whether anything changed.
-    fn move_clips(&self, ids: &[Id], change: impl Fn(&mut Entry) -> bool) -> Result<()> {
-        let changed = self.library.change(self.keeps_library(), |index| {
-            let mut entries: Vec<Entry> = ids
-                .iter()
-                .filter_map(|id| index.entries.get(id).cloned())
-                .collect();
-            entries.retain_mut(|entry| change(entry));
-            let lines = entries.iter().map(Line::put).collect();
-            (lines, entries.into_iter().map(|entry| entry.clip).collect())
-        })?;
+    fn announce_moved(&self, changed: Vec<Clip>) {
         self.announce_clips(ClipNews {
             changed,
             ..ClipNews::default()
         });
         self.announce_games();
-        Ok(())
     }
 
     /// For good. A file that somebody still has open stays, and so does its clip.
     pub fn delete_clips(&self, ids: &[Id]) -> Result<()> {
-        let (removed, failed) = self.library.change(self.keeps_library(), |index| {
-            let mut removed = Vec::new();
-            let mut failed = None;
-            for id in ids {
-                let Some(entry) = index.entries.get(id) else {
-                    continue;
-                };
-                match fs::remove_file(&entry.clip.path) {
-                    Err(error) if error.kind() != io::ErrorKind::NotFound => failed = Some(error),
-                    _ => removed.push(id.clone()),
-                }
-            }
-            let lines = removed.iter().cloned().map(Line::Drop).collect();
-            (lines, (removed, failed))
-        })?;
+        let (removed, failed) = self.library.delete(self.keeps_library(), ids)?;
         for id in &removed {
             self.forget_pictures(id);
             self.forget_image(id);
@@ -380,40 +393,52 @@ impl App {
             eprintln!("a recording waits to be rescued: {error:?}");
         }
         let folder = self.clips_folder();
-        let Some(files) = scan::list(&folder) else {
+        let Some(listing) = scan::look(&folder) else {
             return Ok(());
         };
-        let keep = self.keeps_library();
-        let changes = self.library.read(keep, |index| {
-            // A disk that is not connected says nothing about its clips.
-            let exists = |path: &Path| path.exists() || !path.ancestors().any(Path::is_dir);
-            Ok(scan::compare(&folder, files, index, exists))
-        })?;
-        let news = self.library.change(keep, |index| {
-            let mut news = ClipNews {
-                removed: changes.gone,
-                ..ClipNews::default()
-            };
-            let mut lines: Vec<Line> = news.removed.iter().cloned().map(Line::Drop).collect();
-            for (id, path) in changes.moved {
-                if let Some(entry) = index.entries.get(&id) {
-                    let mut entry = entry.clone();
-                    entry.clip.path = path;
-                    lines.push(Line::put(&entry));
-                    news.changed.push(entry.clip);
-                }
+        let is_busy = |path: &Path| self.recorder.is_unfinished(path);
+        for half in scan::halves(&folder, is_busy) {
+            if let Err(error) = fs::remove_file(&half) {
+                eprintln!("an unfinished clip stays: {error}");
             }
-            (lines, news)
-        })?;
+        }
+        let keep = self.keeps_library();
+        let (news, new, stray) = self
+            .library
+            .settle(keep, listing, now_ms(), scan::is_gone)?;
         news.removed.iter().for_each(|id| self.forget_pictures(id));
         self.announce_clips(news);
-        for files in changes.new.chunks(AT_ONCE) {
+        for files in new.chunks(AT_ONCE) {
             let is_ready = |file: &&scan::Found| !self.recorder.is_unfinished(&file.path);
             let clips = files.iter().filter(is_ready);
-            let clips: Vec<Clip> = clips.filter_map(|file| self.take_stock(file)).collect();
-            if !clips.is_empty() {
-                self.add_clips(clips)?;
-            }
+            let clips: Vec<Entry> = clips
+                .filter_map(|file| self.take_stock(file))
+                .map(Entry::from)
+                .collect();
+            self.add_found(clips)?;
+        }
+        // Better in the list of the trash than hidden for ever.
+        let stray = stray.iter().filter_map(|file| {
+            let mut clip = self.take_stock(file)?;
+            clip.trashed = Some(now_ms());
+            let home = Some(folder.join(file.path.file_name()?));
+            Some(Entry { clip, home })
+        });
+        self.add_found(stray.collect())
+    }
+
+    fn add_found(&self, found: Vec<Entry>) -> Result<()> {
+        if found.is_empty() {
+            return Ok(());
+        }
+        let added = self.library.add_found(self.keeps_library(), found)?;
+        let has_games = added.iter().any(|clip| clip.game.is_some());
+        self.announce_clips(ClipNews {
+            added,
+            ..ClipNews::default()
+        });
+        if has_games {
+            self.announce_games();
         }
         Ok(())
     }
@@ -422,6 +447,7 @@ impl App {
         let handle = self.handle.clone();
         aside("storage", move || {
             crate::app::with(&handle, |app| {
+                app.paths.clear_shared();
                 if let Err(error) = app.keep_storage_limit() {
                     eprintln!("could not make room: {error:?}");
                 }
@@ -432,19 +458,36 @@ impl App {
     /// Moves the oldest clips to the trash if there is a limit, and empties the trash of what has been
     /// there for long.
     pub fn keep_storage_limit(&self) -> Result<()> {
-        let limit = u64::from(self.settings().storage_limit) * 1_000_000_000;
-        let keep = self.keeps_library();
-        let (old, outdated) = self.library.read(keep, |index| {
+        // As the window shows it.
+        let limit = u64::from(self.settings().storage_limit) << 30;
+        let (keep, now) = (self.keeps_library(), now_ms());
+        let is_sure = self.library.trusts_clock(now);
+        let sizes = |index: &mut Index| {
+            let has_trash = index.clips().any(|clip| clip.trashed.is_some());
+            let bytes = index.clips().map(|clip| clip.bytes).sum::<u64>();
+            Ok(has_trash || (limit > 0 && bytes > limit))
+        };
+        if !self.library.read(keep, sizes)? {
+            return Ok(());
+        }
+        let used = self.clips_in_projects();
+        let fresh = lock(&self.library.fresh).clone();
+        let stays = |clip: &Clip| fresh.contains(&clip.id) || used.has(clip);
+        let (old, outdated, undated) = self.library.read(keep, |index| {
             Ok((
-                limit::too_much(index, limit),
-                limit::outdated(index, limit, now_ms()),
+                limit::too_much(index, limit, now, stays),
+                limit::outdated(index, limit, now, stays),
+                limit::undated(index),
             ))
         })?;
         if !old.is_empty() {
             self.trash_clips(&old)?;
         }
-        if !outdated.is_empty() {
-            self.delete_clips(&outdated)?;
+        if is_sure {
+            self.library.date_trash(keep, &undated, now)?;
+            if !outdated.is_empty() {
+                self.delete_clips(&outdated)?;
+            }
         }
         Ok(())
     }
@@ -478,7 +521,7 @@ impl App {
     /// Everything in the cache can be made again.
     pub fn clear_cache(&self) -> Result<()> {
         if self.jobs.is_busy() || self.editor.is_open() {
-            return Err(AppError::other("something still needs it"));
+            return Err(Kind::Busy.into());
         }
         for file in fs::read_dir(self.paths.cache())
             .into_iter()
@@ -503,34 +546,6 @@ impl App {
             Ok(found)
         }
     }
-}
-
-fn trash_folder(root: &Path) -> PathBuf {
-    let folder = root.join(scan::TRASH);
-    if !folder.exists() && fs::create_dir_all(&folder).is_ok() {
-        #[cfg(windows)]
-        hide(&folder);
-    }
-    folder
-}
-
-#[cfg(windows)]
-fn hide(folder: &Path) {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN};
-    let path: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
-    unsafe { SetFileAttributesW(path.as_ptr(), FILE_ATTRIBUTE_HIDDEN) };
-}
-
-fn go_home(path: &mut PathBuf, home: &Path) -> io::Result<()> {
-    let folder = home.parent().unwrap_or(Path::new(""));
-    fs::create_dir_all(folder)?;
-    let stem = home.file_stem().unwrap_or_default().to_string_lossy();
-    let ext = home.extension().unwrap_or_default().to_string_lossy();
-    let free = names::free_path(folder, &stem, &ext, Path::exists);
-    fs::rename(&path, &free)?;
-    *path = free;
-    Ok(())
 }
 
 /// Free and all bytes of the disk that a folder is on.
@@ -571,22 +586,32 @@ mod tests {
     }
 
     #[test]
-    fn restored_files_never_replace_others() {
-        let folder = TestFolder::new();
-        let home = folder.0.join("Portal 2").join("a.mp4");
-        let mut path = folder.0.join("id.mp4");
-        fs::write(&path, "clip").unwrap();
-        fs::create_dir_all(home.parent().unwrap()).unwrap();
-        fs::write(&home, "other").unwrap();
-        go_home(&mut path, &home).unwrap();
-        assert_eq!(path, folder.0.join("Portal 2").join("a (2).mp4"));
-        assert_eq!(fs::read(&home).unwrap(), b"other");
-    }
-
-    #[test]
     fn disks_have_space() {
         let (free, total) = disk_space(&std::env::temp_dir()).unwrap();
         assert!(0 < free && free <= total);
+    }
+
+    #[test]
+    fn a_file_gets_only_one_clip() {
+        let folder = TestFolder::new();
+        let library = Library::new(folder.0.clone());
+        let clip = |id: &str, title: &str| Clip {
+            id: id.into(),
+            title: title.into(),
+            path: folder.0.join("a.mp4"),
+            ..Clip::default()
+        };
+        // The look at the folder was faster than the export that made the file.
+        let added = library.add_found(true, vec![clip("found", "a").into()]);
+        assert_eq!(added.unwrap().len(), 1);
+        let mut made = clip("made", "My edit");
+        assert!(library.adopt(true, &mut made).unwrap());
+        assert_eq!(made.id, "found");
+        // Or slower.
+        let added = library.add_found(true, vec![clip("again", "a").into()]);
+        assert!(added.unwrap().is_empty());
+        let clips = library.read(true, |index| Ok(index.clips().cloned().collect::<Vec<_>>()));
+        assert_eq!(clips.unwrap(), [made]);
     }
 
     #[test]

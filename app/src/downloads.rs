@@ -4,6 +4,7 @@ use crate::{
     app::{self, App},
     error::{AppError, Kind, Result},
     jobs::{Finished, JobKind},
+    names,
     paths::remove,
     util::{aside, lock, new_id, Id},
 };
@@ -13,7 +14,8 @@ use snapclutch_media::Cancel;
 use snapclutch_sources::{Hit, SearchPage, SourceId, Want};
 use std::{
     collections::VecDeque,
-    fs,
+    fs::{self, File},
+    io::ErrorKind,
     path::{Path, PathBuf},
     process::Command,
     sync::Mutex,
@@ -52,6 +54,62 @@ struct LookedAt {
 pub struct Resolved {
     title: String,
     hits: Vec<Hit>,
+}
+
+/// A download in progress. It has a hidden folder of its own, so that nobody takes half of it for a clip, and
+/// whatever goes wrong leaves nothing behind.
+struct Desk(PathBuf);
+
+/// How the hidden folders are called.
+const DESK: &str = ".download-";
+
+impl Desk {
+    fn new(folder: &Path) -> Result<Self> {
+        let desk = folder.join(format!("{DESK}{}", new_id()));
+        fs::create_dir_all(&desk)?;
+        Ok(Self(desk))
+    }
+
+    /// Hands the finished file over, under a name that no other file has.
+    fn hand_over(&self, file: &Path, folder: &Path) -> Result<PathBuf> {
+        let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+        let ext = file.extension().unwrap_or_default().to_string_lossy();
+        loop {
+            let to = names::free_path(folder, &stem, &ext, Path::exists);
+            // Two downloads may end at the same time, but only one can make the file.
+            match File::create_new(&to) {
+                Ok(_) => {}
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+            return match fs::rename(file, &to) {
+                Ok(()) => Ok(to),
+                Err(error) => {
+                    let _ = fs::remove_file(to);
+                    Err(error.into())
+                }
+            };
+        }
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        let _ = remove(&self.0);
+    }
+}
+
+/// Deletes what downloads left that ended with the computer or the app.
+fn clear_desks(folder: &Path) {
+    const OLD: Duration = Duration::from_secs(24 * 60 * 60);
+    for desk in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let is_desk = desk.file_name().to_string_lossy().starts_with(DESK);
+        let changed = desk.metadata().and_then(|about| about.modified()).ok();
+        let age = changed.and_then(|changed| changed.elapsed().ok());
+        if is_desk && age.is_some_and(|age| age > OLD) {
+            let _ = remove(&desk.path());
+        }
+    }
 }
 
 /// Puts pictures and sound into one file without converting anything.
@@ -95,7 +153,6 @@ fn join(ffmpeg: &Path, video: &Path, sound: &Path) -> Result<PathBuf> {
     }
     let output = command.output()?;
     if !output.status.success() {
-        let _ = fs::remove_file(&joined);
         return Err(AppError::other(
             String::from_utf8_lossy(&output.stderr).trim(),
         ));
@@ -173,20 +230,21 @@ impl App {
         progress: impl Fn(f32) + Send + Sync,
     ) -> Result<PathBuf> {
         self.refresh_old_tools();
-        fs::create_dir_all(folder)?;
+        let desk = Desk::new(folder)?;
         let want = lines.map_or(Want::Sound, |max_height| Want::Video { max_height });
         let sources = self.sources();
-        let fetched = self.wait_for(sources.fetch(hit, folder, want, progress), cancel)?;
-        match fetched.sound {
-            Some(sound) => match self.ffmpeg() {
-                Ok(ffmpeg) => join(&ffmpeg.path, &fetched.path, &sound),
-                Err(error) => {
-                    let _ = fs::remove_file(sound);
-                    let _ = fs::remove_file(fetched.path);
-                    Err(error)
-                }
-            },
-            None => Ok(fetched.path),
+        let fetched = self.wait_for(sources.fetch(hit, &desk.0, want, progress), cancel)?;
+        let whole = match fetched.sound {
+            Some(sound) => join(&self.ffmpeg()?.path, &fetched.path, &sound)?,
+            None => fetched.path,
+        };
+        desk.hand_over(&whole, folder)
+    }
+
+    /// For the start.
+    pub fn clear_downloads(&self) {
+        for folder in [VIDEOS, SOUNDS] {
+            clear_desks(&self.clips_folder().join(folder));
         }
     }
 
@@ -287,5 +345,40 @@ impl App {
     pub fn note_new_tools(&self) {
         let folder = self.paths.root.join("tools");
         let _ = fs::create_dir_all(&folder).and_then(|()| fs::write(folder.join("checked"), []));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util::TestFolder;
+
+    #[test]
+    fn a_download_never_replaces_another() {
+        let folder = TestFolder::new();
+        fs::write(folder.0.join("Title.mkv"), "first").unwrap();
+        let path = {
+            let desk = Desk::new(&folder.0).unwrap();
+            fs::write(desk.0.join("Title.webm"), "half").unwrap();
+            let whole = desk.0.join("Title.mkv");
+            fs::write(&whole, "second").unwrap();
+            desk.hand_over(&whole, &folder.0).unwrap()
+        };
+        assert_eq!(path, folder.0.join("Title (2).mkv"));
+        assert_eq!(fs::read(path).unwrap(), b"second");
+        assert_eq!(fs::read(folder.0.join("Title.mkv")).unwrap(), b"first");
+        // The other half and the hidden folder are gone.
+        assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_download_that_fails_leaves_nothing() {
+        let folder = TestFolder::new();
+        let desk = Desk::new(&folder.0).unwrap();
+        assert!(desk.hand_over(&desk.0.join("none.mp4"), &folder.0).is_err());
+        clear_desks(&folder.0);
+        assert!(desk.0.exists(), "it is still being used");
+        drop(desk);
+        assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0);
     }
 }

@@ -232,7 +232,7 @@ impl App {
         let action = match item {
             "open" => return self.show_window(),
             "folder" => return self.open_clips_folder(),
-            "quit" => return self.handle.exit(0),
+            "quit" => return self.leave(),
             "clip" => Action::Clip,
             "record" => Action::ToggleRecording,
             "pause" => Action::PauseRecording,
