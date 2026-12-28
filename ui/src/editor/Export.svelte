@@ -101,8 +101,8 @@
     {#if plan && !plan.fits}
       <div class="ways">
         <p class="dim">{t("fit.text", { length: clock(length), size: bytes(plan.minimumBytes) })}</p>
-        <button onclick={() => send(mb, true)}><Icon name="split" size={20} /><span class="grow"><strong>{tn("fit.split", plan.parts)}</strong><small class="dim">{t("fit.splitText", { length: clock(length / plan.parts), size: megabytes(mb) })}</small></span></button>
-        <button onclick={() => (mb = larger?.mb ?? (own = needed))}><Icon name="bigger" size={20} /><span class="grow"><strong>{t("fit.larger", { size: megabytes(larger?.mb ?? needed) })}</strong><small class="dim">{larger ? t("fit.largerText", { name: presetName(larger.name) }) : t("fit.neededText")}</small></span></button>
+        <button onclick={() => send(mb, true)}><span class="tile"><Icon name="split" size={20} /></span><span class="grow"><strong>{tn("fit.split", plan.parts)}</strong><small class="dim">{t("fit.splitText", { length: clock(length / plan.parts), size: megabytes(mb) })}</small></span><span class="mirror"><Icon name="forward" size={16} /></span></button>
+        <button onclick={() => (mb = larger?.mb ?? (own = needed))}><span class="tile"><Icon name="bigger" size={20} /></span><span class="grow"><strong>{t("fit.larger", { size: megabytes(larger?.mb ?? needed) })}</strong><small class="dim">{larger ? t("fit.largerText", { name: presetName(larger.name) }) : t("fit.neededText")}</small></span><span class="mirror"><Icon name="forward" size={16} /></span></button>
       </div>
     {/if}
   {:else}
@@ -116,7 +116,7 @@
 
   {#snippet footer()}
     {#if mode === "send"}
-      <button class="btn main big" disabled={plan?.fits === false} onclick={() => send()}><Icon name="copy" />{chosen ? t("editor.copyFor", { name: presetName(chosen.name) }) : t("editor.copyUpTo", { size: megabytes(mb) })}</button>
+      {#if plan?.fits !== false}<button class="btn main big" onclick={() => send()}><Icon name="copy" />{chosen ? t("editor.copyFor", { name: presetName(chosen.name) }) : t("editor.copyUpTo", { size: megabytes(mb) })}</button>{/if}
     {:else}
       <button class="btn" onclick={() => make({ quality, codec, height, fps })}><Icon name="library" />{t("editor.toLibrary")}</button>
       <button class="btn main" onclick={save}><Icon name="save" />{t("action.saveAs")}</button>
@@ -181,11 +181,15 @@
     align-items: center;
     gap: 14px;
     padding: 10px 14px;
-    border-radius: var(--r1);
-    background: var(--card);
+    border-radius: var(--r2);
+    background: var(--raised);
+    transition: background var(--quick);
   }
   .ways button:hover {
-    background: var(--raised);
+    background: var(--hover);
+  }
+  .ways .mirror {
+    color: var(--dim);
   }
   .ways strong,
   .ways small {
