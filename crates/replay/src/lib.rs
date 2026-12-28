@@ -7,6 +7,7 @@ mod bits;
 mod boxes;
 mod clip;
 mod config;
+mod disk;
 mod lane;
 mod movie;
 mod nal;

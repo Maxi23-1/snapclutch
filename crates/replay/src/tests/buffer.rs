@@ -423,3 +423,15 @@ fn a_sleep_is_not_part_of_a_clip() {
     assert!((duration - 1.0).abs() < 0.01, "{duration}");
     assert!(feed.replay.usage().seconds > 13.0);
 }
+
+#[test]
+fn a_snapshot_can_be_saved_elsewhere() {
+    let folder = Folder::new("elsewhere");
+    let mut feed = feed(15.0, 64, None, 2_000);
+    feed.seconds(3);
+    let snapshot = feed.replay.snapshot(None);
+    let end = feed.next;
+    feed.seconds(3);
+    assert!(snapshot.save(&folder.0.join("missing/clip.mp4")).is_err());
+    assert!((feed.check(&snapshot, &folder, end) - 3.0).abs() < 0.01);
+}

@@ -4587,6 +4587,7 @@ dependencies = [
 name = "snapclutch-replay"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "snapclutch-core",
 ]
 

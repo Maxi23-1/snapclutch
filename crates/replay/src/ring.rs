@@ -1,9 +1,9 @@
-use crate::pool::BLOCK;
+use crate::{disk, pool::BLOCK};
 use std::{
     collections::BTreeSet,
     fs::{File, OpenOptions},
     io,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU32, Ordering},
         Arc, Mutex,
@@ -16,6 +16,7 @@ const SUFFIX: &str = ".ring";
 /// One file with a fixed number of places for blocks. A place is used again when nothing refers to it any more.
 pub struct Ring {
     file: File,
+    folder: PathBuf,
     places: Mutex<Places>,
     #[cfg(test)]
     pub broken: Arc<Broken>,
@@ -27,6 +28,16 @@ pub struct Ring {
 pub struct Broken {
     pub writes: std::sync::atomic::AtomicBool,
     pub reads: std::sync::atomic::AtomicBool,
+}
+
+/// Games and the system need some of the drive too. A replay that is a little shorter is better than a full one.
+const LEFT: u64 = 2 << 30;
+
+fn leave_room(folder: &Path, bytes: u64) -> io::Result<()> {
+    match disk::free(folder) {
+        Some(free) if free < bytes + LEFT => Err(io::ErrorKind::StorageFull.into()),
+        _ => Ok(()),
+    }
 }
 
 struct Places {
@@ -43,10 +54,13 @@ impl Ring {
         std::fs::create_dir_all(folder)?;
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
         let path = folder.join(format!("{PREFIX}{}-{number}{SUFFIX}", std::process::id()));
+        let bytes = places as u64 * BLOCK as u64;
+        leave_room(folder, bytes)?;
         let file = open(&path)?;
-        file.set_len(places as u64 * BLOCK as u64)?;
+        file.set_len(bytes)?;
         Ok(Arc::new(Self {
             file,
+            folder: folder.to_owned(),
             places: Mutex::new(Places {
                 free: (0..places).collect(),
                 count: places,
@@ -70,6 +84,7 @@ impl Ring {
             let count = old + (old / 8).max(16);
             // Nobody has to wait for the disk to give back a place.
             drop(places);
+            leave_room(&self.folder, (count - old) as u64 * BLOCK as u64)?;
             self.file.set_len(count as u64 * BLOCK as u64)?;
             places = self.places.lock().unwrap();
             places.free.extend(old..count);
