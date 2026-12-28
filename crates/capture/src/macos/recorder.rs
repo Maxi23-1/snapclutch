@@ -106,6 +106,9 @@ impl Recorder for MacRecorder {
     }
 
     fn pause_recording(&self, paused: bool) -> Result<(), CaptureError> {
+        if paused {
+            self.sounds.catch_up();
+        }
         self.sink.pause_recording(paused)
     }
 
