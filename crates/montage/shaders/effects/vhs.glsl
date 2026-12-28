@@ -7,7 +7,7 @@ vec4 effect(vec2 uv) {
   at.x += (hash(vec2(row, frame)) - 0.5) * 0.0016 * p_amount;
   // A crease that wanders over the picture, and the torn lines at the bottom.
   float crease = fract(time * 0.13);
-  float near = exp(-pow((uv.y - crease * 1.3 + 0.15) * 26.0, 2.0)) * p_tracking;
+  float near = exp(-squared((uv.y - crease * 1.3 + 0.15) * 26.0)) * p_tracking;
   float foot = smoothstep(0.955, 1.0, uv.y) * p_tracking;
   at.x += near * (noise(vec2(row * 0.5, frame)) - 0.35) * 0.055 + foot * (0.035 + 0.05 * noise(vec2(row, frame)));
   vec4 c = picture(at);

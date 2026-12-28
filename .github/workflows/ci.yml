@@ -64,11 +64,29 @@ jobs:
           sudo apt-get update && sudo apt-get install -y
           libasound2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
           ffmpeg mesa-vulkan-drivers
+      # The one that people get. The full one only makes clips for the tests.
+      - name: Get our FFmpeg
+        if: runner.os != 'Windows'
+        run: |
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            macOS-ARM64) system=macos-aarch64 ;;
+            Linux-X64) system=linux-x86_64 ;;
+          esac
+          if [ "$RUNNER_OS" = macOS ]; then brew install ffmpeg; fi
+          echo "SNAPCLUTCH_FULL_FFMPEG=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+          mkdir -p tools && cd tools
+          curl -fsSLO "https://github.com/Maxi23-1/snapclutch/releases/download/ffmpeg-8.1.4/ffmpeg-$system.zip"
+          unzip -q "ffmpeg-$system.zip"
+          chmod +x ffmpeg && ./ffmpeg -version | head -1
+          pwd >> "$GITHUB_PATH"
+          echo "SNAPCLUTCH_FFMPEG=$PWD/ffmpeg" >> "$GITHUB_ENV"
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Also when something is only untidy, to learn everything from one run.
       - run: cargo test --workspace --no-fail-fast
         if: ${{ !cancelled() }}
+      - run: cargo test -p snapclutch-media --test real -- --ignored
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
       # Encodes generated pictures with VideoToolbox, and captures the screen if the runner allows it.
       - run: cargo test -p snapclutch-capture --test macos -- --include-ignored --nocapture
         if: ${{ !cancelled() && runner.os == 'macOS' }}

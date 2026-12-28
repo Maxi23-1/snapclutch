@@ -6,8 +6,11 @@ use crate::area::{Point, Rect};
 pub type Color = [u8; 3];
 
 /// Behind everything that lies over a picture, and what is written on it.
+#[cfg(windows)]
 pub const CARD: Color = [18, 19, 22];
+#[cfg(windows)]
 pub const TEXT: Color = [242, 242, 242];
+#[cfg(windows)]
 pub const QUIET: Color = [165, 168, 175];
 
 /// Pixels as in [`crate::Picture`]. Places outside are left out.

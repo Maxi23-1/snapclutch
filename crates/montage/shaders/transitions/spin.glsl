@@ -2,7 +2,7 @@ vec4 effect(vec2 uv) {
   float t = clamp(progress, 0.0, 1.0);
   float speed = t * (1.0 - t) * 4.0;
   float way = p_back > 0.5 ? -1.0 : 1.0;
-  float angle = way * p_angle * (t < 0.5 ? 4.0 * t * t * t : 4.0 * pow(t - 1.0, 3.0));
+  float angle = way * p_angle * (t < 0.5 ? 4.0 * t * t * t : 4.0 * (t - 1.0) * squared(t - 1.0));
   float zoom = 1.0 + 0.35 * speed;
   float start = hash(uv * resolution);
   vec2 v = (uv - 0.5) * vec2(aspect(), 1.0) / zoom;

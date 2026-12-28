@@ -1,7 +1,7 @@
 vec4 effect(vec2 uv) {
   vec4 c = picture(uv);
   vec3 rgb = straight(c);
-  float light = luma(rgb);
+  float light = clamp(luma(rgb), 0.0, 1.0);
   float dark = 1.0 - smoothstep(0.0, 0.55, light);
   float bright = smoothstep(0.45, 1.0, light);
   float to = light + p_shadows * dark * 0.35 * (0.25 + light) + p_highlights * bright * 0.35 * (1.25 - light)

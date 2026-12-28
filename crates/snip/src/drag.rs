@@ -55,6 +55,7 @@ impl Drag {
     }
 
     /// Where the pointer can go from now on.
+    #[cfg(windows)]
     pub fn keep_within(&mut self, bounds: Rect) {
         self.bounds = bounds;
     }

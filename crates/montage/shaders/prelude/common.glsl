@@ -15,6 +15,9 @@
 const float PI = 3.14159265;
 const float TAU = 6.28318531;
 
+// `pow` has no answer for numbers below 0, and some cards then draw nothing at all.
+float squared(float x) { return x * x; }
+
 float aspect() { return resolution.x / resolution.y; }
 
 vec2 rotated(vec2 v, float angle) {
