@@ -11,6 +11,7 @@ mod editor;
 mod error;
 mod events;
 mod exports;
+mod forecast;
 mod games;
 mod hardware;
 mod hotkeys;

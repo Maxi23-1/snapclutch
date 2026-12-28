@@ -5,6 +5,7 @@ use crate::{
     downloads::Downloads,
     editor::Editor,
     exports::Planning,
+    forecast::Forecasts,
     games::Games,
     hardware::Machine,
     hotkeys::Hotkeys,
@@ -44,6 +45,7 @@ pub struct App {
     pub library: Library,
     pub jobs: Jobs,
     pub planning: Planning,
+    pub forecasts: Forecasts,
     pub editor: Editor,
     pub downloads: Downloads,
     pub images: Images,
@@ -76,6 +78,7 @@ impl App {
             library: Library::new(paths.library()),
             jobs: Jobs::default(),
             planning: Planning::default(),
+            forecasts: Forecasts::default(),
             editor: Editor::default(),
             downloads: Downloads::default(),
             images: Images::default(),
@@ -160,6 +163,7 @@ impl App {
         self.watch_levels(false);
         self.stop_recorder();
         self.jobs.cancel_all();
+        self.stop_forecasting();
         self.rest_editor();
         window::remember(self);
         self.saver.finish();

@@ -291,8 +291,10 @@ impl App {
             crate::util::aside("job", move || {
                 snapclutch_playback::work_quietly();
                 app::with(&handle, |app| {
+                    app.stop_forecasting();
                     app.work_off(id, is_light, cancel, work);
                     app.start_waiting_jobs();
+                    app.go_on_forecasting();
                 })
             });
         }

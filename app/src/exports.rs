@@ -106,6 +106,7 @@ impl App {
         let cancel = self.planning.next(&format!("{id} {from:?} {to:?}"));
         let (ffmpeg, settings) = (self.ffmpeg()?, self.settings().export);
         self.planning.make(&cancel, || {
+            self.use_forecast(&clip);
             Ok(fit::plan(&ffmpeg, &cut, target_mb, &settings, &cancel)?)
         })
     }
@@ -133,6 +134,7 @@ impl App {
                 app.finish_output(&output, Some(&clip), &clip.title, None, |to| {
                     let mut progress = |done| tracker.progress(done);
                     if output.target_mb.is_some() {
+                        app.use_forecast(&clip);
                         let cancel = &tracker.cancel;
                         Ok(fit::fit(
                             &ffmpeg,

@@ -207,6 +207,7 @@ impl App {
             ..Clip::default()
         };
         self.add_clip(clip.clone())?;
+        self.forecast_later(&clip);
         Ok(clip)
     }
 

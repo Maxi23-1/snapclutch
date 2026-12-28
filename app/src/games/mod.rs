@@ -201,6 +201,9 @@ impl App {
     fn game_changed(&self) {
         if self.games.playing().is_some() {
             self.let_window_go();
+            self.stop_forecasting();
+        } else {
+            self.go_on_forecasting();
         }
         self.look_at_recording();
         self.refresh_voice();

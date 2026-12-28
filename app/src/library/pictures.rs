@@ -137,6 +137,7 @@ impl App {
             }
         }
         self.forget_sounds(id);
+        let _ = fs::remove_file(self.forecast_file(id));
         let _ = crate::paths::remove(&self.paths.shared().join(id));
     }
 }
