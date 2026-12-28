@@ -429,7 +429,7 @@ export interface GameInfo extends GameProfile {
   offers: string[];
 }
 export interface Album { id: Id; name: string }
-export interface Storage { clipsBytes: number; trashBytes: number; cacheBytes: number; freeBytes: number; totalBytes: number; folder: string }
+export interface Storage { clipsBytes: number; trashBytes: number; cacheBytes: number; freeBytes: number; totalBytes: number; folder: string; /** `false` if nothing can be saved in the folder. Left out if that is not known. */ writable?: boolean }
 
 export interface AppError {
   kind:
