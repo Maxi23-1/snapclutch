@@ -167,9 +167,14 @@ impl Renderer {
                 mapped_at_creation: true,
             })
         });
-        let mut view = buffer
-            .get_mapped_range_mut(..)
-            .expect("free buffers are mapped");
+        let mut view = match buffer.get_mapped_range_mut(..) {
+            Ok(view) => view,
+            // The driver was restarted. Whoever waits for the frame learns of it.
+            Err(error) => {
+                self.gpu.fail(error.to_string());
+                return upload.picture.clone();
+            }
+        };
         let (mut from, mut to) = (0, 0);
         for plane in &upload.planes {
             let row = row_bytes(plane) as usize;
@@ -285,16 +290,16 @@ impl Renderer {
         pass.draw(0..3, 0..1);
     }
 
-    /// Hands over everything that was drawn since the last time.
-    pub(crate) fn submit(&mut self) -> wgpu::SubmissionIndex {
+    /// Hands over everything that was drawn since the last time. `None` if the card is lost.
+    pub(crate) fn submit(&mut self) -> Option<wgpu::SubmissionIndex> {
         self.gpu.queue.write_buffer(&self.numbers, 0, &self.pending);
         self.pending.clear();
         let commands = self.encoder.take().map(wgpu::CommandEncoder::finish);
-        let submission = self
-            .gpu
-            .queue
-            .submit(commands)
-            .expect("something was drawn");
+        let submission = self.gpu.queue.submit(commands);
+        if submission.is_none() {
+            self.gpu
+                .fail("it does not take any more drawings".to_owned());
+        }
         for (buffer, free) in self.lent.drain(..) {
             let again = buffer.clone();
             buffer.map_async(wgpu::MapMode::Write, .., move |result| {

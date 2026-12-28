@@ -48,7 +48,7 @@ pub struct Readback {
     planes: Vec<Plane>,
     free: Vec<Slot>,
     slots: usize,
-    under_way: std::collections::VecDeque<(wgpu::SubmissionIndex, Slot)>,
+    under_way: std::collections::VecDeque<(Option<wgpu::SubmissionIndex>, Slot)>,
     sender: Sender<Result<(), String>>,
     mapped: Receiver<Result<(), String>>,
 }
@@ -174,9 +174,11 @@ impl Readback {
         let Some((submission, _)) = self.under_way.front() else {
             return Ok(None);
         };
+        // Nothing arrives from a card that is lost, and waiting for it can end the program.
+        renderer.gpu.check()?;
         let how = if wait {
             wgpu::PollType::Wait {
-                submission_index: Some(submission.clone()),
+                submission_index: submission.clone(),
                 timeout: None,
             }
         } else {
@@ -252,5 +254,40 @@ impl Renderer {
         let mut frame = Vec::new();
         readback.copier().copy(&slot, &mut frame)?;
         Ok(frame)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{render::Gpu, *};
+
+    #[test]
+    fn a_card_that_is_lost_is_an_error() {
+        // Without a software adapter there is nothing to lose.
+        let Ok(gpu) = Gpu::software() else {
+            return;
+        };
+        let mut renderer = Renderer::new(gpu.into(), 64, 36);
+        let project = Project {
+            pictures: vec![PictureTrack {
+                clips: vec![PictureClip {
+                    length: 1.0,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let upload = renderer.upload(64, 36, true, None);
+        let bytes = vec![128; 64 * 36 * 3 / 2];
+        let draw = |renderer: &mut Renderer| {
+            renderer.picture(&project, 0.0, Format::Nv12, &mut |renderer, _| {
+                Some(renderer.set(&upload, &bytes))
+            })
+        };
+        assert!(draw(&mut renderer).is_ok());
+        renderer.gpu.device.destroy();
+        assert!(matches!(draw(&mut renderer), Err(GpuError::Failed(_))));
     }
 }

@@ -224,6 +224,12 @@ impl Gpu {
             .map_or(Ok(()), |detail| Err(GpuError::Failed(detail)))
     }
 
+    /// Remembers that something went wrong which `wgpu` does not report by itself.
+    pub(crate) fn fail(&self, detail: String) {
+        let mut failure = self.failure.lock().unwrap_or_else(PoisonError::into_inner);
+        failure.get_or_insert(detail);
+    }
+
     pub(crate) fn pipeline(
         &self,
         program: Program,
