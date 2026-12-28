@@ -336,6 +336,9 @@ strong {
   color: var(--faint);
   opacity: 1;
 }
+.field:placeholder-shown {
+  text-overflow: ellipsis;
+}
 .field:focus {
   outline: 2px solid var(--accent-line);
   outline-offset: -2px;

@@ -102,7 +102,7 @@
   }
   .ways {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 5px;
     margin-bottom: 6px;
   }
@@ -121,7 +121,10 @@
     background: var(--raised);
   }
   .ways strong {
+    max-width: 100%;
     font-weight: 600;
+    hyphens: auto;
+    overflow-wrap: break-word;
     line-height: 1.25;
   }
   /* A tall frame with what each way does to the wide picture. */

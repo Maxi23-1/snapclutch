@@ -56,7 +56,7 @@
     {#if mood === "on" && !alone}
       <span class="gauge"><span><Ticks value={buffered / length} height={8} colour={recording ? "--recording" : undefined} {sweep} alive /></span><small class="num">{clock(buffered)}</small></span>
     {:else}
-      <small class="cut">{#if mood === "problem"}<Icon name="warning" size={13} />{/if}{line}</small>
+      <small>{#if mood === "problem"}<Icon name="warning" size={13} />{/if}<span class="cut">{line}</span></small>
     {/if}
   </span>
   {#if troubles.length && mood !== "problem"}<span class="hint"><Icon name="warning" size={15} /></span>{/if}
@@ -126,7 +126,7 @@
     display: grid;
     gap: 1px;
     min-width: 0;
-    max-width: 190px;
+    max-width: 220px;
     line-height: 1.2;
   }
   strong {

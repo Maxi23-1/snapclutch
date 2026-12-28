@@ -967,7 +967,7 @@
   "editor.blurredAbout": "Füllt leere Flächen mit einer weichgezeichneten Kopie des Clips.",
   "editor.upright": "Hochkant machen",
   "editor.upright.fill": "Bildschirm füllen",
-  "editor.upright.blur": "Alles, mit weichgezeichneten Rändern",
+  "editor.upright.blur": "Alles, mit unscharfem Rand",
   "editor.upright.camera": "Kamera oben",
   "editor.camera": "Kamera",
   "editor.cameraTitle": "Wo ist deine Kamera?",
