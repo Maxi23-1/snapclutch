@@ -4,7 +4,7 @@ use super::{
     convert::{Converter, Overlay},
     d3d::{describe, Device, Usage},
     encode::{self, Encoder, Settings},
-    source::{Duplication, Frame, Graphics, Missing, Source, Subject},
+    source::{Drawn, Duplication, Frame, Graphics, Missing, Source, Subject},
     system::{now, other, prefer_our_gpu_work, see_real_pixels, wait, Com, Event, OnTime, Timer},
     target::{find, Found},
 };
@@ -224,7 +224,13 @@ fn open_source(
         Graphics::new(device, found.subject, config.cursor, found.hdr, every)
             .map(|source| Box::new(source) as Box<dyn Source>)
     };
-    let asked = std::env::var("SNAPCLUTCH_SOURCE").is_ok_and(|way| way == "duplication");
+    let way = std::env::var("SNAPCLUTCH_SOURCE").unwrap_or_default();
+    if way == "drawn" {
+        // As large as the whole picture, of which a region is a part.
+        let size = found.whole_size();
+        return Ok(Box::new(Drawn::new(device, size, every)?));
+    }
+    let asked = way == "duplication";
     if exclusive || (asked && matches!(found.subject, Subject::Monitor(_))) {
         return duplicate().or_else(|error| if exclusive { Err(error) } else { graphics() });
     }

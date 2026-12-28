@@ -100,9 +100,14 @@ pub fn find(target: &Target, encoder: Option<EncoderKind>) -> Result<Found, Capt
 impl Found {
     /// Size of the picture, as far as it is known before there is one.
     pub fn size(&self) -> (u32, u32) {
-        if let Some(part) = self.part {
-            return (part.width(), part.height());
+        match self.part {
+            Some(part) => (part.width(), part.height()),
+            None => self.whole_size(),
         }
+    }
+
+    /// Size of the window or monitor.
+    pub fn whole_size(&self) -> (u32, u32) {
         if let Subject::Window(window) = self.subject {
             let mut area = RECT::default();
             // A minimised window has no inside.

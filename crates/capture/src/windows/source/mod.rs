@@ -1,5 +1,6 @@
 //! Where pictures come from.
 
+mod drawn;
 mod duplication;
 mod graphics;
 
@@ -12,6 +13,7 @@ use windows::Win32::{
     Graphics::{Direct3D11::ID3D11Texture2D, Gdi::HMONITOR},
 };
 
+pub use drawn::Drawn;
 pub use duplication::Duplication;
 pub use graphics::Graphics;
 
