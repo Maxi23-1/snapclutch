@@ -90,6 +90,7 @@
 </Card>
 <Card>
   <Row id="storageLimit"><div style:width="150px"><Select value={settings.storageLimit} options={limits} label={t("set.storageLimit")} onchange={(storageLimit) => saveSettings({ storageLimit })} /></div></Row>
+  {#if storage && settings.storageLimit && storage.clipsBytes > settings.storageLimit * 1024 ** 3}<p class="minor">{t("storage.over")}</p>{/if}
   <Row id="cache">
     <button class="btn" disabled={!storage?.cacheBytes} onclick={clear}>{t("storage.clear", { size: bytes(storage?.cacheBytes ?? 0) })}</button>
     {#if storage?.trashBytes}<button class="btn" onclick={emptyTrash}><Icon name="trash" />{t("clip.emptyTrash")}</button>{/if}

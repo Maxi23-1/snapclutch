@@ -143,7 +143,10 @@ export async function trash(ids: Id[]) {
 export const restore = (ids: Id[]) => attempt(call("restore_clips", { ids }).then(() => library.clear()));
 
 export async function deleteForever(ids: Id[]) {
-  const sure = await confirm({ title: tn("clip.deleteTitle", ids.length), text: t("clip.deleteText"), action: t("action.delete"), danger: true });
+  const projects = await call("projects_with", { ids }).catch(() => []);
+  const names = projects.map((name) => name || t("projects.untitled")).join(", ");
+  const text = names ? `${t("clip.deleteText")} ${t("clip.deleteUsed", { names })}` : t("clip.deleteText");
+  const sure = await confirm({ title: tn("clip.deleteTitle", ids.length), text, action: t("action.delete"), danger: true });
   if (!sure) return;
   library.clear();
   await attempt(call("delete_clips", { ids }));
