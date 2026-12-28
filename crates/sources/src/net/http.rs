@@ -101,19 +101,23 @@ impl Response {
         Ok(hex(&hasher.finalize()))
     }
 
-    async fn bytes(mut self, limit: u64) -> Result<Vec<u8>, SourceError> {
+    /// The body, refusing to go over `limit` bytes.
+    pub async fn body(mut self, limit: u64) -> Result<Vec<u8>, SourceError> {
+        if self
+            .inner
+            .content_length()
+            .is_some_and(|total| total > limit)
+        {
+            return Err(too_large(limit));
+        }
         let mut body = Vec::new();
         while let Some(chunk) = self.inner.chunk().await.map_err(classify)? {
             if (body.len() + chunk.len()) as u64 > limit {
-                return Err(SourceError::Changed(self.host()));
+                return Err(too_large(limit));
             }
             body.extend_from_slice(&chunk);
         }
         Ok(body)
-    }
-
-    fn host(&self) -> String {
-        self.url().host_str().unwrap_or("the site").to_owned()
     }
 }
 
@@ -174,7 +178,7 @@ impl Http {
             let cookies = cookies.filter_map(|cookie| cookie.to_str().ok()?.split(';').next());
             let cookies = cookies.map(|cookie| cookie.trim().to_owned()).collect();
             let url = answer.url().clone();
-            let html = answer.bytes(MAX_PAGE_BYTES).await?;
+            let html = answer.body(MAX_PAGE_BYTES).await?;
             Ok(Page {
                 url,
                 html: String::from_utf8_lossy(&html).into_owned(),
@@ -266,7 +270,7 @@ impl Http {
 
     /// Many pieces mean many chances for a dropped connection, so each gets a second try.
     async fn piece(&self, url: &Url, limit: u64) -> Result<Vec<u8>, SourceError> {
-        let load = || async { self.open(url).await?.bytes(limit).await };
+        let load = || async { self.open(url).await?.body(limit).await };
         match load().await {
             Err(SourceError::Timeout | SourceError::Other(_)) => load().await,
             result => result,
@@ -278,7 +282,7 @@ impl Http {
         url: &Url,
         request: impl Fn(&Client) -> RequestBuilder,
     ) -> Result<Vec<u8>, SourceError> {
-        let answer = async { self.send(url, request).await?.bytes(MAX_PAGE_BYTES).await };
+        let answer = async { self.send(url, request).await?.body(MAX_PAGE_BYTES).await };
         tokio::time::timeout(PAGE_TIMEOUT, answer)
             .await
             .map_err(|_| SourceError::Timeout)?

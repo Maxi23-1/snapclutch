@@ -18,6 +18,7 @@ use std::time::Duration;
 use reqwest::Url;
 use serde_json::Value;
 
+use crate::images::Templates;
 use crate::matching;
 use crate::net::{has_suffix, Cache, Headers, Http};
 use crate::tools::Tools;
@@ -41,6 +42,7 @@ pub(crate) struct Context {
     pub soundcloud: soundcloud::Session,
     pub spotify: playlists::SpotifySession,
     pub tiktok: tiktok::Posts,
+    pub templates: Templates,
 }
 
 impl Context {
@@ -49,6 +51,7 @@ impl Context {
             youtube_visitor: Default::default(),
             spotify: Default::default(),
             tiktok: Default::default(),
+            templates: Default::default(),
             soundcloud: soundcloud::Session::new(tools.cache_dir()),
             http: Http::new(),
             ytdlp: YtDlp::new(tools),
@@ -262,7 +265,7 @@ impl LinkImport {
 }
 
 /// Adds a query to an address that is a constant, so building it cannot fail.
-fn with_query(base: &str, query: &[(&str, &str)]) -> Url {
+pub(crate) fn with_query(base: &str, query: &[(&str, &str)]) -> Url {
     Url::parse_with_params(base, query).expect("the address is a valid constant")
 }
 
@@ -284,7 +287,7 @@ fn path_parts(url: &Url) -> Vec<&str> {
 }
 
 /// Non-empty string at a JSON pointer.
-fn text_at(value: &Value, pointer: &str) -> Option<String> {
+pub(crate) fn text_at(value: &Value, pointer: &str) -> Option<String> {
     let text = value.pointer(pointer)?.as_str()?.trim();
     (!text.is_empty()).then(|| text.to_owned())
 }
@@ -293,7 +296,7 @@ fn number_at(value: &Value, pointer: &str) -> Option<f64> {
     value.pointer(pointer)?.as_f64()
 }
 
-fn list_at<'a>(value: &'a Value, pointer: &str) -> &'a [Value] {
+pub(crate) fn list_at<'a>(value: &'a Value, pointer: &str) -> &'a [Value] {
     let list = value.pointer(pointer).and_then(Value::as_array);
     list.map_or(&[], Vec::as_slice)
 }

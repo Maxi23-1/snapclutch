@@ -365,3 +365,80 @@ async fn cancelling_leaves_nothing_behind() {
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "yt-dlp");
 }
+
+#[tokio::test]
+#[ignore = "needs the network"]
+async fn pictures_are_found() {
+    let app = Sources::new(folder().join("without-tools"));
+    for query in [
+        "minecraft creeper",
+        "drake meme",
+        "fire sticker",
+        "game controller",
+    ] {
+        let started = Instant::now();
+        let page = app.search_images(query, 1).await.unwrap();
+        let mut places = std::collections::BTreeMap::new();
+        for hit in &page.hits {
+            *places.entry(hit.source.as_str()).or_insert(0) += 1;
+            assert!(hit.width > 0 && hit.height > 0, "{hit:?}");
+        }
+        println!("{query}: {:.1?}, {places:?}", started.elapsed());
+        assert!(page.hits.len() > 30);
+        // One of each place.
+        for place in places.keys() {
+            let hit = page.hits.iter().find(|hit| hit.source == *place).unwrap();
+            let started = Instant::now();
+            match app.fetch_image(&hit.url).await {
+                Ok(it) => println!(
+                    "  {place}: {:.1?}, {} bytes of {}, {:?}",
+                    started.elapsed(),
+                    it.bytes.len(),
+                    it.mime,
+                    hit.license
+                ),
+                Err(error) => println!("  {place}: {error}, {}", hit.url),
+            }
+        }
+    }
+    let first = app.search_images("cat", 1).await.unwrap();
+    let second = app.search_images("cat", first.next.unwrap()).await.unwrap();
+    let is_new =
+        |hit: &&snapclutch_sources::ImageHit| first.hits.iter().all(|it| it.url != hit.url);
+    let new = second.hits.iter().filter(is_new).count();
+    println!("second page: {} pictures, {new} new", second.hits.len());
+    assert!(new > second.hits.len() / 2);
+}
+
+#[tokio::test]
+#[ignore = "needs the network"]
+async fn links_lead_to_pictures() {
+    let app = Sources::new(folder().join("without-tools"));
+    let mut failed = Vec::new();
+    for link in [
+        "https://i.imgflip.com/30b1gx.jpg",
+        "https://imgur.com/gallery/cT9ov",
+        "https://imgur.com/bxTPF0I",
+        "https://giphy.com/gifs/cat-typing-JIX9t2j0ZTN9S",
+        "https://tenor.com/view/minecraft-gif-26185587",
+        "https://www.pinterest.com/pin/664281013778109217/",
+        "https://commons.wikimedia.org/wiki/File:Xbox_360_wired_controller_1.jpg",
+    ] {
+        let started = Instant::now();
+        match app.fetch_image(link).await {
+            Ok(it) => println!(
+                "{link}: {:.1?}, {} bytes of {}",
+                started.elapsed(),
+                it.bytes.len(),
+                it.mime
+            ),
+            Err(error) => {
+                println!("{link}: {error}");
+                failed.push(link);
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+    let inside = app.fetch_image("https://localtest.me/a.png").await;
+    assert!(matches!(inside, Err(SourceError::Unsupported(_))));
+}

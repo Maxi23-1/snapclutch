@@ -31,6 +31,41 @@ pub struct SourceInfo {
     pub has_search: bool,
 }
 
+/// A picture found online.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageHit {
+    /// Name of the place it was found at.
+    pub source: String,
+    pub id: String,
+    pub title: String,
+    pub author: Option<String>,
+    /// `None` if nobody says so. It most likely belongs to somebody then.
+    pub license: Option<String>,
+    pub page_url: String,
+    pub thumbnail: String,
+    /// The full picture, for `Sources::fetch_image`.
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImagePage {
+    pub hits: Vec<ImageHit>,
+    /// The next page number, if there is one.
+    pub next: Option<u32>,
+}
+
+/// A downloaded picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub bytes: Vec<u8>,
+    /// Its media type, as told by its content: PNG, JPEG, GIF, WebP, AVIF or BMP.
+    pub mime: &'static str,
+}
+
 /// What to download of a hit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Want {

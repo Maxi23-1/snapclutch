@@ -4,6 +4,7 @@
 mod error;
 mod files;
 mod formats;
+mod images;
 mod matching;
 mod model;
 mod net;
@@ -53,6 +54,7 @@ pub struct Sources {
 struct Shared {
     context: Context,
     pages: Cache<PageKey, SearchPage>,
+    images: Cache<(String, u32), ImagePage>,
 }
 
 type Progress<'a> = &'a (dyn Fn(f32) + Send + Sync);
@@ -75,6 +77,7 @@ impl Sources {
             shared: Arc::new(Shared {
                 context: Context::new(Tools::new(data_dir.join("tools"))),
                 pages: Cache::new(100, Duration::from_secs(600)),
+                images: Cache::new(50, Duration::from_secs(600)),
             }),
         }
     }
@@ -325,6 +328,31 @@ impl Sources {
         self.shared.context.ytdlp.tools().status().await
     }
 
+    /// Pictures from several places at once, mixed. Pages start at 1. A place that takes too long is left
+    /// out, and it only fails if nobody answers.
+    pub async fn search_images(&self, query: &str, page: u32) -> Result<ImagePage, SourceError> {
+        let page = page.max(1);
+        let query = clean_query(query);
+        if query.is_empty() || page > MAX_PAGE {
+            return Ok(ImagePage::default());
+        }
+        let key = (query, page);
+        if let Some(known) = self.shared.images.get(&key) {
+            return Ok(known);
+        }
+        let (found, is_complete) = images::search(&self.shared.context, &key.0, page).await?;
+        // Whoever was missing gets another chance.
+        if is_complete {
+            self.shared.images.put(key, found.clone());
+        }
+        Ok(found)
+    }
+
+    /// Downloads a picture of up to 50 MB. The link may also be that of a page which shows one.
+    pub async fn fetch_image(&self, url: &str) -> Result<Picture, SourceError> {
+        images::fetch(&self.shared.context, url).await
+    }
+
     /// The FFmpeg to use, if there is one. The environment variable `SNAPCLUTCH_FFMPEG` can name a
     /// program, which goes before our own and before one that is installed in the system.
     pub async fn ffmpeg(&self) -> Option<PathBuf> {
@@ -427,5 +455,7 @@ mod tests {
         check(sources.install_tools(|_| ()));
         check(sources.tools_status());
         check(sources.install_ffmpeg(|_| ()));
+        check(sources.search_images("x", 1));
+        check(sources.fetch_image("x"));
     }
 }
