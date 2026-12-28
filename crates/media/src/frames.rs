@@ -1,7 +1,7 @@
 //! Pictures in and out of FFmpeg, for the renderer of the editor.
 
 use crate::encoders::{self, Control, Encoder};
-use crate::probe::{exact_rate, guesses_bt709};
+use crate::probe::{calculated_rate, pictures_of};
 use crate::run::{self, Args, Process, Unfinished};
 use crate::trim::ending;
 use crate::video::{card_decoder, Look};
@@ -74,29 +74,39 @@ impl Frames {
         } = settings;
         // Seeking leaves out pictures that started before that time, but one of them may still be on screen.
         let early = SHOWN.min(from);
-        let rate = exact_rate(fps);
+        let rate = calculated_rate(fps);
         let mut args = Args::new();
         // On an RTX 3070 this is a quarter to a third faster, and it leaves the processor to the renderer.
         args.add(card_decoder(encoders::best_encoder(ffmpeg, Codec::H264)));
         args.add("-an -sn -dn");
         args.input(path, from - early, None);
         // Every picture stays until the next one starts. The extra millisecond forgives rounded times.
-        let matrix = match guesses_bt709(ffmpeg, path) {
+        // A cover can come before the video.
+        let (map, video) = match pictures_of(ffmpeg, path) {
+            Some(video) => (format!("0:{}", video.stream), video),
+            None => ("0:v:0".into(), Default::default()),
+        };
+        let matrix = match video.guess_bt709 {
             true => ":in_color_matrix=bt709",
             false => "",
         };
         let mut filters = format!(
-            "setpts=PTS-{:.6}/TB,fps={}/{}:start_time=0:round=up,scale={width}:{height}{matrix}:flags=bicubic",
+            "setpts=PTS-{:.6}/TB,fps={}/{}:start_time=0:round=up,scale={width}:{height}{matrix}",
             early + 0.001,
             rate.0,
             rate.1
         );
+        if video.hdr {
+            // The same as for exports and preview copies, or it would be darker here.
+            filters += ":out_primaries=bt709:out_transfer=bt709";
+        }
         filters += match pixels {
             // Without this flag white becomes a greenish grey, because the quick way to RGBA counts in few bits.
-            Pixels::Rgba => "+full_chroma_int,format=rgba",
-            Pixels::Nv12 => ":out_color_matrix=bt709:out_range=tv,format=nv12",
+            Pixels::Rgba => ":flags=bicubic+full_chroma_int,format=rgba",
+            Pixels::Nv12 => ":flags=bicubic:out_color_matrix=bt709:out_range=tv,format=nv12",
         };
-        args.pair("-map", "0:v:0").pair("-vf", filters);
+        args.pair("-map", map);
+        args.pair("-vf", filters);
         args.add("-fps_mode passthrough -f rawvideo pipe:1");
         let mut process = Process::start(ffmpeg, &mut run::command(ffmpeg, &args))?;
         let stdout = process.child.stdout.take().expect("stdout is piped");
@@ -233,7 +243,7 @@ impl Encode {
         let look = Look {
             width: settings.width / 2 * 2,
             height: settings.height / 2 * 2,
-            rate: exact_rate(settings.fps),
+            rate: calculated_rate(settings.fps),
         };
         let encoder = choose(ffmpeg, settings.codec, &look);
         let file = Unfinished::next_to(to)?;

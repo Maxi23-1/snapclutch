@@ -77,6 +77,9 @@ pub struct Done {
 /// Kilobits per second for every sound that is encoded without a limit for the size.
 const SOUND_RATE: u32 = 192;
 
+/// Keeps peaks below the loudest that a file can hold, without changing anything else.
+const CALM: &str = "alimiter=limit=0.97:level=0:latency=1";
+
 /// Sound with at least this many kilobits per second needs no careful encoder.
 const PLENTY: u32 = 160;
 
@@ -286,7 +289,7 @@ impl Sounds {
             }
             // Loud moments in several sounds at once would otherwise crackle.
             sounds.graph += &format!(
-                "{inputs}amix=inputs={}:normalize=0,alimiter=limit=0.97:level=0:latency=1[mix];",
+                "{inputs}amix=inputs={}:normalize=0,{CALM}[mix];",
                 heard.len()
             );
             sounds
@@ -299,8 +302,15 @@ impl Sounds {
                     Track::Copy(mix.stream)
                 } else {
                     let label = format!("[t{at}]");
-                    sounds.graph +=
-                        &format!("[{input}:a:{}]{}{label};", mix.stream, even(mix.volume));
+                    let calm = match mix.volume > 1.0 {
+                        true => format!(",{CALM}"),
+                        false => String::new(),
+                    };
+                    sounds.graph += &format!(
+                        "[{input}:a:{}]{}{calm}{label};",
+                        mix.stream,
+                        even(mix.volume)
+                    );
                     Track::Filtered(label)
                 };
                 sounds.tracks.push((track, name));
@@ -414,6 +424,18 @@ mod tests {
             .collect();
         assert_eq!(tracks[1], Track::Copy(0));
         assert_eq!(tracks[2], Track::Filtered("[t1]".into()));
+    }
+
+    #[test]
+    fn a_single_sound_that_was_made_louder_is_limited() {
+        let info = info();
+        let mut cut = Cut::whole(Path::new("a.mp4"), &info);
+        cut.sounds.pop();
+        for (volume, limited) in [(0.5, false), (4.0, true)] {
+            cut.sounds[0].volume = volume;
+            let sounds = Sounds::of(&cut, &info, 0, true);
+            assert_eq!(sounds.graph.contains(CALM), limited, "{volume}");
+        }
     }
 
     #[test]

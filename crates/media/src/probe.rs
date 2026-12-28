@@ -5,6 +5,7 @@ use crate::{Cancel, Ffmpeg, MediaError, Result};
 use serde::{Deserialize, Serialize};
 use snapclutch_core::Codec;
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -83,6 +84,9 @@ pub fn probe(ffmpeg: &Ffmpeg, path: &Path) -> Result<Info> {
         Ok(_) => return Err(MediaError::Unsupported("this is a folder".into())),
         Err(error) => return Err(MediaError::Unsupported(error.to_string())),
     };
+    if is_playlist(path) {
+        return Err(MediaError::Unsupported("it is only a list of files".into()));
+    }
     let mut args = Args::new();
     args.input(path, 0.0, None);
     let mut process = Process::start(ffmpeg, &mut run::command(ffmpeg, &args))?;
@@ -91,42 +95,74 @@ pub fn probe(ffmpeg: &Ffmpeg, path: &Path) -> Result<Info> {
     let log = process.take_log();
     let mut info = parse(&log).ok_or_else(|| run::explain(&log))?;
     info.bytes = bytes;
-    remember(
-        path,
-        bytes,
-        info.video.as_ref().is_some_and(|video| video.guess_bt709),
-    );
+    if let (true, Some(video)) = (info.still, &mut info.video) {
+        (video.width, video.height) = shown(ffmpeg, path)?.unwrap_or((video.width, video.height));
+    }
+    remember(path, bytes, info.video.clone());
     if info.duration <= 0.0 && !info.still {
         info.duration = measure(ffmpeg, path)?;
     }
     Ok(info)
 }
 
-type Guesses = HashMap<(PathBuf, u64), bool>;
-
-/// [`VideoInfo::guess_bt709`] of the files that were looked at. The renderer opens the same file many times, and
-/// always after it was probed.
-static GUESSES: Mutex<Option<Guesses>> = Mutex::new(None);
-
-fn remember(path: &Path, bytes: u64, guess: bool) {
-    let mut guesses = GUESSES.lock().unwrap_or_else(PoisonError::into_inner);
-    let guesses = guesses.get_or_insert_with(HashMap::new);
-    if guesses.len() > 1000 {
-        guesses.clear();
-    }
-    guesses.insert((path.to_owned(), bytes), guess);
+/// Whether it is a text that names other files. FFmpeg would open those, and on Windows an address such as
+/// `\\server\file` sends the name and the scrambled password of the user there.
+fn is_playlist(path: &Path) -> bool {
+    let mut start = [0; 1024];
+    let read = std::fs::File::open(path).and_then(|mut file| file.read(&mut start));
+    let start = String::from_utf8_lossy(&start[..read.unwrap_or(0)]);
+    let start = start.trim_start_matches('\u{feff}').trim_start();
+    let list = ["#EXTM3U", "ffconcat", "<MPD", "<SmoothStreamingMedia"];
+    let xml = start.starts_with("<?xml") && list.iter().any(|name| start.contains(name));
+    xml || list.iter().any(|name| start.starts_with(name))
 }
 
-pub(crate) fn guesses_bt709(ffmpeg: &Ffmpeg, path: &Path) -> bool {
+/// The size of a photo after it was turned as its EXIF part says. FFmpeg does that while it decodes, and which formats
+/// it does it for depends on its version, so only a decoded picture is certain.
+fn shown(ffmpeg: &Ffmpeg, path: &Path) -> Result<Option<(u32, u32)>> {
+    let mut args = Args::new();
+    args.input(path, 0.0, None)
+        .add("-map 0:v:0 -frames:v 1 -f null -");
+    let log = match run::stream(ffmpeg, &args, &Cancel::default(), &mut |_| Ok(())) {
+        Ok(log) => log,
+        // Then it is as large as the file says, and whoever wants its pixels gets the error.
+        Err(MediaError::Other(_) | MediaError::Unsupported(_)) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    Ok(size_of_output(&log))
+}
+
+fn size_of_output(log: &str) -> Option<(u32, u32)> {
+    let output = &log[log.find("Output #0, ")?..];
+    let video = output
+        .lines()
+        .find_map(|line| line.split_once(": Video: "))?;
+    parse_video(video.1).map(|video| (video.width, video.height))
+}
+
+type Known = HashMap<(PathBuf, u64), Option<VideoInfo>>;
+
+/// The pictures of the files that were looked at. The renderer opens the same file many times, and always after it was
+/// probed.
+static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+
+fn remember(path: &Path, bytes: u64, video: Option<VideoInfo>) {
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = known.get_or_insert_with(HashMap::new);
+    if known.len() > 1000 {
+        known.clear();
+    }
+    known.insert((path.to_owned(), bytes), video);
+}
+
+/// What [`probe`] says about the pictures of a file, without asking twice.
+pub(crate) fn pictures_of(ffmpeg: &Ffmpeg, path: &Path) -> Option<VideoInfo> {
     let known = || {
         let key = (path.to_owned(), std::fs::metadata(path).ok()?.len());
-        let guesses = GUESSES.lock().unwrap_or_else(PoisonError::into_inner);
-        guesses.as_ref()?.get(&key).copied()
+        let known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        known.as_ref()?.get(&key).cloned()
     };
-    known().unwrap_or_else(|| {
-        let info = probe(ffmpeg, path).ok().and_then(|info| info.video);
-        info.is_some_and(|video| video.guess_bt709)
-    })
+    known().unwrap_or_else(|| probe(ffmpeg, path).ok()?.video)
 }
 
 /// Some recorders write files that do not know how long they are. Then only reading all of it helps.
@@ -323,15 +359,31 @@ fn depth(pixel_format: &str) -> u32 {
 
 /// FFmpeg prints two digits. The rates of television are the only common ones that this rounds.
 pub(crate) fn exact_rate(fps: f64) -> (u32, u32) {
+    television(fps, 0.006).unwrap_or_else(|| ((fps * 1000.0).round().max(1.0) as u32, 1000))
+}
+
+/// The rational number for a rate that was calculated, such as that of a clip at another speed. 23.971 is not 23.976
+/// then, and the sound would notice after an hour.
+pub(crate) fn calculated_rate(fps: f64) -> (u32, u32) {
+    television(fps, 0.0002).unwrap_or_else(|| {
+        let by = if (fps * 1000.0).fract() < 1e-6 {
+            1000
+        } else {
+            100_000
+        };
+        ((fps * f64::from(by)).round().max(1.0) as u32, by)
+    })
+}
+
+/// A whole number, or a thousandth less than one.
+fn television(fps: f64, tolerance: f64) -> Option<(u32, u32)> {
     let whole = fps.round();
     if (fps - whole).abs() < 1e-6 {
-        return (whole.max(1.0) as u32, 1);
+        return Some((whole.max(1.0) as u32, 1));
     }
     let nominal = (fps * 1.001).round();
-    if (fps - nominal * 1000.0 / 1001.0).abs() < 0.006 {
-        return (nominal as u32 * 1000, 1001);
-    }
-    ((fps * 1000.0).round().max(1.0) as u32, 1000)
+    let near = (fps - nominal * 1000.0 / 1001.0).abs() < tolerance;
+    near.then_some((nominal as u32 * 1000, 1001))
 }
 
 fn turn_video(video: &mut VideoInfo, turn: &str) {
@@ -465,6 +517,11 @@ At least one output file must be specified",
   Stream #0:1: Video: mjpeg (Baseline), yuvj444p(pc, bt470bg/unknown/unknown), 600x600 [SAR 72:72 DAR 1:1], 90k tbr, 90k tbn (attached pic)");
         assert!(song.video.is_none());
         assert_eq!(song.sounds[0].channels, 1);
+        let cover = log("Input #0, mov, from 'x':
+  Duration: 00:00:02.00, start: 0.000000, bitrate: 787 kb/s
+  Stream #0:0[0x0]: Video: png, rgb24(pc, gbr/unknown/unknown), 400x300, 90k tbr, 90k tbn (attached pic)
+  Stream #0:1[0x2](und): Video: h264 (High), yuv420p(progressive), 640x360, 787 kb/s, 30 fps, 30 tbr, 15360 tbn");
+        assert_eq!(cover.video.unwrap().stream, 1);
         let picture = log("Input #0, png_pipe, from 'x.png':
   Duration: N/A, bitrate: N/A
   Stream #0:0: Video: png, rgba(pc, gbr/unknown/unknown), 64x32, 25 fps, 25 tbr, 25 tbn");
@@ -484,6 +541,42 @@ At least one output file must be specified",
         assert_eq!(depth("p010le"), 10);
         assert_eq!(depth("yuv444p12be"), 12);
         assert_eq!(depth("gbrp"), 8);
+    }
+
+    #[test]
+    fn calculated_rates_stay_what_they_are() {
+        let (over, under) = calculated_rate(60.0 / 2.503);
+        assert!((f64::from(over) / f64::from(under) - 60.0 / 2.503).abs() < 1e-5);
+        assert_eq!(calculated_rate(24000.0 / 1001.0), (24000, 1001));
+        assert_eq!(calculated_rate(59.94), (60000, 1001));
+        assert_eq!(calculated_rate(60.0), (60, 1));
+        assert_eq!(calculated_rate(37.5), (37500, 1000));
+    }
+
+    #[test]
+    fn photos_are_as_large_as_ffmpeg_hands_them_out() {
+        let log = "Input #0, jpeg_pipe, from 'x':
+  Stream #0:0: Video: mjpeg (Baseline), yuvj420p(pc, bt470bg/unknown/unknown), 400x300 [SAR 1:1 DAR 4:3], 25 fps
+Output #0, null, to 'pipe:':
+  Stream #0:0: Video: wrapped_avframe, yuvj420p(pc, bt470bg/unknown/unknown, progressive), 300x400 [SAR 1:1 DAR 3:4], q=2-31, 200 kb/s, 25 fps, 25 tbn";
+        assert_eq!(size_of_output(log), Some((300, 400)));
+        assert_eq!(size_of_output("Input #0, png_pipe"), None);
+    }
+
+    #[test]
+    fn lists_of_files_are_not_opened() {
+        let path = std::env::temp_dir().join(format!("snapclutch-list-{}", std::process::id()));
+        for (text, list) in [
+            ("#EXTM3U\n#EXTINF:1,\n\\\\server\\a.ts", true),
+            ("\u{feff}ffconcat version 1.0", true),
+            ("<?xml version=\"1.0\"?><MPD>", true),
+            ("ID3 #EXTM3U", false),
+            ("", false),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(is_playlist(&path), list, "{text}");
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

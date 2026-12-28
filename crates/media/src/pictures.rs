@@ -1,5 +1,6 @@
 //! Still pictures: thumbnails, the strip under the player, screenshots.
 
+use crate::probe::pictures_of;
 use crate::run::{self, Args, Process, Unfinished};
 use crate::{Cancel, Ffmpeg, MediaError, Result};
 use std::io::Write;
@@ -63,12 +64,14 @@ pub fn strip(
             format!("fps={rate:.6}:start_time=0,{size},tpad=stop_mode=clone:stop={count},tile={count}x1"),
         );
     } else {
+        // A cover can come before the video.
+        let stream = pictures_of(ffmpeg, path).unwrap_or_default().stream;
         let mut graph = String::new();
         for index in 0..count {
             let at = duration * (f64::from(index) + 0.5) / f64::from(count);
             args.add("-an -sn -dn -threads 1 -skip_frame nokey -noaccurate_seek");
             args.input(path, at, None);
-            graph += &format!("[{index}:v:0]trim=end_frame=1,{size}[p{index}];");
+            graph += &format!("[{index}:{stream}]trim=end_frame=1,{size}[p{index}];");
         }
         for index in 0..count {
             graph += &format!("[p{index}]");

@@ -1,6 +1,6 @@
 //! Starts FFmpeg, listens to it and ends it.
 
-use crate::{Cancel, Ffmpeg, MediaError, Result};
+use crate::{leash, Cancel, Ffmpeg, MediaError, Result};
 use std::cell::Cell;
 use std::ffi::OsString;
 use std::io::{self, Read};
@@ -52,7 +52,8 @@ impl Args {
         if let Some(length) = length {
             self.pair("-t", seconds(length));
         }
-        self.one("-i").path(path)
+        // Files that people drop in may name others, and those must not be on another computer.
+        self.add("-protocol_whitelist file,pipe -i").path(path)
     }
 
     pub fn join(&mut self, other: Args) -> &mut Self {
@@ -112,7 +113,7 @@ pub fn command(ffmpeg: &Ffmpeg, args: &Args) -> Command {
     command
 }
 
-/// A running FFmpeg. It never outlives this value.
+/// A running FFmpeg. It never outlives this value, or this program.
 pub struct Process {
     pub child: Child,
     log: Option<JoinHandle<String>>,
@@ -134,6 +135,7 @@ impl Process {
             }
             Err(error) => return Err(error.into()),
         };
+        leash::hold(&child);
         let mut stderr = child.stderr.take().expect("stderr is piped");
         let log = thread::spawn(move || {
             let mut log = Vec::new();
@@ -184,6 +186,7 @@ impl Drop for Process {
         if !matches!(self.child.try_wait(), Ok(Some(_))) {
             self.kill();
         }
+        leash::release(&self.child);
     }
 }
 

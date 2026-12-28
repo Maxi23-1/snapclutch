@@ -8,6 +8,7 @@
 mod encoders;
 pub mod fit;
 mod frames;
+mod leash;
 mod pictures;
 mod preview;
 mod probe;

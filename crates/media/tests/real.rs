@@ -239,6 +239,82 @@ fn large_videos_without_a_colour_matrix_keep_their_colours() {
 
 #[test]
 #[ignore = "needs FFmpeg"]
+fn hdr_is_as_bright_in_the_renderer_as_in_an_export() {
+    let from = folder().join("hdr.mkv");
+    make(
+        "-f lavfi -i color=0x808080:s=1280x720:r=30:d=1 -vf format=yuv420p10le,\
+         setparams=range=tv:colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084 -c:v libx264 -preset ultrafast",
+        &from,
+    );
+    let info = probe(&ffmpeg(), &from).unwrap();
+    assert!(info.video.as_ref().unwrap().hdr);
+    let to = folder().join("hdr.mp4");
+    let cut = Cut::whole(&from, &info);
+    let none = Cancel::default();
+    trim(&ffmpeg(), &cut, &Output::default(), &to, &none, &mut |_| {}).unwrap();
+    for pixels in [Pixels::Rgba, Pixels::Nv12] {
+        let settings = FramesSettings {
+            from: 0.0,
+            width: 64,
+            height: 36,
+            fps: 1.0,
+            pixels,
+        };
+        let (hdr, plain) = (&frames(&from, settings)[0], &frames(&to, settings)[0]);
+        assert!(
+            difference(hdr, plain) < 3.0,
+            "{pixels:?}: {} and {}",
+            hdr[0],
+            plain[0]
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs FFmpeg"]
+fn photos_are_turned_as_their_camera_was() {
+    let plain = folder().join("photo.jpg");
+    make(
+        "-f lavfi -i testsrc2=s=400x300 -frames:v 1 -update 1",
+        &plain,
+    );
+    let jpeg = std::fs::read(&plain).unwrap();
+    for (orientation, size) in [(1, (400, 300)), (3, (400, 300)), (6, (300, 400))] {
+        // One entry that says how the camera was held.
+        let mut exif =
+            b"\xff\xe1\0\x22Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
+        exif.extend([orientation, 0, 0, 0, 0, 0, 0]);
+        let turned = folder().join(format!("turned {orientation}.jpg"));
+        std::fs::write(&turned, [&jpeg[..2], &exif, &jpeg[2..]].concat()).unwrap();
+        let video = probe(&ffmpeg(), &turned).unwrap().video.unwrap();
+        assert_eq!((video.width, video.height), size, "{orientation}");
+    }
+}
+
+#[test]
+#[ignore = "needs FFmpeg"]
+fn a_sound_that_was_made_louder_does_not_crackle() {
+    let info = probe(&ffmpeg(), &source()).unwrap();
+    let mut cut = Cut::whole(&source(), &info);
+    cut.to = 2.0;
+    cut.sounds.truncate(1);
+    // The tone is at an eighth, so this would be twice the loudest that there is.
+    cut.sounds[0].volume = 16.0;
+    let to = folder().join("loud.mp4");
+    let none = Cancel::default();
+    trim(&ffmpeg(), &cut, &Output::default(), &to, &none, &mut |_| {}).unwrap();
+    let mut loudest: f32 = 0.0;
+    extract_sound(&ffmpeg(), &to, 0, 0.5, None, &none, &mut |part| {
+        loudest = part.iter().map(|it| it.abs()).fold(loudest, f32::max);
+        Ok(())
+    })
+    .unwrap();
+    // The encoder may add a little.
+    assert!((0.9..1.1).contains(&loudest), "{loudest}");
+}
+
+#[test]
+#[ignore = "needs FFmpeg"]
 fn pictures_and_sound_become_a_video() {
     let to = folder().join("encoded.mp4");
     let settings = EncodeSettings {
