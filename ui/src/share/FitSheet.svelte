@@ -10,12 +10,10 @@
   import { app } from "../lib/state.svelte";
   import type { Cut } from "../lib/sheets.svelte";
 
-  let { cut, mb, plan, shorten, onclose }: { cut: Cut; mb: number; plan: FitPlan; shorten?: (seconds: number) => void; onclose: () => void } = $props();
+  let { cut, mb, plan, longest, shorten, onclose }: { cut: Cut; mb: number; plan: FitPlan; longest: number; shorten?: (seconds: number) => void; onclose: () => void } = $props();
 
   const MB = 1024 * 1024;
   const length = $derived(cut.to - cut.from);
-  /** Whole seconds that would still fit. */
-  const longest = $derived(Math.floor((length * plan.targetBytes) / plan.minimumBytes));
   const needed = $derived(Math.ceil(plan.minimumBytes / MB / (1 - app.settings.export.margin)));
   /** The next preset that is large enough, or just the size itself. */
   const larger = $derived(app.settings.export.presets.filter((preset) => preset.mb >= needed).sort((a, b) => a.mb - b.mb)[0] ?? null);
@@ -44,7 +42,7 @@
       <span class="grow"><strong>{tn("fit.split", plan.parts)}</strong><small class="dim">{t("fit.splitText", { length: clock(length / plan.parts), size: megabytes(mb) })}</small></span>
       <span class="mirror"><Icon name="forward" size={16} /></span>
     </button>
-    {#if longest >= 3}
+    {#if longest}
       <button onclick={trim}>
         <span class="tile"><Icon name="scissors" size={21} /></span>
         <span class="grow"><strong>{shorten ? t("fit.shorten", { length: clock(longest) }) : t("fit.last", { length: clock(longest) })}</strong><small class="dim">{shorten ? t("fit.shortenText") : t("fit.lastText")}</small></span>

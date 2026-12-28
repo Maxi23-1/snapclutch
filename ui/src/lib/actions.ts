@@ -1,6 +1,6 @@
 // What can be done with clips and with the recorder, for buttons, menus, keys and the command palette alike.
 
-import type { Id, LibraryClip, Marker, Output } from "./api";
+import type { FitPlan, Id, LibraryClip, Marker, Output } from "./api";
 import { call, pickFiles, pickSavePath } from "./bridge";
 import { span } from "./format";
 import { t, tn } from "./i18n.svelte";
@@ -76,8 +76,23 @@ export async function copyToFit(cut: Cut, mb = app.settings.export.targetMb, sho
   if (cut.clip.kind === "screenshot") return copyFiles([cut.clip.id]);
   const plan = await attempt(call("plan_fit", { id: cut.clip.id, from: cut.from, to: cut.to, targetMb: mb }));
   if (!plan) return;
-  if (!plan.fits) return void (sheets.open = { type: "fit", cut, mb, plan, shorten });
+  if (!plan.fits) return void (sheets.open = { type: "fit", cut, mb, plan, longest: await longestEnd(cut, mb, plan), shorten });
   await exportCut(cut, { targetMb: mb, copy: true });
+}
+
+/**
+ * How many whole seconds of the end fit, or 0. The end can be harder than the clip as a whole, so it is asked about
+ * itself: otherwise the same question would come back after the answer.
+ */
+async function longestEnd(cut: Cut, mb: number, plan: FitPlan): Promise<number> {
+  let seconds = Math.floor(((cut.to - cut.from) * plan.targetBytes) / plan.minimumBytes);
+  for (let tries = 0; tries < 5 && seconds >= 3; tries++) {
+    const end = await attempt(call("plan_fit", { id: cut.clip.id, from: cut.to - seconds, to: cut.to, targetMb: mb }));
+    if (!end) return 0;
+    if (end.fits) return seconds;
+    seconds = Math.min(seconds - 1, Math.floor((seconds * end.targetBytes) / end.minimumBytes));
+  }
+  return 0;
 }
 
 /** Several at once end up in the clipboard together. */

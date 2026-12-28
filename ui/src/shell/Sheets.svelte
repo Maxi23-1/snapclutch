@@ -8,7 +8,9 @@
   import AddGame from "./AddGame.svelte";
   import FitSheet from "../share/FitSheet.svelte";
 
-  const sheet = $derived(sheets.open!);
+  let last = sheets.open!;
+  /** Stays while it closes, because buttons close it first and then need what it was about. */
+  const sheet = $derived((last = sheets.open ?? last));
   const close = () => (sheets.open = null);
 
   let name = $state("");
@@ -50,7 +52,7 @@
     {/snippet}
   </Modal>
 {:else if sheet.type === "fit"}
-  <FitSheet cut={sheet.cut} mb={sheet.mb} plan={sheet.plan} shorten={sheet.shorten} onclose={close} />
+  <FitSheet cut={sheet.cut} mb={sheet.mb} plan={sheet.plan} longest={sheet.longest} shorten={sheet.shorten} onclose={close} />
 {:else if sheet.type === "game"}
   <AddGame onclose={close} />
 {:else}

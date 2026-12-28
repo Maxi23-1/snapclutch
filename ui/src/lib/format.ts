@@ -13,7 +13,7 @@ const together = (text: string) => (document.documentElement.dir === "rtl" ? `\u
 export const bytes = (value: number) => together(size(value));
 
 function size(value: number): string {
-  if (value < KB * KB) return t("unit.kb", { n: number(value / KB) });
+  if (Math.round(value / KB) < KB) return t("unit.kb", { n: number(value / KB) });
   const mb = value / KB / KB;
   if (mb < 1000) return t("unit.mb", { n: number(mb, mb < 100 ? 1 : 0) });
   const gb = mb / KB;

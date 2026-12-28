@@ -13,7 +13,7 @@ export interface Cut {
 export type Sheet =
   | { type: "confirm"; title: string; text: string; action: string; danger: boolean; answer: (yes: boolean) => void }
   | { type: "name"; title: string; value: string; label: string; answer: (name: string | null) => void }
-  | { type: "fit"; cut: Cut; mb: number; plan: FitPlan; /** Offers to move the handles instead of cutting blindly. */ shorten?: (seconds: number) => void }
+  | { type: "fit"; cut: Cut; mb: number; plan: FitPlan; /** Seconds of the end that fit, or 0. */ longest: number; /** Offers to move the handles instead of cutting blindly. */ shorten?: (seconds: number) => void }
   | { type: "game" }
   | { type: "keys" };
 
