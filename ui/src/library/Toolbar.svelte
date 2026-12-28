@@ -7,7 +7,7 @@
   import { KINDS } from "../lib/colours";
   import { megabytes } from "../lib/format";
   import { number, t, tn, type Key } from "../lib/i18n.svelte";
-  import { commandKey, isTyping } from "../lib/keys";
+  import { searchKey } from "../lib/keys";
   import { library, NO_FILTER, type DateRange, type LengthRange, type Sort } from "../lib/library.svelte";
   import { openMenu, type MenuItem } from "../lib/menu.svelte";
   import { app } from "../lib/state.svelte";
@@ -67,18 +67,7 @@
   const chosen = $derived([...library.chosen]);
   const inTrash = $derived(library.shelf === "trash");
   const allFavorites = $derived(chosen.every((id) => app.clipById.get(id)?.favorite));
-
-  let search = $state<HTMLInputElement | null>(null);
-  function onkeydown(event: KeyboardEvent) {
-    if ((commandKey(event) && event.code === "KeyF") || (event.key === "/" && !isTyping(event))) {
-      event.preventDefault();
-      search?.focus();
-      search?.select();
-    }
-  }
 </script>
-
-<svelte:window {onkeydown} />
 
 <div class="bar" role="toolbar" aria-label={chosen.length ? t("select.title") : t("filter.title")}>
   <button class="btn icon bare" aria-label={side ? t("shell.hideSide") : t("shell.showSide")} {@attach tip(side ? t("shell.hideSide") : t("shell.showSide"))} onclick={ontoggle}><span class="mirror"><Icon name="side" /></span></button>
@@ -118,7 +107,7 @@
     <label class="search">
       <Icon name="search" size={16} />
       <input
-        bind:this={search}
+        {@attach searchKey}
         class="grow"
         type="search"
         placeholder={t("library.search")}

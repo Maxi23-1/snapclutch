@@ -3,6 +3,7 @@
   import Icon from "../components/Icon.svelte";
   import type { Settings } from "../lib/api";
   import { t } from "../lib/i18n.svelte";
+  import { searchKey } from "../lib/keys";
   import { nav } from "../lib/nav.svelte";
   import { app } from "../lib/state.svelte";
   import { SECTIONS, searchSettings, type Group, type Section } from "../settings/index";
@@ -47,7 +48,7 @@
 </script>
 
 <aside>
-  <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={query} {onkeydown} placeholder={t("settings.search")} aria-label={t("settings.search")} spellcheck="false" /></label>
+  <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={query} {onkeydown} placeholder={t("settings.search")} aria-label={t("settings.search")} spellcheck="false" {@attach searchKey} /></label>
   <nav aria-label={t("page.settings")}>
     {#if hits}
       <ul>

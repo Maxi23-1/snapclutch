@@ -370,4 +370,11 @@
       font-size: 16px;
     }
   }
+  /* The picture matters more than the sounds where there is no room for both. */
+  @media (max-height: 520px) {
+    .head,
+    .wave {
+      display: none;
+    }
+  }
 </style>

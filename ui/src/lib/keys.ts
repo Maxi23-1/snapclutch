@@ -70,6 +70,18 @@ export function fromMouse(event: MouseEvent): string | null {
 export const commandKey = (event: KeyboardEvent | MouseEvent) => (app.platform === "macos" ? event.metaKey : event.ctrlKey);
 export const commandName = () => (app.platform === "macos" ? "Meta" : "Ctrl");
 
+/** Ctrl+F and / lead to the search field of the page, for `{@attach searchKey}`. */
+export function searchKey(field: HTMLInputElement) {
+  const onkeydown = (event: KeyboardEvent) => {
+    if (!(commandKey(event) && event.code === "KeyF") && (event.key !== "/" || isTyping(event))) return;
+    event.preventDefault();
+    field.focus();
+    field.select();
+  };
+  addEventListener("keydown", onkeydown);
+  return () => removeEventListener("keydown", onkeydown);
+}
+
 export const isTyping = (event: Event) => {
   const target = event.target as HTMLElement | null;
   return !!target?.closest?.("textarea, [contenteditable=true], input:not([type=range]):not([type=checkbox])");

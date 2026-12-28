@@ -5,6 +5,7 @@
   import type { GameInfo } from "../lib/api";
   import { ago } from "../lib/format";
   import { t, tn } from "../lib/i18n.svelte";
+  import { searchKey } from "../lib/keys";
   import { nav } from "../lib/nav.svelte";
   import { sheets } from "../lib/sheets.svelte";
   import { app } from "../lib/state.svelte";
@@ -27,7 +28,7 @@
 
 <aside class={{ alone: !picked }}>
   <div class="top">
-    <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={query} placeholder={t("game.search")} aria-label={t("game.search")} spellcheck="false" /></label>
+    <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={query} placeholder={t("game.search")} aria-label={t("game.search")} spellcheck="false" {@attach searchKey} /></label>
     <button class="btn icon" aria-label={t("game.add")} {@attach tip(t("game.add"))} onclick={() => (sheets.open = { type: "game" })}><Icon name="plus" /></button>
   </div>
   <ul>
