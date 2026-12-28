@@ -1,7 +1,8 @@
 //! Everything that is known about one job, and what follows from it.
 
+use super::analysis;
 use super::budget;
-use super::measure::{self, Source};
+use super::measure::{self, Source, CARD_GAIN};
 use super::search::{Choice, Range, Search};
 use super::split;
 use super::{FitPlan, Output};
@@ -9,13 +10,13 @@ use crate::probe::{Info, VideoInfo};
 use crate::run::{self, Args, Unfinished};
 use crate::sound::extract_sound;
 use crate::trim::{self, Cut, Done, Sounds};
-use crate::video::{self, Look, Scaling, Way};
+use crate::video::{self, Look, Route, Scaling, Way};
 use crate::{Cancel, Ffmpeg, MediaError, Result};
 use snapclutch_core::{Codec, Effort, ExportSettings};
 use std::path::Path;
 
 /// How wrong a guess of the quality can be.
-const DOUBT: f64 = 15.0;
+const DOUBT: f64 = 8.0;
 
 /// Sound that is ready to be joined with the pictures.
 pub struct Track {
@@ -99,8 +100,7 @@ impl<'a> Task<'a> {
             view: measure::VIEW.min(self.top.lines()),
             rounds: match self.output.effort {
                 Effort::Fast => 1,
-                Effort::Balanced => 2,
-                Effort::Best => 3,
+                Effort::Balanced | Effort::Best => 2,
             },
             halves: self.top.fps() >= 47.0,
         }
@@ -124,6 +124,21 @@ impl<'a> Task<'a> {
         };
         let allowed = Look::of(self.video, self.output.height, self.output.fps);
         trim::can_copy(self.ffmpeg, cut, &copies, self.video, &allowed)
+    }
+
+    /// The plan if the cut fits as it is.
+    pub fn copied(&self) -> Option<FitPlan> {
+        let bytes = self.source_bytes();
+        (self.may_copy(self.cut) && bytes <= self.limit as f64).then(|| FitPlan {
+            fits: true,
+            target_bytes: self.limit,
+            minimum_bytes: bytes as u64,
+            parts: 1,
+            height: self.top.lines(),
+            fps: self.top.fps().round() as u32,
+            bitrate: self.source_rate() as u32,
+            quality: 100.0,
+        })
     }
 
     /// Clips that already fit are not encoded again.
@@ -166,7 +181,7 @@ impl<'a> Task<'a> {
         }
     }
 
-    pub fn sound(&self, cut: &Cut, rate: u32, to: &Path) -> Result<Track> {
+    pub fn sound(&self, cut: &Cut, rate: u32, to: &Path, cancel: &Cancel) -> Result<Track> {
         let mut track = Track {
             file: None,
             bytes: 0,
@@ -190,60 +205,69 @@ impl<'a> Task<'a> {
         }
         let file = Unfinished::next_to(&to.with_extension("m4a"))?;
         args.add("-f mp4").path(&file.path);
-        run::output(self.ffmpeg, &args, self.cancel)?;
+        run::output(self.ffmpeg, &args, cancel)?;
         track.bytes = std::fs::metadata(&file.path)?.len();
         track.file = Some(file);
         Ok(track)
     }
 
-    pub fn samples(&self) -> Result<measure::Samples<'_>> {
-        let (from, to) = (self.cut.from, self.cut.to);
-        let keys = measure::keys(self.ffmpeg, &self.cut.path, self.video, from, to);
-        let places = measure::places(from, to, keys.as_deref());
-        self.meter(Source::Places(self.cut.path.clone(), places))
+    /// Tries encodings while somebody waits for the answer.
+    pub fn samples(&self, source: Source) -> measure::Samples<'a> {
+        let card = analysis::card(self.ffmpeg);
+        measure::Samples::new(self.ffmpeg, self.cancel, self.video, source, self.top, card)
     }
 
-    pub fn meter(&self, source: Source) -> Result<measure::Samples<'_>> {
-        measure::Samples::new(self.ffmpeg, self.cancel, self.video, source, self.top)
+    /// The ways that can make pictures of this size. The scalers of the cards are not good enough, see `video.rs`.
+    pub fn ways_to(&self, look: &Look) -> Vec<Way> {
+        let same = (look.width, look.height) == (self.video.width, self.video.height);
+        let ways = self.ways.iter().copied();
+        ways.filter(|way| same || way.route == Route::Memory)
+            .collect()
     }
 
     /// How many bits the cheap encoder of the samples needs for what the real one makes out of one. Measured on
     /// recordings of games.
     pub fn gain(&self) -> f64 {
         let encoder = self.ways[0].encoder;
-        let codec = match encoder.codec {
-            Codec::H264 => 1.0,
-            Codec::Hevc => 1.3,
-            Codec::Av1 => 1.5,
+        let codec = match (encoder.codec, encoder.has_levels()) {
+            (Codec::H264, _) => 1.0,
+            (Codec::Hevc, true) => 1.1,
+            (Codec::Hevc, false) => 1.3,
+            (Codec::Av1, _) => 1.5,
         };
         let effort = match (encoder.hardware(), self.output.effort) {
             (false, Effort::Fast) => 1.15,
             (false, Effort::Balanced) => 1.45,
             (false, Effort::Best) => 1.5,
-            (true, _) => 1.3,
+            (true, Effort::Fast) if encoder.has_levels() => CARD_GAIN * 0.85,
+            (true, _) => CARD_GAIN,
         };
         codec * effort
     }
 
-    /// The best choice for what is left after the sound, if the clip needs `factor` times the bits that the samples
-    /// need.
-    pub fn choose(&self, search: &mut Search, sound_bytes: u64, factor: f64) -> Result<Choice> {
-        let room = budget::picture_rate(self.limit, self.cut.length(), self.top.fps(), sound_bytes);
-        let rate = room * self.gain() / factor;
-        // Somebody who is in a hurry gets a good guess, unless it is so close that the answer depends on it.
+    /// Kilobits per second that are left for the pictures.
+    pub fn room(&self, sound_bytes: u64) -> f64 {
+        budget::picture_rate(self.limit, self.cut.length(), self.top.fps(), sound_bytes)
+    }
+
+    /// The best choice for what is left after the sound.
+    pub fn choose(&self, search: &mut Search, sound_bytes: u64) -> Result<Choice> {
+        let rate = self.room(sound_bytes) * self.gain();
+        // The first trials are good enough, unless it is so close that the answer depends on it.
         let choice = search.guess(rate);
-        if self.output.effort == Effort::Fast && choice.quality >= self.floor + DOUBT {
-            return Ok(choice);
+        let close = (choice.quality - self.floor).abs() < DOUBT;
+        match search.is_free() || close || self.output.effort == Effort::Best {
+            true => search.best(rate),
+            false => Ok(choice),
         }
-        search.best(rate)
     }
 
     /// The best choice for what is left after the sound, and what to tell the user about it.
     pub fn plan(&self, search: &mut Search, sound_bytes: u64) -> Result<(Choice, FitPlan)> {
         let length = self.cut.length();
         let fps = self.top.fps();
-        let room = budget::picture_rate(self.limit, length, fps, sound_bytes);
-        let choice = self.choose(search, sound_bytes, 1.0)?;
+        let room = self.room(sound_bytes);
+        let choice = self.choose(search, sound_bytes)?;
         let fits = room > 0.0 && choice.quality >= self.floor;
         let lowest = search.lowest(
             room.max(1.0) * self.gain(),

@@ -1,6 +1,7 @@
 //! Starts FFmpeg, listens to it and ends it.
 
 use crate::{Cancel, Ffmpeg, MediaError, Result};
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -64,6 +65,26 @@ pub fn seconds(value: f64) -> String {
     format!("{:.6}", value.max(0.0))
 }
 
+thread_local! {
+    static QUIET: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While this lives, everything that this thread starts only gets what nobody else wants.
+pub struct Quiet(());
+
+impl Quiet {
+    pub fn start() -> Self {
+        QUIET.set(true);
+        Self(())
+    }
+}
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        QUIET.set(false);
+    }
+}
+
 /// Runs next to a game, so it must never be more important than one.
 pub fn command(ffmpeg: &Ffmpeg, args: &Args) -> Command {
     #[cfg(windows)]
@@ -71,14 +92,17 @@ pub fn command(ffmpeg: &Ffmpeg, args: &Args) -> Command {
         use std::os::windows::process::CommandExt;
         const NO_WINDOW: u32 = 0x0800_0000;
         const BELOW_NORMAL: u32 = 0x4000;
+        const IDLE: u32 = 0x40;
+        let priority = if QUIET.get() { IDLE } else { BELOW_NORMAL };
         let mut command = Command::new(&ffmpeg.path);
-        command.creation_flags(NO_WINDOW | BELOW_NORMAL);
+        command.creation_flags(NO_WINDOW | priority);
         command
     };
     #[cfg(not(windows))]
     let mut command = {
         let mut command = Command::new("nice");
-        command.args(["-n", "5"]).arg(&ffmpeg.path);
+        let priority = if QUIET.get() { "19" } else { "5" };
+        command.args(["-n", priority]).arg(&ffmpeg.path);
         command
     };
     command.args(["-hide_banner", "-nostdin", "-y"]);

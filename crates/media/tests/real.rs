@@ -1,5 +1,7 @@
 //! What only a real FFmpeg can tell. Run with
 //! `SNAPCLUTCH_FFMPEG=<path> cargo test -p snapclutch-media -- --ignored`.
+//! The FFmpeg that Snapclutch ships cannot make all of the test clips. To test it, name a full one in
+//! `SNAPCLUTCH_FULL_FFMPEG` too, which then makes them.
 
 use snapclutch_core::{Codec, Effort, ExportSettings};
 use snapclutch_media::*;
@@ -33,7 +35,8 @@ fn folder() -> &'static Path {
 }
 
 fn make(arguments: &str, to: &Path) {
-    let done = Command::new(ffmpeg().path)
+    let full = std::env::var_os("SNAPCLUTCH_FULL_FFMPEG").map(PathBuf::from);
+    let done = Command::new(full.unwrap_or(ffmpeg().path))
         .args("-v error -nostdin -y".split(' '))
         .args(arguments.split_ascii_whitespace())
         .arg(to)
@@ -506,6 +509,62 @@ fn clips_that_fit_are_copied_and_impossible_ones_are_split() {
         .count();
     // Other tests run at the same time and have files of their own for a moment.
     assert!(nothing < 8);
+}
+
+/// Everything about sizes can be answered from a small file that was made before.
+#[test]
+#[ignore = "needs FFmpeg"]
+fn a_clip_that_was_analysed_needs_no_measuring() {
+    let ffmpeg = ffmpeg();
+    let none = Cancel::default();
+    // A file of its own, because what is known about a clip is shared by all tests.
+    let from = folder().join("known.mp4");
+    make(
+        "-f lavfi -i testsrc2=s=1280x720:r=60:d=12,noise=alls=10:allf=t -c:v libx264 -preset ultrafast -crf 16 -g 60",
+        &from,
+    );
+    let analysis = fit::analyse(&ffmpeg, &from, &none).unwrap();
+    let file = folder().join("known.json");
+    analysis.save(&file).unwrap();
+    assert!(std::fs::metadata(&file).unwrap().len() < 20_000);
+    // The last digit of a number can change on the way.
+    let analysis = fit::Analysis::load(&file, &from).unwrap();
+    assert_eq!(fit::Analysis::load(&file, &source()), None);
+
+    let settings = ExportSettings {
+        floor: 0.0,
+        ..Default::default()
+    };
+    let mut cut = Cut::whole(&from, &probe(&ffmpeg, &from).unwrap());
+    (cut.from, cut.to) = (2.5, 11.0);
+    let plan = |size| fit::plan_with(&ffmpeg, &analysis, &cut, size, &settings).unwrap();
+    // The first call may have to look for encoders.
+    plan(1.0);
+    let start = std::time::Instant::now();
+    let qualities: Vec<f32> = [0.5, 1.0, 2.0, 4.0].map(|size| plan(size).quality).into();
+    assert!(start.elapsed().as_millis() < 200, "{:?}", start.elapsed());
+    assert!(
+        qualities.windows(2).all(|pair| pair[1] > pair[0] - 1.0),
+        "{qualities:?}"
+    );
+
+    fit::remember(analysis.clone());
+    assert_eq!(
+        fit::plan(&ffmpeg, &cut, 1.0, &settings, &none),
+        Ok(plan(1.0))
+    );
+    let output = Output {
+        target_mb: Some(1.5),
+        ..Default::default()
+    };
+    let to = folder().join("known fits.mp4");
+    let done = fit::fit(&ffmpeg, &cut, &output, &settings, &to, &none, &mut |_| {}).unwrap();
+    let used = done[0].bytes as f64 / 1.5e6;
+    assert!((0.88..=0.97).contains(&used), "{used}");
+    let result = probe(&ffmpeg, &to).unwrap();
+    assert!(close(result.duration, 8.5, 0.05), "{}", result.duration);
+    let measured = fit::quality(&ffmpeg, &cut, &to, &none).unwrap();
+    println!("expected {:?}, measured {measured}", done[0].quality);
 }
 
 #[test]

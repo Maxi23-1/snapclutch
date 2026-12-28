@@ -2,17 +2,20 @@
 //! of an encoder.
 //!
 //! Every clip has a height and a frame rate at which a given number of bits looks best. Too large, and every
-//! block falls apart; too small, and it is a blur. Where that point is depends on the clip. So a cheap encoder
-//! tries short samples: first to learn how the number of bits follows size and quantizer, then at the few
-//! sizes that are close, with the bits that there will be, to see how they look.
+//! block falls apart; too small, and it is a blur. Where that point is depends on the clip. So short samples are
+//! tried at a few sizes, to learn how many bits each one needs and how it looks. What lies between them follows
+//! from what is usual for games. If the answer matters more than the time, the sizes that are close are tried
+//! too, with the bits that there will be.
 
 use crate::Result;
+use serde::{Deserialize, Serialize};
 
 /// Heights that are tried, counted on the shorter side.
 const LADDER: [u32; 11] = [2160, 1440, 1080, 900, 720, 600, 540, 480, 432, 360, 288];
 /// Quantizer of the first trials. Clips that need fitting usually end up near this.
-const FIRST: f64 = 32.0;
-const STEP: f64 = 7.0;
+pub const FIRST: f64 = 32.0;
+/// How the logarithm of the rate shrinks with every step of the quantizer. It hardly depends on the clip.
+pub const STEP: f64 = super::pace::SLOPE;
 /// Quantizers that make sense. Real encoders end at 51.
 const FINEST: f64 = 16.0;
 const COARSEST: f64 = 48.0;
@@ -25,7 +28,7 @@ const JERK: f64 = 0.15;
 const SAME: f64 = 0.8;
 
 /// One short encoding of the samples.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Trial {
     /// The shorter side.
     pub lines: u32,
@@ -35,7 +38,7 @@ pub struct Trial {
     pub level: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     /// Kilobits per second.
     pub rate: f64,
@@ -49,8 +52,12 @@ pub trait Meter {
     fn rates(&mut self, trials: &[Trial]) -> Result<Vec<f64>>;
     /// Also how they look. `None` if nothing here can compare pictures.
     fn readings(&mut self, trials: &[Trial]) -> Result<Option<Vec<Reading>>>;
-    /// How much one picture differs from the next, 0 to 1. Asked after the first `rates`.
+    /// How much one picture differs from the next, 0 to 1. Asked after the first trials.
     fn movement(&self) -> f64;
+    /// Trials cost nothing.
+    fn is_free(&self) -> bool {
+        false
+    }
 }
 
 /// What there is to choose from.
@@ -76,27 +83,28 @@ pub struct Choice {
     pub level: f64,
 }
 
-/// How the number of bits follows size and quantizer in this clip.
+/// What the first trials say about one size.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Rates {
-    /// Logarithm of the rate at 720 lines and the first quantizer.
-    base: f64,
-    /// How it grows with the logarithm of the lines.
-    size: f64,
-    /// How it shrinks with every step of the quantizer.
-    level: f64,
-    /// Logarithm of what halving the frame rate leaves.
-    half: f64,
+struct Known {
+    /// Logarithm of the lines.
+    lines: f64,
+    /// Logarithm of the rate at the first quantizer.
+    rate: f64,
+    /// How much better it looks than most games do, on the scale of the S-curve.
+    bonus: f64,
 }
 
 pub struct Search<'a> {
     meter: &'a mut dyn Meter,
     range: Range,
-    rates: Rates,
+    /// Smallest first.
+    known: Vec<Known>,
+    /// The same for half of the pictures: how the logarithm of the rate and the bonus change.
+    half: (f64, f64),
     ladder: Vec<u32>,
 }
 
-/// The first sizes that are tried. Large pictures cost the most time and tell the least.
+/// Two sizes that are tried besides the largest. Large pictures cost the most time.
 fn sounding(lines: u32) -> (u32, u32) {
     let high = lines.min(540);
     (high, (high * 5 / 8 / 2 * 2).max(2))
@@ -105,28 +113,51 @@ fn sounding(lines: u32) -> (u32, u32) {
 impl<'a> Search<'a> {
     pub fn new(meter: &'a mut dyn Meter, range: Range) -> Result<Self> {
         let (high, low) = sounding(range.lines);
-        let trial = |lines, half, level| Trial { lines, half, level };
-        let mut trials = vec![
-            trial(high, false, FIRST),
-            trial(high, false, FIRST + STEP),
-            trial(low, false, FIRST),
-        ];
-        if range.halves {
-            trials.push(trial(high, true, FIRST));
+        let trial = |lines, half| Trial {
+            lines,
+            half,
+            level: FIRST,
+        };
+        let mut trials = vec![trial(low, false), trial(high, false)];
+        if range.lines > high {
+            trials.push(trial(range.lines, false));
         }
-        let read = meter.rates(&trials)?;
-        // Nothing at all happens in some clips. Then their rate is only the header of each picture.
-        let log = |at: usize| read[at].max(0.1).ln();
-        let size = ((log(0) - log(2)) / (f64::from(high) / f64::from(low)).ln()).clamp(0.2, 3.0);
-        let rates = Rates {
-            base: log(0) - size * (f64::from(high) / 720.0).ln(),
-            size,
-            level: ((log(0) - log(1)) / STEP).clamp(0.03, 0.25),
-            half: if range.halves {
-                (log(3) - log(0)).clamp(0.5f64.ln(), 0.0)
-            } else {
-                0.0
-            },
+        let whole = trials.len();
+        if range.halves {
+            trials.push(trial(high, true));
+        }
+        let read = match meter.readings(&trials)? {
+            Some(readings) => readings
+                .iter()
+                .zip(&trials)
+                .map(|(reading, trial)| {
+                    let usual = usual(trial.level, trial.lines, range.view);
+                    (reading.rate, odds(reading.score) - odds(usual))
+                })
+                .collect(),
+            None => meter
+                .rates(&trials)?
+                .into_iter()
+                .map(|rate| (rate, 0.0))
+                .collect::<Vec<_>>(),
+        };
+        let mut known: Vec<Known> = Vec::new();
+        for (trial, &(rate, bonus)) in trials.iter().zip(&read).take(whole) {
+            let lines = f64::from(trial.lines).ln();
+            // Nothing at all happens in some clips. Then their rate is only the header of each picture.
+            let mut rate = rate.max(0.1).ln();
+            if let Some(last) = known.last() {
+                let growth = (rate - last.rate) / (lines - last.lines).max(1e-6);
+                rate = last.rate + growth.clamp(0.2, 3.0) * (lines - last.lines);
+            }
+            known.push(Known { lines, rate, bonus });
+        }
+        let half = match read.get(whole) {
+            Some(&(rate, bonus)) => (
+                (rate.max(0.1).ln() - known[1].rate).clamp(0.5f64.ln(), 0.0),
+                bonus - known[1].bonus,
+            ),
+            None => (0.0, 0.0),
         };
         let mut ladder = vec![range.lines];
         ladder.extend(
@@ -137,22 +168,47 @@ impl<'a> Search<'a> {
         Ok(Self {
             meter,
             range,
-            rates,
+            known,
+            half,
             ladder,
         })
     }
 
-    /// The quantizer that gives this rate.
-    fn level(&self, lines: u32, half: bool, rate: f64) -> f64 {
-        let rates = &self.rates;
-        let first = rates.base
-            + rates.size * (f64::from(lines) / 720.0).ln()
-            + if half { rates.half } else { 0.0 };
-        FIRST + (first - rate.max(1.0).ln()) / rates.level
+    pub fn is_free(&self) -> bool {
+        self.meter.is_free()
     }
 
-    /// The same as [`Self::best`] without looking at pictures. It knows how large they get and what most games
-    /// look like at each quantizer. That takes no time, and usually finds the same size or the one next to it.
+    /// Logarithm of the rate at the first quantizer, and the bonus.
+    fn at(&self, lines: u32, half: bool) -> (f64, f64) {
+        let place = f64::from(lines).ln();
+        let next = self
+            .known
+            .iter()
+            .position(|known| known.lines >= place)
+            .unwrap_or(self.known.len() - 1)
+            .max(1);
+        let (a, b) = (self.known[next - 1], self.known[next]);
+        let share = (place - a.lines) / (b.lines - a.lines).max(1e-6);
+        let rate = a.rate + (b.rate - a.rate) * share;
+        let bonus = a.bonus + (b.bonus - a.bonus) * share.clamp(0.0, 1.0);
+        match half {
+            true => (rate + self.half.0, bonus + self.half.1),
+            false => (rate, bonus),
+        }
+    }
+
+    /// Kilobits per second that this takes.
+    pub fn rate(&self, trial: &Trial) -> f64 {
+        (self.at(trial.lines, trial.half).0 - STEP * (trial.level - FIRST)).exp()
+    }
+
+    /// The quantizer that gives this rate.
+    fn level(&self, lines: u32, half: bool, rate: f64) -> f64 {
+        FIRST + (self.at(lines, half).0 - rate.max(1.0).ln()) / STEP
+    }
+
+    /// The same as [`Self::best`] without trying anything more. It knows how large the first trials were and how
+    /// they looked, and what most games look like at other quantizers and sizes.
     pub fn guess(&self, rate: f64) -> Choice {
         let mut both = vec![self.usually(false, rate)];
         if self.may_halve() {
@@ -173,7 +229,8 @@ impl<'a> Search<'a> {
             .enumerate()
             .map(|(at, &lines)| {
                 let level = self.level(lines, half, rate).max(FINEST);
-                let quality = usual(level, lines, self.range.view) * self.smooth(half);
+                let score = odds(usual(level, lines, self.range.view)) + self.at(lines, half).1;
+                let quality = score_of(score) * self.smooth(half);
                 let choice = Choice {
                     lines,
                     half,
@@ -316,21 +373,25 @@ fn pick(seen: &[(usize, Choice)]) -> (usize, Choice) {
 
 /// How a score changes when there are `times` as many bits. Scores follow an S-curve over the logarithm of
 /// the rate. Its slope was measured on recordings of games.
-fn moved(score: f64, times: f64) -> f64 {
-    let odds = (score.clamp(0.5, 99.5) / 100.0) / (1.0 - score.clamp(0.5, 99.5) / 100.0);
-    let odds = odds * times.max(1e-6).powf(SLOPE);
-    100.0 * odds / (1.0 + odds)
+pub fn moved(score: f64, times: f64) -> f64 {
+    score_of(odds(score) + times.max(1e-6).ln() * SLOPE)
 }
 
 const SLOPE: f64 = 0.95;
 
 /// How many times the bits are needed to go from one score to another.
 fn factor(from: f64, to: f64) -> f64 {
-    let odds = |score: f64| {
-        let share = score.clamp(0.5, 99.5) / 100.0;
-        share / (1.0 - share)
-    };
-    (odds(to) / odds(from)).powf(1.0 / SLOPE)
+    ((odds(to) - odds(from)) / SLOPE).exp()
+}
+
+/// The place of a score on the S-curve.
+pub fn odds(score: f64) -> f64 {
+    let share = score.clamp(0.5, 99.5) / 100.0;
+    (share / (1.0 - share)).ln()
+}
+
+pub fn score_of(odds: f64) -> f64 {
+    100.0 / (1.0 + (-odds).exp())
 }
 
 #[cfg(test)]
@@ -479,10 +540,17 @@ pub(super) mod tests {
                 let mut blind = Model::new(hardness, 0.6, 0.7);
                 blind.sees = false;
                 let guessed = best(&mut blind, FULL, rate);
-                let share = f64::from(guessed.lines) / f64::from(seen.lines);
+                // The sizes can differ where the hill is flat, but it must not cost much.
+                let trial = Trial {
+                    lines: guessed.lines,
+                    half: guessed.half,
+                    level: guessed.level.max(FINEST),
+                };
+                let smooth = if guessed.half { smoothness(0.7) } else { 1.0 };
+                let real = blind.score(&trial) * smooth;
                 assert!(
-                    (0.6..1.7).contains(&share),
-                    "{hardness} {rate}: {guessed:?} {seen:?}"
+                    real > seen.quality - 6.0,
+                    "{hardness} {rate}: {guessed:?} is {real}, {seen:?}"
                 );
             }
         }

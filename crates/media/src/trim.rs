@@ -77,6 +77,9 @@ pub struct Done {
 /// Kilobits per second for every sound that is encoded without a limit for the size.
 const SOUND_RATE: u32 = 192;
 
+/// Sound with at least this many kilobits per second needs no careful encoder.
+const PLENTY: u32 = 160;
+
 /// Writes a cut to `to` without a limit for its size. `output.quality` 100 copies the pictures if size, frame
 /// rate and codec stay the same. `target_mb`, `split`, `path` and `copy` of `output` are not used here.
 pub fn trim(
@@ -330,6 +333,10 @@ impl Sounds {
                     args.pair("-map", label);
                     args.pair(&format!("-c:a:{at}"), "aac");
                     args.pair(&format!("-b:a:{at}"), format!("{rate}k"));
+                    if rate >= PLENTY {
+                        // Twice as quick. Its choices are only worse where bits are short.
+                        args.pair(&format!("-aac_coder:a:{at}"), "fast");
+                    }
                 }
             }
             if !name.is_empty() {

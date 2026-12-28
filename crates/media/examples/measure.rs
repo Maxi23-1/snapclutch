@@ -1,6 +1,8 @@
 //! Fits stretches of real recordings and prints how it went, next to a simple encode with one bitrate at the
 //! size of the source.
 //!
+//! With `+` behind the effort, the clip is analysed first, as the app does in the background.
+//!
 //! `cargo run --release -p snapclutch-media --example measure -- <ffmpeg> <folder for results> <MB> <effort>
 //! <file> <from> <seconds> [<file> <from> <seconds>...]`
 
@@ -18,11 +20,15 @@ fn main() {
     };
     let folder = PathBuf::from(word());
     let target: f32 = word().parse().unwrap();
-    let effort = match word().as_str() {
+    let effort = word();
+    let ahead = effort.ends_with('+');
+    let effort = match effort.trim_end_matches('+') {
         "fast" => Effort::Fast,
         "best" => Effort::Best,
         _ => Effort::Balanced,
     };
+    snapclutch_media::remember_encoders_in(&folder.join(".."));
+    snapclutch_media::best_encoder(&ffmpeg, Codec::H264);
     let clips: Vec<String> = words.collect();
     std::fs::create_dir_all(&folder).unwrap();
     let settings = ExportSettings {
@@ -44,6 +50,19 @@ fn main() {
             ..Default::default()
         };
         let to = folder.join("fit.mp4");
+        let mut before = String::new();
+        if ahead {
+            let start = Instant::now();
+            let analysis = fit::analyse(&ffmpeg, &path, &cancel).unwrap();
+            let time = start.elapsed().as_secs_f64();
+            let start = Instant::now();
+            for size in 1..=100 {
+                fit::plan_with(&ffmpeg, &analysis, &cut, size as f32, &settings).unwrap();
+            }
+            let plan = start.elapsed().as_secs_f64() * 10.0;
+            before = format!(" | analysis {time:.1} s, plan {plan:.2} ms");
+            fit::remember(analysis);
+        }
         let start = Instant::now();
         let done = match fit::fit(&ffmpeg, &cut, &output, &settings, &to, &cancel, &mut |_| {}) {
             Ok(done) => done.into_iter().next().unwrap(),
@@ -82,7 +101,7 @@ fn main() {
         };
         let name = path.file_name().unwrap().to_string_lossy();
         println!(
-            "{name:28} {:7.1} | {time:5.1} {:6.3} {:>9}@{:<4.0} {:8} {:5.1} {score:5.1} | {other}",
+            "{name:28} {:7.1} | {time:5.1} {:6.3} {:>9}@{:<4.0} {:8} {:5.1} {score:5.1} | {other}{before}",
             cut.length(),
             done.bytes as f64 / 1e6,
             format!("{}x{}", done.width, done.height),

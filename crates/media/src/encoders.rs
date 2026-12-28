@@ -359,8 +359,10 @@ impl Encoder {
         // speed, and games came out up to 15% larger at the same VMAF.
         let passes = matches!(control, Control::Size(_));
         args.add(match (effort, passes) {
+            // As fast as the card decodes, and 3 to 4 points of VMAF worse than p4 at the same size.
+            (Effort::Fast, false) => "-preset p2",
             // p5 takes half as long again, for files that are at most 4% smaller.
-            (Effort::Fast | Effort::Balanced, false) => "-preset p4",
+            (Effort::Balanced, false) => "-preset p4",
             (Effort::Fast, true) => "-preset p4 -multipass qres -rc-lookahead 32",
             // Beyond this it takes twice as long for a gain that nobody can see.
             (Effort::Balanced, true) => "-preset p5 -multipass fullres -rc-lookahead 32",

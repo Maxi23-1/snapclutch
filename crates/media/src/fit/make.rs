@@ -1,4 +1,5 @@
-//! Encodes until the size is right.
+//! Encodes a whole clip until its size is right. This is for encoders that follow a rate. The others are quicker
+//! in `parts.rs`.
 
 use super::budget::{self, Next};
 use super::search::Choice;
@@ -7,27 +8,16 @@ use crate::encoders::{Control, Encoder};
 use crate::frames;
 use crate::run::{beside, Args, Progress, Unfinished};
 use crate::trim::{Cut, Done};
-use crate::video::{self, Look, Route, Way};
+use crate::video::{self, Look, Way};
 use crate::{MediaError, Result};
 use std::path::{Path, PathBuf};
 
-/// How the logarithm of the size of a file from NVENC shrinks with every level. It hardly depends on the clip.
-const LEVEL_SLOPE: f64 = 0.135;
-/// What NVENC calls the level at which it needs as many bits as the cheap encoder, on average.
-const LEVEL_SHIFT: f64 = 5.0;
-/// Pictures from NVENC at this level look like the source.
-const LEVEL_CLEAN: f64 = 24.0;
 /// Share of the room that the encoder is asked to fill. Most give a little more than they were asked for.
 const AIM: f64 = 0.965;
-/// The samples were not like the clip if the size is wrong by more than this. Then another size may be better.
-const SURPRISE: f64 = 1.35;
-/// How far a surprise may change the choice. A factor belongs to one level, and far from there it is wrong.
-const DOUBTFUL: f64 = 2.5;
 /// Tries before the pictures get smaller, because no encoder can make every clip as small as one likes.
 const TRIES: usize = 3;
 
-/// Encodes the pictures until their size is right, and joins them with the sound. `again` chooses once more when
-/// the clip turns out to need so many times the bits that the samples promised.
+/// Encodes the pictures until their size is right, and joins them with the sound.
 pub fn make(
     task: &Task,
     cut: &Cut,
@@ -35,14 +25,13 @@ pub fn make(
     mut sound: Track,
     to: &Path,
     steps: &mut Steps,
-    again: &mut dyn FnMut(f64) -> Result<Choice>,
 ) -> Result<Done> {
     let length = cut.length();
     let tables = budget::container(length, task.look(&choice).fps(), sound.bytes > 0);
     let room = task.limit.saturating_sub(sound.bytes + tables).max(1);
     let most = room as f64 * AIM / 125.0 / length;
     let first = most.min(task.ceiling());
-    let mut pass = Pass::new(task, cut, choice, most, to);
+    let mut pass = Pass::new(task, cut, choice, to);
     let mut rate = first;
     let mut spare: Option<(Unfinished, Way)> = None;
     let mut known = Vec::new();
@@ -52,26 +41,8 @@ pub fn make(
 
         let pictures = Unfinished::next_to(to)?;
         let (way, mut got) = pass.encode(rate, &pictures.path, steps)?;
-        let factor = got as f64 / (rate * 125.0 * length);
-        let surprised = !(1.0 / SURPRISE..=SURPRISE).contains(&factor);
-        if total == 1 && way.encoder.has_levels() && surprised {
-            let believed = factor.clamp(1.0 / DOUBTFUL, DOUBTFUL);
-            let better = again(believed)?;
-            let other = (better.lines, better.half) != (pass.choice.lines, pass.choice.half);
-            pass.choice.quality = better.quality;
-            if other {
-                pass = Pass::new(task, cut, better, most, to);
-                pass.level.1 += (factor / believed).ln() / LEVEL_SLOPE;
-                rate = first;
-                continue;
-            }
-        }
         // If there are more bits than the clip needs, using them up is no goal.
-        let clean = match way.encoder.has_levels() {
-            true => pass.level(rate) <= LEVEL_CLEAN,
-            false => pass.choice.quality > 95.0,
-        };
-        let easy = rate >= task.ceiling() || clean;
+        let easy = rate >= task.ceiling() || pass.choice.quality > 95.0;
         if got <= room + sound.bytes / 4 {
             let mut file = join(task, &pictures, &sound, to)?;
             let mut bytes = size(&file)?;
@@ -80,7 +51,7 @@ pub fn make(
                 // Taking it from the sound is much quicker than encoding all pictures again.
                 let share = 1.0 - 1.2 * over as f64 / sound.bytes as f64;
                 let smaller = (f64::from(sound.rate) * share) as u32;
-                sound = task.sound(cut, smaller, to)?;
+                sound = task.sound(cut, smaller, to, task.cancel)?;
                 file = join(task, &pictures, &sound, to)?;
                 bytes = size(&file)?;
             }
@@ -131,7 +102,7 @@ pub fn make(
                 level: pass.choice.level - 5.0,
                 quality: pass.choice.quality * 0.7,
             };
-            pass = Pass::new(task, cut, smaller, most, to);
+            pass = Pass::new(task, cut, smaller, to);
             rate = first;
             known.clear();
         }
@@ -161,19 +132,12 @@ struct Pass<'a> {
     log: PathBuf,
     /// The first pass is done.
     counted: bool,
-    /// For encoders with levels: a rate, and the level that should give it.
-    level: (f64, f64),
 }
 
 impl<'a> Pass<'a> {
-    fn new(task: &'a Task<'a>, cut: &'a Cut, choice: Choice, rate: f64, to: &Path) -> Self {
+    fn new(task: &'a Task<'a>, cut: &'a Cut, choice: Choice, to: &Path) -> Self {
         let look = task.look(&choice);
-        let scaled = (look.width, look.height) != (task.video.width, task.video.height);
-        // The scalers of the cards are not good enough, see `video.rs`.
-        let ways = task.ways.iter().copied();
-        let ways = ways
-            .filter(|way| !scaled || way.route == Route::Memory)
-            .collect();
+        let ways = task.ways_to(&look);
         Self {
             task,
             cut,
@@ -182,17 +146,7 @@ impl<'a> Pass<'a> {
             ways,
             log: beside(to, "log"),
             counted: false,
-            level: (
-                rate,
-                choice.level + LEVEL_SHIFT + task.gain().ln() / LEVEL_SLOPE,
-            ),
         }
-    }
-
-    /// The level that should give this rate.
-    fn level(&self, rate: f64) -> f64 {
-        let (known, level) = self.level;
-        level - (rate / known).ln() / LEVEL_SLOPE
     }
 
     /// Gives the size of the file.
@@ -234,11 +188,7 @@ impl<'a> Pass<'a> {
             args.input(&self.cut.path, self.cut.from, Some(length));
             args.pair("-map", format!("0:{}", task.video.stream));
             args.pair("-vf", way.filters(task.video, &self.look));
-            let control = match way.encoder.has_levels() {
-                true => Control::Level(self.level(rate)),
-                false => Control::Size(rate),
-            };
-            args.join(way.encoder(task.output.effort, control, self.look.fps()));
+            args.join(way.encoder(task.output.effort, Control::Size(rate), self.look.fps()));
             args.join(extra(way)).add("-f mp4").path(to);
             args
         };

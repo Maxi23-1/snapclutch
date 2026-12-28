@@ -1,24 +1,35 @@
 //! Makes a clip fit into a number of megabytes and look as good as it can.
 
+mod analysis;
 mod budget;
+mod index;
 mod make;
 mod measure;
+mod pace;
+mod packets;
+mod parts;
 mod search;
 mod split;
 mod task;
+
+pub use analysis::{analyse, remember, Analysis};
 
 use crate::probe::probe;
 use crate::trim::{Cut, Done};
 use crate::video::Look;
 use crate::{Cancel, Ffmpeg, MediaError, Result};
-use make::{make, Steps};
-use measure::Source;
-use search::Search;
+use make::Steps;
+use measure::{Source, Span, CARD_GAIN, LEVEL_SHIFT};
+use pace::{SLOPE, USUAL};
+use packets::Packet;
+use parts::{Made, News, Order};
+use search::{Choice, Reading, Search, Trial};
 use task::Task;
 
 use serde::{Deserialize, Serialize};
 use snapclutch_core::{Codec, Effort, ExportSettings};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// What a finished video should be. The same as `Output` in `ui/src/lib/api.ts`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -75,7 +86,8 @@ pub struct FitPlan {
     pub quality: f32,
 }
 
-/// Finds out how a cut would look in `target_mb`, without making it.
+/// Finds out how a cut would look in `target_mb`, without making it. The first question about a cut takes one to
+/// three seconds, unless [`remember`] got an [`Analysis`] of the clip before. All others take milliseconds.
 pub fn plan(
     ffmpeg: &Ffmpeg,
     cut: &Cut,
@@ -83,37 +95,54 @@ pub fn plan(
     settings: &ExportSettings,
     cancel: &Cancel,
 ) -> Result<FitPlan> {
-    let info = probe(ffmpeg, &cut.path)?;
-    let output = Output {
+    if let Some(analysis) = analysis::known(cut) {
+        return plan_with(ffmpeg, &analysis, cut, target_mb, settings);
+    }
+    let info = analysis::info(ffmpeg, &cut.path)?;
+    let output = wanted(target_mb, settings);
+    let task = Task::new(ffmpeg, cut, &info, &output, settings, cancel)?;
+    if let Some(plan) = task.copied() {
+        return Ok(plan);
+    }
+    let analysis = analysis::learn(ffmpeg, cut, info.clone(), false, cancel)?;
+    let plan = plan_with(ffmpeg, &analysis, cut, target_mb, settings);
+    remember(analysis);
+    plan
+}
+
+/// The same with an [`Analysis`] of the clip. It only counts, so it can follow a slider.
+pub fn plan_with(
+    ffmpeg: &Ffmpeg,
+    analysis: &Analysis,
+    cut: &Cut,
+    target_mb: f32,
+    settings: &ExportSettings,
+) -> Result<FitPlan> {
+    let output = wanted(target_mb, settings);
+    let none = Cancel::default();
+    let task = Task::new(ffmpeg, cut, &analysis.info, &output, settings, &none)?;
+    if let Some(plan) = task.copied() {
+        return Ok(plan);
+    }
+    let mut meter = analysis.meter(cut);
+    let mut search = Search::new(&mut meter, task.range())?;
+    let sound = task.sound_bytes(task.sound_rate());
+    Ok(task.plan(&mut search, sound)?.1)
+}
+
+fn wanted(target_mb: f32, settings: &ExportSettings) -> Output {
+    Output {
         target_mb: Some(target_mb),
         codec: settings.codec,
         effort: settings.effort,
         ..Default::default()
-    };
-    let task = Task::new(ffmpeg, cut, &info, &output, settings, cancel)?;
-    let bytes = task.source_bytes();
-    if task.may_copy(cut) && bytes <= task.limit as f64 {
-        return Ok(FitPlan {
-            fits: true,
-            target_bytes: task.limit,
-            minimum_bytes: bytes as u64,
-            parts: 1,
-            height: task.top.lines(),
-            fps: task.top.fps().round() as u32,
-            bitrate: task.source_rate() as u32,
-            quality: 100.0,
-        });
     }
-    let mut samples = task.samples()?;
-    let mut search = Search::new(&mut samples, task.range())?;
-    let sound = task.sound_bytes(task.sound_rate());
-    Ok(task.plan(&mut search, sound)?.1)
 }
 
 /// Writes a cut that is never larger than `output.target_mb`. `output.height` and `output.fps` are the most that
 /// it may have. With `output.split` it becomes as many files as it needs, named `name 1.mp4`, `name 2.mp4` and
 /// so on. Without it, [`MediaError::CannotFit`] comes back if it would look worse than `settings.floor`; a floor
-/// of 0 makes it anyway.
+/// of 0 makes it anyway. It is quicker if [`remember`] got an [`Analysis`] of the clip, or if there was a [`plan`].
 pub fn fit(
     ffmpeg: &Ffmpeg,
     cut: &Cut,
@@ -123,53 +152,77 @@ pub fn fit(
     cancel: &Cancel,
     progress: &mut dyn FnMut(f32),
 ) -> Result<Vec<Done>> {
-    let info = probe(ffmpeg, &cut.path)?;
+    // An early start can be in vain. Then the bar waits until the second one has caught up.
+    let mut shown: f32 = 0.0;
+    let progress = &mut |at: f32| {
+        shown = shown.max(at.min(1.0));
+        progress(shown);
+    };
+    let known = analysis::known(cut);
+    let info = match &known {
+        Some(known) => known.info.clone(),
+        None => analysis::info(ffmpeg, &cut.path)?,
+    };
     let task = Task::new(ffmpeg, cut, &info, output, settings, cancel)?;
     if let Some(done) = task.copy(to)? {
         progress(1.0);
         return Ok(vec![done]);
     }
     progress(0.01);
-    let mut samples = task.samples()?;
-    // The sound is ready before the size is chosen, so what is left for the pictures is known exactly.
-    let rate = task.sound_rate();
-    let (found, sound) = std::thread::scope(|scope| {
-        let sound = scope.spawn(|| task.sound(cut, rate, to));
-        let found = Search::new(&mut samples, task.range());
-        let sound = sound
-            .join()
-            .unwrap_or_else(|_| Err(MediaError::Other("the sound failed".into())));
-        (found, sound)
-    });
-    let (mut search, sound) = (found?, sound?);
-    progress(0.05);
-    let sound_bytes = sound.bytes;
-    let (choice, plan) = task.plan(&mut search, sound_bytes)?;
+    let packets = match &known {
+        Some(_) => Vec::new(),
+        None => packets::of(ffmpeg, &cut.path, task.video, (cut.from, cut.to), cancel)?,
+    };
+    // Most clips keep their size and rate, so they can be started before all is known.
+    if let (None, Some(start)) = (&known, hopeful(&task, &packets)) {
+        if let Some(done) = start_early(&task, start, &packets, to, progress)? {
+            return Ok(vec![done]);
+        }
+    }
+    let known = match known {
+        Some(known) => known,
+        None => {
+            let known = Arc::new(analysis::learn(ffmpeg, cut, info.clone(), false, cancel)?);
+            analysis::keep(known.clone());
+            known
+        }
+    };
+    let sound = task.sound_bytes(task.sound_rate());
+    let live = output.effort == Effort::Best && !known.exact;
+    let (choice, plan) = match live {
+        // Somebody with time gets the sizes that are close tried once more.
+        true => {
+            let places = measure::quick_places(cut.from, cut.to, known.keys(), 10);
+            let mut samples = task
+                .samples(Source::Places(cut.path.clone(), places))
+                .guided_by(&packets);
+            task.plan(&mut Search::new(&mut samples, task.range())?, sound)?
+        }
+        false => {
+            let mut meter = known.meter(cut);
+            task.plan(&mut Search::new(&mut meter, task.range())?, sound)?
+        }
+    };
     if plan.fits {
-        let mut steps = Steps::new(progress, 0.1, 1.0);
-        let mut again = |factor: f64| task.choose(&mut search, sound_bytes, factor);
-        let done = make(&task, cut, choice, sound, to, &mut steps, &mut again)?;
-        return Ok(vec![done]);
+        let mut steps = Steps::new(progress, 0.05, 1.0);
+        return Ok(vec![make_one(&task, &known, cut, choice, to, &mut steps)?]);
     }
     if !output.split {
         return Err(MediaError::CannotFit(plan));
     }
-    drop(sound);
     let parts = task.parts(&plan)?;
     // All parts get the same size, so that they belong together.
     let part = parts.iter().map(Cut::length).fold(0.0, f64::max);
     let sound = task.sound_bytes(task.sound_rate_for(part)) as f64 / cut.length() * part;
     let rate = budget::picture_rate(task.limit, part, task.top.fps(), sound as u64);
-    let choice = search.best(rate * task.gain())?;
-    let mut made = Vec::new();
+    let mut meter = known.meter(cut);
+    let choice = Search::new(&mut meter, task.range())?.best(rate * task.gain())?;
+    let mut made: Vec<Done> = Vec::new();
     for (index, part) in parts.iter().enumerate() {
         let share = |index: usize| 0.12 + 0.88 * index as f32 / parts.len() as f32;
         let mut steps = Steps::new(progress, share(index), share(index + 1));
         let to = numbered(to, index + 1);
-        let sound = task.sound(part, task.sound_rate_for(part.length()), &to)?;
-        // Parts that differ in size would look strange.
-        let mut again = |_| Ok(choice);
-        match make(&task, part, choice, sound, &to, &mut steps, &mut again) {
+        match make_one(&task, &known, part, choice, &to, &mut steps) {
             Ok(done) => made.push(done),
             Err(error) => {
                 // Half of the parts are of no use to anybody.
@@ -181,6 +234,247 @@ pub fn fit(
         }
     }
     Ok(made)
+}
+
+/// Makes one file in the chosen format, or in a smaller one if nothing else is possible.
+fn make_one(
+    task: &Task,
+    known: &Analysis,
+    cut: &Cut,
+    choice: Choice,
+    to: &Path,
+    steps: &mut Steps,
+) -> Result<Done> {
+    let way = task.ways_to(&task.look(&choice))[0];
+    if way.encoder.has_levels() {
+        match in_parts(task, known, cut, choice, to, steps) {
+            Ok(Some(done)) => return Ok(done),
+            // Then the next encoder has to do it.
+            Ok(None) | Err(MediaError::Other(_) | MediaError::Unsupported(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let sound = task.sound(cut, task.sound_rate_for(cut.length()), to, task.cancel)?;
+    make::make(task, cut, choice, sound, to, steps)
+}
+
+fn in_parts(
+    task: &Task,
+    known: &Analysis,
+    cut: &Cut,
+    mut choice: Choice,
+    to: &Path,
+    steps: &mut Steps,
+) -> Result<Option<Done>> {
+    let fps = task.video.fps;
+    let parts = packets::parts(known.keys(), cut.from, cut.to, fps);
+    let mut shares: Vec<f64> = parts
+        .iter()
+        .map(|part| {
+            known
+                .bytes(part.at, part.at + part.end - part.start)
+                .max(1.0)
+        })
+        .collect();
+    if !known.exact {
+        shares = packets::calmer(&shares, &parts);
+    }
+    let mut meter = known.meter(cut);
+    let search = Search::new(&mut meter, task.range())?;
+    for _ in 0..4 {
+        let look = task.look(&choice);
+        let usual = Trial {
+            lines: look.lines(),
+            half: choice.half,
+            level: USUAL - LEVEL_SHIFT,
+        };
+        let order = Order {
+            cut,
+            way: task.ways_to(&look)[0],
+            look,
+            guesses: divided(search.rate(&usual) / CARD_GAIN, cut.length(), &shares),
+            parts: &parts,
+        };
+        match parts::make::<()>(task, &order, None, to, &mut |at| steps.at(at))? {
+            Made::Done(mut done, level) => {
+                steps.finish();
+                done.quality = Some(quality_at(&choice, level) as f32);
+                return Ok(Some(done));
+            }
+            // Even its coarsest pictures take too much room. This happens with noise.
+            Made::TooLarge | Made::Stopped => {
+                choice = Choice {
+                    lines: (look.lines() * 3 / 5).max(2),
+                    half: task.range().halves,
+                    level: choice.level - 5.0,
+                    quality: choice.quality * 0.7,
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Spreads the bytes of a rate in kilobits per second.
+fn divided(rate: f64, length: f64, shares: &[f64]) -> Vec<f64> {
+    let all: f64 = shares.iter().sum();
+    let bytes = rate * 125.0 * length;
+    shares
+        .iter()
+        .map(|share| bytes * share / all.max(1e-6))
+        .collect()
+}
+
+/// What the choice looks like if the card ended at another level.
+fn quality_at(choice: &Choice, level: f64) -> f64 {
+    let wrong = level - LEVEL_SHIFT - choice.level;
+    search::moved(choice.quality, (-SLOPE * wrong).exp())
+}
+
+/// Coarser pictures than this can look better if they are smaller. Then all sizes are compared first.
+const SURE: f64 = 40.5;
+/// Kilobits per second of the pictures at the usual level, out of those of the recording: `exp(2.22) * rate^0.58` for
+/// 1080p60. That was right to a seventh for 13 recordings of games, which is enough to begin.
+const BEFORE: (f64, f64) = (2.22, 0.58);
+
+/// The level for the largest format, guessed without looking at a single picture.
+struct Start {
+    way: crate::video::Way,
+    level: f64,
+    /// Kilobits per second at the usual level.
+    rate: f64,
+}
+
+/// Whether the clip surely keeps its size and rate.
+fn hopeful(task: &Task, packets: &[Packet]) -> Option<Start> {
+    let way = *task.ways_to(&task.top).first()?;
+    if !way.encoder.has_levels() || task.output.effort == Effort::Best || packets.is_empty() {
+        return None;
+    }
+    let bytes: f64 = packets.iter().map(|packet| packet.bytes).sum();
+    let before = bytes * 0.008 / task.cut.length();
+    let look = task.top;
+    let size =
+        f64::from(look.width) * f64::from(look.height) * look.fps() / (1920.0 * 1080.0 * 60.0);
+    let rate = (BEFORE.0 + BEFORE.1 * (before / size).max(1.0).ln()).exp() * size;
+    let room = task
+        .room(task.sound_bytes(task.sound_rate()))
+        .min(task.ceiling());
+    let level = USUAL + (rate / room.max(1.0)).ln() / SLOPE;
+    (level <= SURE).then_some(Start { way, level, rate })
+}
+
+/// Encodes in the largest format while samples show whether that is right. `None` if it is not.
+fn start_early(
+    task: &Task,
+    start: Start,
+    packets: &[Packet],
+    to: &Path,
+    progress: &mut dyn FnMut(f32),
+) -> Result<Option<Done>> {
+    let (cut, fps) = (task.cut, task.video.fps);
+    let keys: Vec<f64> = packets.iter().filter(|it| it.key).map(|it| it.at).collect();
+    let sizes: Vec<_> = packets
+        .iter()
+        .map(|packet| (packet.at, packet.bytes))
+        .collect();
+    let parts = packets::parts(&keys, cut.from, cut.to, fps);
+    let shares = packets::calmer(&packets::shares(&sizes, &parts, fps), &parts);
+    let trial = Trial {
+        lines: task.top.lines(),
+        half: false,
+        level: start.level.clamp(pace::CLEAN, SURE) - LEVEL_SHIFT,
+    };
+    let count = match task.output.effort {
+        Effort::Fast => 5,
+        _ => 8,
+    };
+    let places = measure::quick_places(
+        cut.from,
+        cut.to,
+        &keys,
+        ((cut.length() / 3.0) as usize).clamp(2, count),
+    );
+    let find = |stop: &Cancel| {
+        let source = Source::Places(cut.path.clone(), places.clone());
+        let card = analysis::card(task.ffmpeg);
+        let samples = measure::Samples::new(task.ffmpeg, stop, task.video, source, task.top, card);
+        samples.guided_by(packets).glance(trial)
+    };
+    let room = task
+        .room(task.sound_bytes(task.sound_rate()))
+        .min(task.ceiling());
+    let mut quality = None;
+    let mut judge = |(reading, spans): (Reading, Vec<Span>)| {
+        let rate = reading.rate / CARD_GAIN * (SLOPE * (trial.level + LEVEL_SHIFT - USUAL)).exp();
+        let level = USUAL + (rate / room.max(1.0)).ln() / SLOPE;
+        let choice = Choice {
+            lines: trial.lines,
+            half: false,
+            quality: reading.score,
+            level: trial.level,
+        };
+        let expected = quality_at(&choice, level);
+        // Close to what the user accepts, all sizes have to be compared.
+        if level > SURE || expected < task.floor + 8.0 {
+            return None;
+        }
+        quality = Some(choice);
+        Some(refined(
+            &divided(rate, cut.length(), &shares),
+            &parts,
+            &spans,
+        ))
+    };
+    let order = Order {
+        cut,
+        way: start.way,
+        look: task.top,
+        guesses: divided(start.rate, cut.length(), &shares),
+        parts: &parts,
+    };
+    let news = News {
+        find: &find,
+        judge: &mut judge,
+    };
+    let mut report = |at: f64| progress(0.02 + 0.96 * at as f32);
+    match parts::make(task, &order, Some(news), to, &mut report) {
+        Ok(Made::Done(mut done, level)) => {
+            progress(1.0);
+            done.quality = quality
+                .map(|choice| quality_at(&choice, level) as f32)
+                .filter(|quality| quality.is_finite());
+            Ok(Some(done))
+        }
+        Ok(Made::Stopped | Made::TooLarge) => Ok(None),
+        Err(MediaError::Other(_) | MediaError::Unsupported(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Corrects the guess of each part by the samples that lie in it. One sample says only half of the truth.
+fn refined(guesses: &[f64], parts: &[packets::Part], spans: &[Span]) -> Vec<f64> {
+    if spans.is_empty() {
+        return guesses.to_vec();
+    }
+    let mean = spans.iter().map(|span| span.share.ln()).sum::<f64>() / spans.len() as f64;
+    let mut new: Vec<f64> = guesses
+        .iter()
+        .zip(parts)
+        .map(|(guess, part)| {
+            let range = part.at - 0.01..part.at + (part.end - part.start) - 0.01;
+            let own: Vec<f64> = spans
+                .iter()
+                .filter(|span| range.contains(&span.at))
+                .map(|span| span.share.ln() - mean)
+                .collect();
+            let count = own.len() as f64;
+            guess * (own.iter().sum::<f64>() / (count + 1.0)).exp()
+        })
+        .collect();
+    let factor = guesses.iter().sum::<f64>() / new.iter().sum::<f64>().max(1e-6);
+    new.iter_mut().for_each(|guess| *guess *= factor);
+    new
 }
 
 /// `clip.mp4` becomes `clip 2.mp4`.
@@ -221,7 +515,7 @@ pub struct Samples {
 /// Where to take samples from a video of this length, in seconds, and how long each one has to be. The editor
 /// renders these with [`Rate::Intermediate`](crate::Rate) for [`plan_samples`].
 pub fn sample_places(duration: f64) -> (Vec<f64>, f64) {
-    let places = measure::places(0.0, duration, Some(&[]));
+    let places = measure::places(0.0, duration, Some(&[]), measure::count(duration));
     (
         places.iter().map(|place| place.at).collect(),
         measure::LENGTH.min(duration),
@@ -243,15 +537,9 @@ pub fn plan_samples(
         info.sounds.push(Default::default());
     }
     let cut = Cut::whole(&samples.path, &info);
-    let output = Output {
-        target_mb: Some(target_mb),
-        codec: settings.codec,
-        effort: settings.effort,
-        ..Default::default()
-    };
+    let output = wanted(target_mb, settings);
     let task = Task::new(ffmpeg, &cut, &info, &output, settings, cancel)?;
-    let source = Source::Ready(samples.path.clone());
-    let mut meter = task.meter(source)?;
+    let mut meter = task.samples(Source::Ready(samples.path.clone()));
     let mut search = Search::new(&mut meter, task.range())?;
     let sound = task.sound_bytes(task.sound_rate());
     Ok(task.plan(&mut search, sound)?.1)
@@ -281,6 +569,15 @@ mod tests {
         ] {
             assert!(plan.get(name).is_some(), "{name}");
         }
+    }
+
+    #[test]
+    fn samples_correct_the_parts_they_lie_in() {
+        let parts = packets::parts(&[0.0, 4.0, 8.0], 0.0, 12.0, 60.0);
+        let span = |at, share| Span { at, share };
+        let new = refined(&[100.0; 3], &parts, &[span(0.0, 0.1), span(4.0, 0.4)]);
+        assert!(new[0] < 70.0 && new[1] > 130.0 && (new.iter().sum::<f64>() - 300.0).abs() < 1e-6);
+        assert_eq!(refined(&[1.0, 2.0, 3.0], &parts, &[]), [1.0, 2.0, 3.0]);
     }
 
     #[test]
