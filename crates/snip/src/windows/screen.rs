@@ -200,12 +200,18 @@ pub fn freeze<T>(
     let canvas = bitmap.canvas as usize;
     let (made, wide) = std::thread::scope(|threads| {
         // Asking takes a few milliseconds as well.
-        let wide = threads.spawn(wide::monitors);
+        let wide = threads.spawn(|| match wants_invented() {
+            true => Vec::new(),
+            false => wide::monitors(),
+        });
         let copied = threads.spawn(move || copy_screen(canvas as HDC, area));
         let made = meanwhile(area);
         copied.join().map_err(|_| io::ErrorKind::Other)??;
         Ok::<_, io::Error>((made?, wide.join().unwrap_or_default()))
     })?;
+    if wants_invented() {
+        invent(&mut bitmap);
+    }
     // The usual way shows the colors of an HDR screen far too bright.
     for monitor in wide {
         let place = monitor.area.moved(-area.left, -area.top);
@@ -221,7 +227,31 @@ pub fn freeze<T>(
     Ok((screen, made))
 }
 
+/// Whoever tries out a whole program with `SNAPCLUTCH_SOURCE=drawn` never gets a picture of the real screen. The recorder
+/// knows this too.
+fn wants_invented() -> bool {
+    std::env::var("SNAPCLUTCH_SOURCE").is_ok_and(|way| way == "drawn")
+}
+
+/// A pattern of large squares.
+fn invent(bitmap: &mut Bitmap) {
+    let width = bitmap.width as usize;
+    for (at, pixel) in bitmap.pixels_mut().iter_mut().enumerate() {
+        let (x, y) = (at % width, at / width);
+        let light = if (x / 80 + y / 80) % 2 == 0 { 40 } else { 0 };
+        *pixel = [
+            (x / 16 % 200) as u8 + light,
+            (y / 8 % 200) as u8 + light,
+            120 + light,
+            255,
+        ];
+    }
+}
+
 fn copy_screen(to: HDC, area: Rect) -> io::Result<()> {
+    if wants_invented() {
+        return Ok(());
+    }
     let (width, height) = (area.width(), area.height());
     unsafe {
         let screen = GetDC(null_mut());
@@ -244,16 +274,7 @@ fn copy_screen(to: HDC, area: Rect) -> io::Result<()> {
 pub fn invented(scale: f32) -> Screen {
     let area = Rect::new(0, 0, 1280, 720);
     let mut bitmap = Bitmap::new(area.width(), area.height()).unwrap();
-    for (at, pixel) in bitmap.pixels_mut().iter_mut().enumerate() {
-        let (x, y) = (at % 1280, at / 1280);
-        let light = if (x / 80 + y / 80) % 2 == 0 { 40 } else { 0 };
-        *pixel = [
-            (x / 6) as u8 + light,
-            (y / 4) as u8 + light,
-            120 + light,
-            255,
-        ];
-    }
+    invent(&mut bitmap);
     let monitor = Monitor {
         area,
         free: area,
