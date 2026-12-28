@@ -99,8 +99,11 @@ fn pictures_come_out() {
         "-f lavfi -i testsrc2=s=64x36:r=5:d=160 -g 20 -pix_fmt yuv420p",
         &hour,
     );
-    let long = strip(&ffmpeg, &hour, 160.0, 6, 72, &none).unwrap();
-    assert_eq!(size(&long, "long.jpg"), (768, 72));
+    // Whatever lies between the moments and the key frames before them.
+    for duration in [160.0, 156.0] {
+        let long = strip(&ffmpeg, &hour, duration, 6, 72, &none).unwrap();
+        assert_eq!(size(&long, "long.jpg"), (768, 72), "{duration}");
+    }
 
     let png = folder().join("shot.png");
     save_picture(&ffmpeg, &[90; 64 * 32 * 4], 64, 32, &png).unwrap();

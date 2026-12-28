@@ -71,7 +71,7 @@ pub fn strip(
             let at = duration * (f64::from(index) + 0.5) / f64::from(count);
             args.add("-an -sn -dn -threads 1 -skip_frame nokey -noaccurate_seek");
             args.input(path, at, None);
-            graph += &format!("[{index}:{stream}]trim=end_frame=1,{size}[p{index}];");
+            graph += &format!("[{index}:{stream}]trim=end_frame=1,setpts=0,{size}[p{index}];");
         }
         for index in 0..count {
             graph += &format!("[p{index}]");
