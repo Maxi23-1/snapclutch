@@ -78,8 +78,9 @@
     const timer = setTimeout(() => call("storage").then((now) => (storage = now)).catch(() => {}), 300);
     return () => clearTimeout(timer);
   });
-  const used = $derived(storage ? storage.clipsBytes + storage.trashBytes : 0);
   const limit = $derived(app.settings.storageLimit * 1024 ** 3);
+  /** The limit is only for the clips. */
+  const used = $derived(storage ? storage.clipsBytes + (limit ? 0 : storage.trashBytes) : 0);
   /** Of the limit if there is one, or of what this drive could still hold. */
   const share = $derived(storage ? used / (limit || used + storage.freeBytes) : 0);
 </script>
