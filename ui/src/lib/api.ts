@@ -10,7 +10,7 @@ export type Moment = number;
 export type Codec = "h264" | "hevc" | "av1";
 export type EncoderKind = "nvenc" | "amf" | "quickSync" | "videoToolbox" | "vaapi" | "vulkan" | "software";
 export type AudioRole = "game" | "mic" | "system" | "app";
-export type Target = { type: "primaryMonitor" } | { type: "monitor"; id: string } | { type: "window"; window: number; process: number };
+export type Target = { type: "primaryMonitor" } | { type: "monitor"; id: string } | { type: "window"; window: number; process: number } | { type: "region"; monitor: string; x: number; y: number; width: number; height: number };
 
 export interface AudioTrackConfig {
   role: AudioRole;
@@ -100,7 +100,7 @@ export interface GameProfile {
   events: string[];
 }
 
-export type Action = "clip" | "toggleRecording" | "pauseRecording" | "bookmark" | "screenshot" | "snip" | "toggleReplay" | "toggleMic" | "openWindow";
+export type Action = "clip" | "toggleRecording" | "pauseRecording" | "bookmark" | "screenshot" | "snip" | "snipVideo" | "toggleReplay" | "toggleMic" | "openWindow";
 export type Gesture = "tap" | "doubleTap" | "hold";
 /** `keys` are joined with `+` and can be several normal keys at once, such as `Ctrl+KeyA+KeyS` or `KeyQ+KeyE`. At most 4 besides the modifiers. */
 export interface Hotkey { action: Action; keys: string; gesture: Gesture; seconds: number | null }
@@ -413,7 +413,7 @@ export interface Recording {
   /** Why it is not, although it should be. */
   problem: AppError | null;
   game: { id: Id; name: string } | null;
-  target: "game" | "screen" | null;
+  target: "game" | "screen" | "region" | null;
   micMuted: boolean;
   stats: CaptureStats | null;
 }
@@ -471,7 +471,7 @@ export interface Commands {
   pause_recording: [{ paused: boolean }, void];
   add_marker: [{ label: string }, void];
   /** Opens the snipping tool over the whole screen, like its shortcut does. */
-  snip: [{}, void];
+  snip: [{ mode?: "photo" | "video" }, void];
   mute_mic: [{ muted: boolean }, void];
 
   update_clip: [{ id: Id; change: Partial<Pick<LibraryClip, "title" | "favorite" | "albums" | "game" | "markers">> }, LibraryClip];
