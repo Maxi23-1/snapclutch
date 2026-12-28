@@ -14,14 +14,17 @@ use crate::{
     size::{framed, output, Rect, SMALLEST},
     CaptureError,
 };
-use snapclutch_core::{CaptureConfig, Codec, EncoderKind};
+use snapclutch_core::{CaptureConfig, Codec, EncoderKind, Target};
 use snapclutch_replay::{Packet, StreamInfo, Time};
 use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
     mpsc::{Sender, SyncSender},
     Arc, Mutex,
 };
-use windows::Win32::Graphics::Direct3D11::{ID3D11Texture2D, D3D11_BOX};
+use windows::Win32::Graphics::{
+    Direct3D11::{ID3D11Texture2D, D3D11_BOX},
+    Dxgi::DXGI_ERROR_DEVICE_REMOVED,
+};
 
 const SECOND: Time = 1_000_000_000;
 /// Between attempts to get a lost source or graphics card back.
@@ -30,6 +33,8 @@ const RETRY: Time = SECOND / 2;
 const STILL: Time = SECOND / 25;
 /// A driver that is updated is gone for several seconds.
 const ATTEMPTS: u32 = 60;
+/// Seconds without an answer after which an encoder is given up.
+const STUCK: u32 = 5;
 
 /// What other threads want from this one.
 pub struct Orders {
@@ -207,6 +212,11 @@ struct Video {
     larger: Option<(u32, u32)>,
     retry: Time,
     attempts: u32,
+    /// How often in a row the monitor was not there.
+    missed: u32,
+    /// The encoder has delivered something since the last rare checks, and how many of them it was silent.
+    answered: bool,
+    silent: u32,
 }
 
 fn open_source(
@@ -270,6 +280,9 @@ impl Video {
             larger: None,
             retry: 0,
             attempts: 0,
+            missed: 0,
+            answered: false,
+            silent: 0,
         };
         video.open().map_err(other)?;
         Ok(video)
@@ -409,7 +422,9 @@ impl Video {
 
     fn collect(&mut self) -> Result<(), CaptureError> {
         let (sink, interval) = (&self.sink, self.pacer.interval());
+        let mut came = false;
         let result = self.machine.encoder.collect(&mut |picture| {
+            came = true;
             sink.push(Packet {
                 stream: 0,
                 pts: picture.pts,
@@ -419,6 +434,10 @@ impl Video {
                 data: picture.data,
             })
         });
+        if came {
+            self.answered = true;
+            self.attempts = 0;
+        }
         result.or_else(|error| self.broken(error))
     }
 
@@ -499,10 +518,7 @@ impl Video {
         match done {
             // An encoder that works while it is called never has anything pending.
             Ok(()) if self.machine.encoder.pending().is_none() => self.collect(),
-            Ok(()) => {
-                self.attempts = 0;
-                Ok(())
-            }
+            Ok(()) => Ok(()),
             Err(error) => self.broken(error),
         }
     }
@@ -528,11 +544,23 @@ impl Video {
             return Ok(());
         }
         self.checked = time;
-        if !self.found.exists()
-            || self.found.is_outdated()
-            || self.exclusive != self.found.is_exclusive()
-        {
-            self.find_again()?;
+        if self.source.is_some() {
+            if self.machine.device.is_lost() {
+                // Not every source says so by itself.
+                return self.lost(DXGI_ERROR_DEVICE_REMOVED.into());
+            }
+            if !self.found.exists()
+                || self.found.is_outdated()
+                || self.exclusive != self.found.is_exclusive()
+            {
+                self.find_again()?;
+            }
+        }
+        let is_silent = self.machine.encoder.pending().is_some() && !self.answered;
+        self.silent = if is_silent { self.silent + 1 } else { 0 };
+        self.answered = false;
+        if self.silent >= STUCK {
+            return self.broken(CaptureError::Other("the encoder does not answer".into()));
         }
         let still = self
             .last
@@ -547,9 +575,33 @@ impl Video {
 
     /// Looks for the target again and starts a new source for it.
     fn find_again(&mut self) -> Result<(), CaptureError> {
-        self.found = find(&self.config.target, self.config.encoder)?;
-        self.exclusive = self.found.is_exclusive();
+        if !self.find()? {
+            return Ok(());
+        }
         self.open().or_else(|error| self.lost(error))
+    }
+
+    /// False if a monitor is not there at the moment. Another resolution, HDR or a new driver take it away for a
+    /// while. A window never comes back.
+    fn find(&mut self) -> Result<bool, CaptureError> {
+        match find(&self.config.target, self.config.encoder) {
+            Ok(found) => {
+                self.exclusive = found.is_exclusive();
+                self.found = found;
+                self.missed = 0;
+                Ok(true)
+            }
+            Err(error) => {
+                (self.held, self.source) = (None, None);
+                self.retry = now() + RETRY;
+                self.missed += 1;
+                let is_window = matches!(self.config.target, Target::Window { .. });
+                if is_window || self.missed > ATTEMPTS {
+                    return Err(error);
+                }
+                Ok(false)
+            }
+        }
     }
 
     /// The source is gone. It is tried again until the target is gone too.
@@ -566,6 +618,7 @@ impl Video {
     /// The encoder is gone, usually together with the graphics card.
     fn broken(&mut self, error: CaptureError) -> Result<(), CaptureError> {
         self.is_broken = true;
+        self.silent = 0;
         (self.held, self.source) = (None, None);
         self.last = None;
         self.retry = now() + RETRY;
@@ -577,8 +630,9 @@ impl Video {
     }
 
     fn restore(&mut self) -> Result<(), CaptureError> {
-        self.found = find(&self.config.target, self.config.encoder)?;
-        self.exclusive = self.found.is_exclusive();
+        if !self.find()? {
+            return Ok(());
+        }
         if self.is_broken || self.machine.device.is_lost() {
             if let Err(error) = self.rebuild(self.found.size()) {
                 return self.broken(error);
