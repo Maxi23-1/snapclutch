@@ -45,6 +45,8 @@ export class Videos {
   #stills = new Map<Id, { texture: Texture | null; state: "coming" | "ready" | "failed" }>();
   #renderer: Renderer | null = null;
   #frame = 0;
+  /** Files that were moved or deleted: waiting for them is no use. */
+  #gone = new Set<Id>();
   /** Goes up with each lighter copy, so that the browser asks for it again. */
   #versions = new Map<Id, number>();
   /** Asks for another picture, because something has arrived. */
@@ -92,6 +94,7 @@ export class Videos {
       if (!video.getAttribute("src")) return;
       slot.failed = true;
       this.#changed();
+      this.#ask(slot.media, video.src);
     });
     if ("requestVideoFrameCallback" in video) {
       let id = 0;
@@ -106,6 +109,17 @@ export class Videos {
     this.#load(slot, media);
     this.#slots.push(slot);
     return slot;
+  }
+
+  /** A video element does not tell why it failed. */
+  async #ask(media: Id, url: string) {
+    const answer = await fetch(url, { headers: { Range: "bytes=0-0" } }).catch(() => null);
+    if (answer?.status === 404) this.#lose(media);
+  }
+
+  #lose(media: Id) {
+    this.#gone.add(media);
+    this.#changed();
   }
 
   #load(slot: Slot, media: Id) {
@@ -253,7 +267,10 @@ export class Videos {
           picture.close();
           this.#changed();
         })
-        .catch(() => (mine.state = "failed"));
+        .catch((why) => {
+          mine.state = "failed";
+          if (why === 404) this.#lose(media.id);
+        });
     }
     return known.texture && { texture: known.texture, natural: { pixels: [media.width || known.texture.w, media.height || known.texture.h] } };
   }
@@ -288,6 +305,7 @@ export class Videos {
 
   /** There is a lighter copy of a recording, or it can be played at last. */
   renew(media: Id) {
+    this.#gone.delete(media);
     this.#versions.set(media, (this.#versions.get(media) ?? 0) + 1);
     for (const slot of this.#slots) if (slot.media === media) this.#load(slot, media);
     this.#changed();
@@ -298,9 +316,15 @@ export class Videos {
     return this.#slots.some((slot) => slot.media === media && slot.failed) || this.#stills.get(media)?.state === "failed";
   }
 
+  /** It never will be, because the file is not there any more. */
+  isGone(media: Id): boolean {
+    return this.#gone.has(media);
+  }
+
   close() {
     for (const slot of this.#slots.splice(0)) this.#close(slot);
     this.#stills.clear();
+    this.#gone.clear();
     this.#rough = this.#renderer = null;
   }
 }

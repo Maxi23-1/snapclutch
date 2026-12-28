@@ -49,7 +49,7 @@
             onkeydown={(event) => (event.key === "Enter" || event.key === " ") && placeMedia(media)}
           >
             <span class="shot">
-              {#if media.kind === "audio"}<Icon name="music" size={24} />{:else}<img src={address(stripOf(media))} alt="" loading="lazy" />{/if}
+              {#if media.kind === "audio"}<Icon name="music" size={24} />{:else}<img src={address(stripOf(media))} alt="" loading="lazy" onerror={(event) => (event.currentTarget.hidden = true)} />{/if}
               {#if media.duration}<span class="time num">{clock(media.duration)}</span>{/if}
             </span>
             <span class="cut" dir="auto">{media.name}</span>

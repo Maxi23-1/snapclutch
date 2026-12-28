@@ -32,7 +32,7 @@ class Player {
   /** Goes up when a font has arrived, since texts then have another size. */
   #fonts = $state(0);
   /** Something on screen cannot be shown yet. */
-  missing = $state<string | null>(null);
+  missing = $state.raw<{ name: string; gone: boolean } | null>(null);
   #canvas: HTMLCanvasElement | null = null;
   #catalog: Catalog | null = null;
   #renderer: Renderer | null = null;
@@ -143,7 +143,7 @@ class Player {
     const wanted = editor.peek ?? editor.now;
     const at = wanted >= last && last > 0 ? last : wanted;
     const { media } = editor;
-    let missing: string | null = null;
+    let missing = null as typeof this.missing;
     this.#complete = this.#shown = true;
     const pictures: Pictures = (seen) => {
       if (seen.clip.content.type === "text") {
@@ -155,7 +155,7 @@ class Player {
       if (!source) return null;
       const picture = this.#videos.picture(seen, source, runs);
       this.#complete &&= !!picture;
-      if (!picture && this.#videos.isMissing(source.id)) missing = source.name;
+      if (!picture && this.#videos.isMissing(source.id)) missing = { name: source.name, gone: this.#videos.isGone(source.id) };
       if (picture) return picture;
       const rough = this.#videos.rough(seen, source);
       this.#shown &&= !!rough;
@@ -164,7 +164,7 @@ class Player {
     this.#videos.begin();
     renderer.draw(project, at, pictures, editor.typing);
     this.#videos.end(project, media, at, runs);
-    if (missing !== this.missing) this.missing = missing;
+    if (missing?.name !== this.missing?.name || missing?.gone !== this.missing?.gone) this.missing = missing;
     if (renderer.behind) this.paint();
   };
 

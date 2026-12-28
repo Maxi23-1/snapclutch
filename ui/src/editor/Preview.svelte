@@ -77,8 +77,10 @@
       <p class="over">{t("editor.noGraphics")}</p>
     {:else if player.lost}
       <p class="over"><span class="spin"><Icon name="reset" size={15} /></span>{t("editor.lostGraphics")}</p>
+    {:else if player.missing?.gone}
+      <p class="over"><Icon name="warning" size={15} />{player.missing.name}: {t("error.missing")}</p>
     {:else if player.missing}
-      <p class="over"><span class="spin"><Icon name="reset" size={15} /></span>{t("editor.notReady", { name: player.missing })}</p>
+      <p class="over"><span class="spin"><Icon name="reset" size={15} /></span>{t("editor.notReady", { name: player.missing.name })}</p>
     {/if}
   </div>
   <div class="bar">
