@@ -6,6 +6,7 @@ mod region;
 mod rescue;
 mod save;
 mod slow;
+mod state;
 
 pub use plan::{record_settings, Wish};
 pub use region::Video;
@@ -20,13 +21,11 @@ use crate::{
     window,
 };
 use plan::{Situation, Step};
-use region::Region;
 use serde::Serialize;
 use snapclutch_capture::{CaptureError, CaptureEvent, Recorder};
-use snapclutch_core::{AudioRole, CaptureStats, Marker, RecordMode};
+use snapclutch_core::{AudioRole, CaptureStats, Hardware, Marker, RecordMode};
+use state::{Full, State};
 use std::{
-    collections::HashSet,
-    path::PathBuf,
     sync::{
         mpsc::{channel, Receiver, RecvTimeoutError, Sender},
         Arc, Mutex,
@@ -54,8 +53,8 @@ const STEADY: Duration = Duration::from_secs(30);
 enum Message {
     /// Something changed. Look at it after this time, or later if more changes arrive.
     Look(Duration),
-    /// From the recorder of a session.
-    Event(u64, CaptureEvent),
+    /// From the recorder of a session, and when it happened.
+    Event(u64, CaptureEvent, Instant),
     Quit,
 }
 
@@ -64,29 +63,8 @@ pub struct Control {
     state: Mutex<State>,
     messages: Mutex<Option<Sender<Message>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
-}
-
-#[derive(Default)]
-struct State {
-    /// The user switched the replay on or off, against what the mode would do.
-    switch: Option<bool>,
-    muted: bool,
-    running: Option<Session>,
-    session: u64,
-    problem: Option<AppError>,
-    /// A full recording was asked for.
-    wants_full: bool,
-    /// When that was.
-    asked: Option<Instant>,
-    full: Option<Full>,
-    /// A part of the screen that is recorded next to all this.
-    region: Option<Region>,
-    /// Moments that the user or a game marked.
-    marks: Vec<(Instant, String)>,
-    /// Files that are being written, which are not clips yet.
-    unfinished: HashSet<PathBuf>,
-    /// Clips that are being written right now.
-    saves: usize,
+    /// Several threads look for a recording to rescue, and it must be found once.
+    rescuing: Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -94,15 +72,8 @@ struct Session {
     recorder: Arc<dyn Recorder>,
     wish: Wish,
     since: Instant,
-}
-
-/// A recording from start to end, next to the replay.
-#[derive(Clone)]
-struct Full {
-    path: PathBuf,
-    game: Option<Id>,
-    /// What was marked in it, by its place in the file.
-    marks: Vec<Marker>,
+    /// What the computer was like when it began. Automatic settings stay the same until the game ends.
+    hardware: Hardware,
 }
 
 /// `Recording` of the window.
@@ -110,11 +81,19 @@ struct Full {
 #[serde(rename_all = "camelCase")]
 pub struct RecordingInfo {
     active: bool,
+    /// The replay runs, or will by itself.
+    on: bool,
     problem: Option<AppError>,
     game: Option<GameName>,
     target: Option<&'static str>,
     mic_muted: bool,
     stats: Option<CaptureStats>,
+    /// Sounds that should be recorded and are not: `mic` or `sound`.
+    silent: Vec<&'static str>,
+    /// The clips folder did not work, so the last file is in another one.
+    elsewhere: bool,
+    /// Windows keeps keys that are pressed in this game from us.
+    keys_blocked: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -136,8 +115,7 @@ impl Control {
 
     /// Whether there is something that a clip can be saved from.
     pub fn has_replay(&self) -> bool {
-        self.session()
-            .is_some_and(|session| session.wish.has_replay())
+        lock(&self.state).source(None).is_some()
     }
 
     fn session(&self) -> Option<Session> {
@@ -193,6 +171,11 @@ impl App {
     }
 
     pub fn recording(&self) -> RecordingInfo {
+        let on = self.is_replay_on();
+        let keys_blocked = self
+            .games
+            .playing()
+            .is_some_and(|game| self.blocks_keys(&game));
         let state = lock(&self.recorder.state);
         let running = state.running.as_ref();
         let game = running
@@ -200,6 +183,7 @@ impl App {
             .or_else(|| self.games.playing().map(|game| (game.id, game.name)));
         RecordingInfo {
             active: running.is_some_and(|session| session.wish.has_replay()),
+            on,
             problem: state.problem.clone(),
             game: game.map(|(id, name)| GameName { id, name }),
             target: match running {
@@ -210,6 +194,9 @@ impl App {
             },
             mic_muted: state.muted,
             stats: state.stats(),
+            silent: state.silent_sounds(),
+            elsewhere: state.elsewhere,
+            keys_blocked,
         }
     }
 
@@ -234,6 +221,7 @@ impl App {
             state.switch = switch;
             state.problem = None;
         }
+        self.announce_recording();
         self.look_at_recording();
     }
 
@@ -370,39 +358,53 @@ impl App {
         };
         let result = if was_on {
             self.finish_full(false)
-        } else if self.recorder.is_running() {
-            self.begin_full()
         } else {
             Ok(())
         };
-        // Without a recorder there will be one now, and one that is not needed any more goes.
+        // This begins it, with a new recorder if there is none, and ends a recorder that is not needed any more.
         self.look_at_recording();
         result
     }
 
-    fn begin_full(&self) -> Result<()> {
+    /// Only on the recorder's thread, so that nobody else begins the same recording. Tells the user by itself how
+    /// that went.
+    fn begin_full(&self) {
         let Some(session) = self.recorder.session() else {
-            return Err(Kind::NothingRecorded.into());
+            return;
         };
         let begun = self.begin_file(&session);
-        {
-            let mut state = lock(&self.recorder.state);
-            state.wants_full = begun.is_ok();
-            state.full = Some(begun?);
+        let still_wanted = begun.map(|full| lock(&self.recorder.state).begin(full));
+        match still_wanted {
+            Ok(true) => {
+                self.note_first_picture();
+                self.give_notice(Notice::RecordingStarted);
+            }
+            // The key was pressed again while the disk was busy.
+            Ok(false) => {
+                if let Err(error) = self.finish_full(false) {
+                    eprintln!("could not finish the recording: {error:?}");
+                }
+            }
+            Err(error) => {
+                eprintln!("could not begin a recording: {error:?}");
+                lock(&self.recorder.state).wants_full = false;
+                self.give_notice(Notice::Failed);
+            }
         }
-        self.note_first_picture();
         self.announce_recording();
-        self.give_notice(Notice::RecordingStarted);
-        Ok(())
     }
 
     fn begin_file(&self, session: &Session) -> Result<Full> {
-        let path = self.new_clip_path(session.wish.game.as_ref(), "mp4")?;
-        if let Err(error) = session.recorder.start_recording(&path) {
-            self.path_is_finished(&path);
-            return Err(error.into());
-        }
         let game = session.wish.game.as_ref();
+        let begun = Instant::now();
+        let (path, elsewhere) = self.in_first_folder(|folder| {
+            let path = self.new_clip_path_in(folder, game, "mp4")?;
+            if let Err(error) = session.recorder.start_recording(&path) {
+                self.path_is_finished(&path);
+                return Err(error.into());
+            }
+            Ok(path)
+        })?;
         let title = self.title_for(game);
         let audio = &session.wish.config.audio;
         self.note_recording(&path, title, game.map(|(id, _)| id.clone()), audio);
@@ -410,6 +412,8 @@ impl App {
             path,
             game: game.map(|(id, _)| id.clone()),
             marks: Vec::new(),
+            begun,
+            elsewhere,
         })
     }
 
@@ -457,6 +461,7 @@ impl App {
         self.announce_recording();
         self.give_notice(match &result {
             Ok(_) if was_cut => Notice::RecordingCut,
+            Ok(_) if full.elsewhere => Notice::SavedElsewhere,
             Ok(clip) => Notice::RecordingSaved(clip.duration),
             Err(_) => Notice::Failed,
         });
@@ -469,7 +474,9 @@ impl App {
         let current = lock(&self.recorder.state).full.clone();
         if let Some(of) = current.and_then(|full| full.game) {
             if game.as_ref().is_none_or(|game| game.id != of) {
-                self.finish_full(false)?;
+                if let Err(error) = self.finish_full(false) {
+                    eprintln!("could not finish the recording: {error:?}");
+                }
             }
         }
         let (switch, wants_full, running) = {
@@ -478,25 +485,29 @@ impl App {
             (state.switch, state.wants_full, running)
         };
         let wish = self.wish(game.as_ref(), switch, wants_full);
+        // Not when the user switched the replay off, or wants it to be different.
+        let is_over = running.as_ref().is_some_and(|running| {
+            let of = running.game.as_ref().map(|(id, _)| id);
+            of != game.as_ref().map(|game| &game.id)
+        });
         match plan::step(running.as_ref(), wants_full, wish) {
             Step::Keep | Step::Later => {}
             Step::Stop => {
-                self.end_session();
+                self.end_session(is_over);
                 lock(&self.recorder.state).problem = None;
-                self.announce_recording();
             }
             Step::Start(wish) => {
-                self.end_session();
+                self.end_session(is_over);
                 self.start_session(wish)?;
-                self.announce_recording();
             }
         }
+        self.announce_recording();
         let is_missing = {
             let state = lock(&self.recorder.state);
             state.wants_full && state.full.is_none() && state.running.is_some()
         };
         if is_missing {
-            self.begin_full()?;
+            self.begin_full();
         }
         Ok(())
     }
@@ -506,28 +517,40 @@ impl App {
         let settings = self.settings();
         let profile = game.and_then(|game| self.games.profile(&game.id));
         let quality = record_settings(&settings, profile.as_ref()).quality;
+        let hardware = self.hardware();
+        // Unplugging a laptop or a disk that fills up must not empty the replay in the middle of a game.
+        let since_start = lock(&self.recorder.state).hardware_of(game.map(|game| &game.id));
+        let choice = self.recommended_for(since_start.as_ref().unwrap_or(&hardware), quality);
         plan::wish(&Situation {
             settings: &settings,
             game,
             profile: profile.as_ref(),
             switch,
             recording,
-            hardware: &self.hardware(),
-            choice: &self.recommended(quality),
+            hardware: &hardware,
+            choice: &choice,
             spill: self.paths.temporary(),
         })
     }
 
     fn start_session(&self, wish: Wish) -> Result<()> {
-        let session = {
+        let hardware = self.hardware();
+        let (session, before) = {
             let mut state = lock(&self.recorder.state);
             state.session += 1;
-            state.session
+            // A game needs the memory.
+            let before = state.last.take_if(|_| wish.game.is_some());
+            if state.last.is_none() {
+                state.marks.clear();
+            }
+            (state.session, before)
         };
+        drop(before);
         let handle = self.handle.clone();
         let on_event = move |event| {
             app::with(&handle, |app| {
-                app.recorder.send(Message::Event(session, event))
+                app.recorder
+                    .send(Message::Event(session, event, Instant::now()))
             });
         };
         let begun = Instant::now();
@@ -536,11 +559,11 @@ impl App {
         let muted = {
             let mut state = lock(&self.recorder.state);
             state.problem = None;
-            state.marks.clear();
             state.running = Some(Session {
                 recorder: Arc::from(recorder),
                 wish,
                 since: Instant::now(),
+                hardware,
             });
             state.muted
         };
@@ -552,8 +575,8 @@ impl App {
         Ok(())
     }
 
-    /// Gives back everything the recorder holds.
-    fn end_session(&self) {
+    /// Gives back what the recorder holds, except for a replay that is `kept` for a while.
+    fn end_session(&self, kept: bool) {
         // One that was asked for and has not begun is what the next recorder is for.
         let has_begun = lock(&self.recorder.state).full.is_some();
         if has_begun {
@@ -561,32 +584,109 @@ impl App {
                 eprintln!("could not finish the recording: {error:?}");
             }
         }
-        let ended = lock(&self.recorder.state).running.take();
-        let had_one = ended.is_some();
-        drop(ended);
-        #[cfg(windows)]
-        if had_one && !window::is_open(&self.handle) {
-            window::trim_memory();
+        let ended = lock(&self.recorder.state).end(kept);
+        if let Some(session) = ended {
+            session.recorder.end_capture();
+            drop(session);
+            self.trim_memory();
         }
-        #[cfg(not(windows))]
-        let _ = had_one;
     }
 
-    /// Returns whether to try again.
-    fn note_trouble(&self, error: AppError) -> bool {
+    fn trim_memory(&self) {
+        #[cfg(windows)]
+        if !window::is_open(&self.handle) {
+            window::trim_memory();
+        }
+    }
+
+    /// What nobody asks for: forgets the replay of a game that is over, and says that a sound is missing.
+    fn do_chores(&self) {
+        let (outdated, news) = {
+            let mut state = lock(&self.recorder.state);
+            (state.take_outdated(), state.news_of_silence())
+        };
+        if outdated.is_some() {
+            drop(outdated);
+            self.trim_memory();
+            self.refresh_tray();
+        }
+        if let Some(notice) = news {
+            self.give_notice(notice);
+        }
+    }
+
+    /// Returns whether to try again. Tells the user when that is over.
+    fn note_trouble(&self, error: AppError, has_tries: bool) -> bool {
         let may_pass = !matches!(
             error.kind,
             Kind::NotAllowed | Kind::NoEncoder | Kind::Missing | Kind::Unsupported
         );
         eprintln!("recorder: {error:?}");
+        let again = may_pass && has_tries;
         // A window that is just being replaced is no reason to worry anybody.
         let is_gone = error.kind == Kind::NotFound;
-        {
+        let was_asked = {
             let mut state = lock(&self.recorder.state);
             state.problem = (!is_gone).then_some(error);
-        }
+            state.give_up_recording()
+        };
         self.announce_recording();
-        may_pass
+        if was_asked {
+            self.give_notice(Notice::Failed);
+        } else if !again && !is_gone {
+            self.give_notice(Notice::ReplayEnded);
+        }
+        again
+    }
+
+    /// Returns what keeps the recorder from going on.
+    fn recorder_event(&self, session: u64, event: CaptureEvent, at: Instant) -> Option<AppError> {
+        let is_current = {
+            let state = lock(&self.recorder.state);
+            state.session == session && state.running.is_some()
+        };
+        if !is_current {
+            return None;
+        }
+        match event {
+            CaptureEvent::Warning(what) => {
+                eprintln!("recorder: {what}");
+                None
+            }
+            CaptureEvent::Sound {
+                role,
+                name,
+                problem,
+            } => {
+                eprintln!("sound of {name}: {}", problem.as_deref().unwrap_or("fine"));
+                lock(&self.recorder.state).sound_changed(role, name, problem.is_some());
+                self.announce_recording();
+                None
+            }
+            CaptureEvent::RecordingEnded(why) => {
+                eprintln!("the recording ended: {why}");
+                let is_meant = {
+                    let state = lock(&self.recorder.state);
+                    // It may be about the one before.
+                    state.full.as_ref().is_some_and(|full| full.begun <= at)
+                };
+                if is_meant {
+                    // Keeping it may fail as well while the disk is full. Then the next look at the folder does it.
+                    if let Err(error) = self.finish_full(true) {
+                        eprintln!("could not keep it: {error:?}");
+                    }
+                    self.look_at_recording();
+                }
+                None
+            }
+            CaptureEvent::Stopped(error) => {
+                self.end_session(true);
+                Some(match error {
+                    CaptureError::TargetGone => Kind::NotFound.into(),
+                    error => AppError::from(error),
+                })
+            }
+        }
     }
 }
 
@@ -594,9 +694,10 @@ fn serve(handle: &AppHandle, inbox: &Receiver<Message>) {
     let mut due: Option<Instant> = None;
     let mut failures = 0;
     loop {
-        let message = match due {
+        let chore = app::with(handle, |app| lock(&app.recorder.state).next_chore());
+        let message = match due.into_iter().chain(chore).min() {
             None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            Some(due) => inbox.recv_timeout(due.saturating_duration_since(Instant::now())),
+            Some(next) => inbox.recv_timeout(next.saturating_duration_since(Instant::now())),
         };
         let trouble = match message {
             Ok(Message::Look(delay)) => {
@@ -604,51 +705,33 @@ fn serve(handle: &AppHandle, inbox: &Receiver<Message>) {
                 failures = 0;
                 continue;
             }
-            Ok(Message::Event(session, event)) => app::with(handle, |app| {
-                let state = lock(&app.recorder.state);
-                let is_current = state.session == session && state.running.is_some();
-                let was_steady = state
-                    .running
-                    .as_ref()
-                    .is_some_and(|session| session.since.elapsed() > STEADY);
-                drop(state);
-                match event {
-                    _ if !is_current => None,
-                    CaptureEvent::Warning(what) => {
-                        eprintln!("recorder: {what}");
-                        None
-                    }
-                    CaptureEvent::RecordingEnded(why) => {
-                        eprintln!("the recording ended: {why}");
-                        // Keeping it may fail as well while the disk is full. Then the next look at the folder does it.
-                        let kept = app.finish_full(true);
-                        app.look_at_recording();
-                        kept.err()
-                    }
-                    CaptureEvent::Stopped(error) => {
-                        if was_steady {
-                            failures = 0;
-                        }
-                        app.end_session();
-                        Some(match error {
-                            CaptureError::TargetGone => Kind::NotFound.into(),
-                            error => AppError::from(error),
-                        })
-                    }
+            Ok(Message::Event(session, event, at)) => app::with(handle, |app| {
+                let since = app.recorder.session().map(|session| session.since);
+                if since.is_some_and(|since| since.elapsed() > STEADY) {
+                    failures = 0;
                 }
+                app.recorder_event(session, event, at)
             }),
             Err(RecvTimeoutError::Timeout) => {
+                app::with(handle, App::do_chores);
+                if due.is_none_or(|due| Instant::now() < due) {
+                    continue;
+                }
                 due = None;
                 app::with(handle, App::reconcile).err()
             }
             Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => {
-                app::with(handle, App::end_session);
+                app::with(handle, |app| {
+                    app.end_session(false);
+                    let last = lock(&app.recorder.state).last.take();
+                    drop(last);
+                });
                 return;
             }
         };
         if let Some(error) = trouble {
-            let again = app::with(handle, |app| app.note_trouble(error));
-            if again && failures < RETRIES.len() {
+            let has_tries = failures < RETRIES.len();
+            if app::with(handle, |app| app.note_trouble(error, has_tries)) {
                 due = Some(Instant::now() + RETRIES[failures]);
                 failures += 1;
             }

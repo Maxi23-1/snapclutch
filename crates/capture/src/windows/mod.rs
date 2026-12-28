@@ -14,7 +14,7 @@ mod video;
 
 pub use hardware::{hardware, test_encoders};
 
-use crate::{sink::Sink, CaptureError, OnEvent, Recorder, Saved};
+use crate::{sink::Sink, CaptureError, OnEvent, Recorder, Saved, Snapshot};
 use snapclutch_core::{AudioRole, CaptureConfig, CaptureStats};
 use std::{
     path::Path,
@@ -32,7 +32,7 @@ struct WindowsRecorder {
     sink: Arc<Sink>,
     video: Arc<video::Orders>,
     sound: Arc<sound::Orders>,
-    threads: Vec<JoinHandle<()>>,
+    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 fn failed(error: impl std::fmt::Display) -> CaptureError {
@@ -48,11 +48,11 @@ pub fn start(config: CaptureConfig, on_event: OnEvent) -> Result<Box<dyn Recorde
     });
     let sound = Arc::new(sound::Orders::new().map_err(other)?);
     // From here on every way out stops the threads.
-    let mut recorder = WindowsRecorder {
+    let recorder = WindowsRecorder {
         sink: sink.clone(),
         video: video.clone(),
         sound: sound.clone(),
-        threads: Vec::new(),
+        threads: Mutex::default(),
     };
 
     let (ready, video_started) = sync_channel(1);
@@ -79,24 +79,30 @@ pub fn start(config: CaptureConfig, on_event: OnEvent) -> Result<Box<dyn Recorde
 }
 
 impl WindowsRecorder {
-    fn spawn(
-        &mut self,
-        name: &str,
-        work: impl FnOnce() + Send + 'static,
-    ) -> Result<(), CaptureError> {
+    fn spawn(&self, name: &str, work: impl FnOnce() + Send + 'static) -> Result<(), CaptureError> {
         let thread = std::thread::Builder::new()
             .name(name.into())
             .spawn(work)
             .map_err(failed)?;
-        self.threads.push(thread);
+        self.threads.lock().unwrap().push(thread);
         Ok(())
     }
 }
 
 impl Recorder for WindowsRecorder {
-    fn save_replay(&self, seconds: Option<f32>, path: &Path) -> Result<Saved, CaptureError> {
+    fn snapshot(&self, seconds: Option<f32>) -> Result<Snapshot, CaptureError> {
         self.sound.catch_up();
-        self.sink.save_replay(seconds, path)
+        self.sink.snapshot(seconds)
+    }
+
+    fn end_capture(&self) {
+        self.video.stop.store(true, Relaxed);
+        self.sound.stop.store(true, Relaxed);
+        self.video.wake.set();
+        self.sound.wake.set();
+        for thread in self.threads.lock().unwrap().drain(..) {
+            let _ = thread.join();
+        }
     }
 
     fn start_recording(&self, path: &Path) -> Result<(), CaptureError> {
@@ -144,12 +150,6 @@ impl Recorder for WindowsRecorder {
 
 impl Drop for WindowsRecorder {
     fn drop(&mut self) {
-        self.video.stop.store(true, Relaxed);
-        self.sound.stop.store(true, Relaxed);
-        self.video.wake.set();
-        self.sound.wake.set();
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
-        }
+        self.end_capture();
     }
 }

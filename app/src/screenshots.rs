@@ -6,6 +6,7 @@ use crate::{
     app::{self, App},
     clock::Clock,
     error::{AppError, Kind, Result},
+    games::Playing,
     notice::{color, length, Notice},
     record::Video,
     share, timing,
@@ -73,7 +74,7 @@ impl App {
             Ok::<_, AppError>(Taken { snip, png, game })
         };
         let records = self.recorder.is_running();
-        if records && (cfg!(not(windows)) || snapclutch_snip::is_special_screen()) {
+        if records && (snapclutch_snip::is_special_screen() || self.is_hidden_game(game.as_ref())) {
             // The recorder already sees what the screen hides from everybody else.
             match from_recorder(name.clone()) {
                 Ok(taken) => return Ok(taken),
@@ -96,6 +97,18 @@ impl App {
             png,
             game: name,
         })
+    }
+
+    /// Whether the recorder sees the game and the screen does not show it, or cannot be asked.
+    #[cfg(windows)]
+    fn is_hidden_game(&self, game: Option<&Playing>) -> bool {
+        let game = game.filter(|_| !self.settings().prefer_screen);
+        game.is_some_and(|game| snapclutch_snip::is_covered(game.front.window))
+    }
+
+    #[cfg(not(windows))]
+    fn is_hidden_game(&self, _: Option<&Playing>) -> bool {
+        true
     }
 
     fn snip_look(&self) -> Look {

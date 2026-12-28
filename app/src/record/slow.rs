@@ -5,12 +5,15 @@ use crate::{
     app::{self, App},
     error::Result,
     jobs::JobKind,
-    util::{aside, Id},
+    util::{aside, lock, Id},
 };
 use snapclutch_core::{CaptureStats, Clip};
 use std::{
     path::{Path, PathBuf},
-    sync::mpsc::{channel, RecvTimeoutError, Sender},
+    sync::{
+        mpsc::{channel, RecvTimeoutError, Sender},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -37,12 +40,20 @@ fn unfinished(path: &Path) -> PathBuf {
 }
 
 /// Follows one save. Tell it how that ended.
-pub struct Watch(Sender<Result<Id>>);
+pub struct Watch {
+    news: Sender<Result<Id>>,
+    /// What is written right now. Nothing yet while a disk wakes up.
+    file: Arc<Mutex<Option<PathBuf>>>,
+}
 
 impl Watch {
+    pub fn writes_to(&self, path: &Path) {
+        *lock(&self.file) = Some(unfinished(path));
+    }
+
     pub fn ended(self, result: &Result<Clip>) {
         // Nobody listens any more if it was quick.
-        let _ = self.0.send(
+        let _ = self.news.send(
             result
                 .as_ref()
                 .map(|clip| clip.id.clone())
@@ -54,13 +65,13 @@ impl Watch {
 impl App {
     pub(super) fn watch_save(
         &self,
-        path: &Path,
         stats: &CaptureStats,
         seconds: Option<u32>,
         title: String,
     ) -> Watch {
         let (ended, news) = channel();
-        let (handle, file) = (self.handle.clone(), unfinished(path));
+        let file = Arc::new(Mutex::new(None::<PathBuf>));
+        let (handle, own_file) = (self.handle.clone(), file.clone());
         let size = expected(stats, seconds).max(1);
         aside("long save", move || {
             if news.recv_timeout(SHOW_AFTER) != Err(RecvTimeoutError::Timeout) {
@@ -71,7 +82,9 @@ impl App {
                 loop {
                     match news.recv_timeout(LOOK_EVERY) {
                         Err(RecvTimeoutError::Timeout) => {
-                            let written = std::fs::metadata(&file).map_or(0, |file| file.len());
+                            let file = lock(&own_file).clone();
+                            let file = file.and_then(|file| std::fs::metadata(file).ok());
+                            let written = file.map_or(0, |file| file.len());
                             // The guess may be a little low.
                             job.progress((written as f32 / size as f32).min(0.98));
                         }
@@ -83,7 +96,7 @@ impl App {
                 }
             });
         });
-        Watch(ended)
+        Watch { news: ended, file }
     }
 }
 

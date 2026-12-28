@@ -43,6 +43,11 @@
   "delete": "حذف",
   "close": "إغلاق",
   "screen": "الشاشة",
+  "savedElsewhere": "تعذّر استخدام مجلد المقاطع، تم الحفظ في مجلد آخر",
+  "micSilent": "لا يتم تسجيل الميكروفون",
+  "soundSilent": "لا يتم تسجيل بعض الأصوات",
+  "replayEnded": "توقفت الإعادة",
+  "keysBlocked": "في هذه اللعبة لا تصل المفاتيح إلى Snapclutch",
   "unwritable": "لا يستطيع Snapclutch حفظ أي شيء هنا:",
   "moveIt": "انقل مجلد Snapclutch إلى مكان آخر، مثل سطح المكتب، ثم افتحه مرة أخرى.",
   "needsWebview": "يحتاج Snapclutch إلى WebView2، وهو جزء مجاني من Windows غير موجود على هذا الحاسوب. اضغط «موافق» لتنزيله من Microsoft، ثم افتح Snapclutch مرة أخرى."

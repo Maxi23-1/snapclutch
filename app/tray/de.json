@@ -43,6 +43,11 @@
   "delete": "Löschen",
   "close": "Schließen",
   "screen": "Bildschirm",
+  "savedElsewhere": "Der Clip-Ordner ging nicht, in einem anderen gespeichert",
+  "micSilent": "Dein Mikrofon wird nicht aufgenommen",
+  "soundSilent": "Ein Teil des Tons wird nicht aufgenommen",
+  "replayEnded": "Die Wiederholung wurde beendet",
+  "keysBlocked": "In diesem Spiel kommen Tasten nicht bei Snapclutch an",
   "unwritable": "Snapclutch kann hier nichts speichern:",
   "moveIt": "Verschieb den Snapclutch-Ordner an einen anderen Ort, zum Beispiel auf den Desktop, und öffne ihn dann erneut.",
   "needsWebview": "Snapclutch braucht WebView2, einen kostenlosen Teil von Windows, der auf diesem Computer fehlt. Drück OK, um ihn bei Microsoft zu holen, und öffne dann Snapclutch erneut."

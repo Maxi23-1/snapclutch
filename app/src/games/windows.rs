@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     ptr::null_mut,
     sync::mpsc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::AppHandle;
 use windows_sys::{
@@ -15,6 +15,7 @@ use windows_sys::{
     Win32::{
         Foundation::{
             CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, RECT, WAIT_OBJECT_0,
+            WAIT_TIMEOUT,
         },
         Graphics::{
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
@@ -23,14 +24,16 @@ use windows_sys::{
                 MONITOR_DEFAULTTONEAREST,
             },
         },
+        Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY},
         System::{
             Diagnostics::ToolHelp::{
                 CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, MODULEENTRY32W,
                 TH32CS_SNAPMODULE,
             },
             Threading::{
-                GetCurrentProcessId, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
-                INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+                GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId, OpenProcess,
+                OpenProcessToken, QueryFullProcessImageNameW, WaitForSingleObject, INFINITE,
+                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
             },
         },
         UI::{
@@ -58,6 +61,8 @@ const AGAIN: [Duration; 4] = [
 ];
 /// How often a game is looked for whose end the system does not tell us.
 const STILL_THERE: Duration = Duration::from_secs(5);
+/// Who looks at another game for less than this comes back to the first.
+const VISIT: Duration = Duration::from_secs(10);
 /// Smallest window that anybody would play in, in pixels.
 const PLAYABLE: (i32, i32) = (800, 500);
 
@@ -120,6 +125,60 @@ struct Running {
     process: Option<Handle>,
 }
 
+impl Running {
+    /// Whether another window of the same game is the one to record now. Launchers give way to the game at once, but
+    /// the game does not give way to its own windows for settings and mods.
+    unsafe fn gives_way_to(&self, front: &Front) -> bool {
+        let own = self.front.window as HWND;
+        let is_there = IsWindow(own) != 0 && IsWindowVisible(own) != 0 && IsIconic(own) == 0;
+        !is_there
+            || shows_more(
+                (front.cover, area(front.window as HWND)),
+                (place(own).1, area(own)),
+            )
+    }
+
+    /// Whether its program still runs, as far as we know.
+    unsafe fn goes_on(&self) -> bool {
+        match &self.process {
+            Some(process) => WaitForSingleObject(process.0, 0) == WAIT_TIMEOUT,
+            None => IsWindow(self.front.window as HWND) != 0,
+        }
+    }
+}
+
+/// Compares what two windows cover, and their pixels.
+fn shows_more(new: (Cover, i64), old: (Cover, i64)) -> bool {
+    let rank = |cover| match cover {
+        Cover::Small => 0,
+        Cover::Large => 1,
+        Cover::Full => 2,
+    };
+    (rank(new.0), new.1) > (rank(old.0), old.1)
+}
+
+unsafe fn area(window: HWND) -> i64 {
+    let mut bounds: RECT = std::mem::zeroed();
+    GetWindowRect(window, &mut bounds);
+    i64::from(bounds.right - bounds.left) * i64::from(bounds.bottom - bounds.top)
+}
+
+/// Another window in front of a game that still runs, by its number. A look at it must not cost the replay of the first.
+#[derive(Default)]
+struct Visitor(Option<(u64, Instant)>);
+
+impl Visitor {
+    /// How long until `window` is the one that is played in. `None` if it is already.
+    fn wait(&mut self, window: u64, now: Instant) -> Option<Duration> {
+        let since = match self.0 {
+            Some((known, since)) if known == window => since,
+            _ => self.0.insert((window, now)).1,
+        };
+        let left = VISIT.saturating_sub(now.saturating_duration_since(since));
+        (!left.is_zero()).then_some(left)
+    }
+}
+
 struct Handle(HANDLE);
 
 impl Handle {
@@ -139,6 +198,8 @@ unsafe fn watch(handle: &AppHandle) {
     let mut running: Option<Running> = None;
     // Which look at an undecided program comes next.
     let mut looks: Option<usize> = None;
+    let mut visitor = Visitor::default();
+    let mut visit: Option<Duration> = None;
     loop {
         let process = running.as_ref().and_then(|game| game.process.as_ref());
         let handles: Vec<HANDLE> = process.map(|process| process.0).into_iter().collect();
@@ -148,6 +209,7 @@ unsafe fn watch(handle: &AppHandle) {
             None if is_blind => STILL_THERE.as_millis() as u32,
             None => INFINITE,
         };
+        let wait = visit.map_or(wait, |left| wait.min(left.as_millis() as u32 + 1));
         let count = handles.len() as u32;
         let woken = MsgWaitForMultipleObjects(count, handles.as_ptr(), 0, wait, QS_ALLINPUT);
         let mut look = false;
@@ -175,7 +237,7 @@ unsafe fn watch(handle: &AppHandle) {
                 running = None;
                 app::with(handle, |app| app.game_ended());
             }
-            look = looks.is_some();
+            look = looks.is_some() || visit.is_some();
         }
         if again {
             look = true;
@@ -193,13 +255,12 @@ unsafe fn watch(handle: &AppHandle) {
             continue;
         }
         let next = looks.map_or(0, |look| look + 1);
-        looks = None;
-        let Some(front) = front(GetForegroundWindow()) else {
+        (looks, visit) = (None, None);
+        let front = front(GetForegroundWindow());
+        let Some(front) = front.filter(|front| front.process != GetCurrentProcessId()) else {
+            visitor = Visitor::default();
             continue;
         };
-        if front.process == GetCurrentProcessId() {
-            continue;
-        }
         let (verdict, is_new) = app::with(handle, |app| {
             let verdict = app.judge(&front, &System);
             let is_new = running.as_ref().is_none_or(|game| {
@@ -209,11 +270,23 @@ unsafe fn watch(handle: &AppHandle) {
         });
         match verdict {
             Verdict::Game { id, name } => {
-                // The small windows of a game that runs are messages and settings.
-                let is_same = running
-                    .as_ref()
-                    .is_some_and(|game| game.front.process == front.process);
-                if is_new && !(is_same && front.cover == Cover::Small) {
+                let other = running.as_ref().filter(|_| is_new);
+                let stays = other.is_some_and(|game| {
+                    let is_same = game.front.process == front.process;
+                    if is_same && front.cover == Cover::Small {
+                        return true;
+                    }
+                    let gives_way = if is_same {
+                        game.gives_way_to(&front)
+                    } else {
+                        !game.goes_on()
+                    };
+                    if !gives_way {
+                        visit = visitor.wait(front.window, Instant::now());
+                    }
+                    visit.is_some()
+                });
+                if is_new && !stays {
                     let process = Handle::open(front.process, PROCESS_SYNCHRONIZE);
                     app::with(handle, |app| app.game_in_front(id, name, &front));
                     running = Some(Running { front, process });
@@ -222,7 +295,35 @@ unsafe fn watch(handle: &AppHandle) {
             Verdict::NotYet => looks = (next < AGAIN.len()).then_some(next),
             Verdict::Never => {}
         }
+        if visit.is_none() {
+            visitor = Visitor::default();
+        }
     }
+}
+
+/// Up to the first zero. Behind it can be anything.
+fn text(letters: &[u16]) -> String {
+    let end = letters.iter().position(|letter| *letter == 0);
+    String::from_utf16_lossy(&letters[..end.unwrap_or(letters.len())])
+}
+
+/// Whether a program runs as administrator while we do not. False if the system does not say.
+unsafe fn has_more_rights(process: u32) -> bool {
+    let is_elevated = |process: HANDLE| {
+        let mut token = null_mut();
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+            return None;
+        }
+        let token = Handle(token);
+        let mut found = TOKEN_ELEVATION { TokenIsElevated: 0 };
+        let size = size_of::<TOKEN_ELEVATION>() as u32;
+        let into = &mut found as *mut _ as *mut _;
+        let known = GetTokenInformation(token.0, TokenElevation, into, size, &mut 0) != 0;
+        known.then_some(found.TokenIsElevated != 0)
+    };
+    let theirs = Handle::open(process, PROCESS_QUERY_LIMITED_INFORMATION)
+        .and_then(|process| is_elevated(process.0));
+    theirs == Some(true) && is_elevated(GetCurrentProcess()) == Some(false)
 }
 
 unsafe fn process_of(window: HWND) -> u32 {
@@ -264,6 +365,7 @@ unsafe fn front(window: HWND) -> Option<Front> {
     }
     let (monitor, cover) = place(window);
     Some(Front {
+        is_elevated: has_more_rights(process),
         process,
         window: window as u64,
         path,
@@ -294,10 +396,8 @@ unsafe fn place(window: HWND) -> (String, Cover) {
     info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
     let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
     GetMonitorInfoW(monitor, &mut info as *mut _ as *mut MONITORINFO);
-    let name = info.szDevice;
-    let length = name.iter().position(|c| *c == 0).unwrap_or(name.len());
     // The recorder knows it by another name.
-    let name = snapclutch_snip::monitor_id(&String::from_utf16_lossy(&name[..length]));
+    let name = snapclutch_snip::monitor_id(&text(&info.szDevice));
     let mut bounds: RECT = std::mem::zeroed();
     if IsIconic(window) != 0 || GetWindowRect(window, &mut bounds) == 0 {
         return (name, Cover::Small);
@@ -344,8 +444,7 @@ impl Clues for System {
             entry.dwSize = size_of::<MODULEENTRY32W>() as u32;
             let mut more = Module32FirstW(modules.0, &mut entry) != 0;
             while more {
-                let name = String::from_utf16_lossy(&entry.szModule).to_lowercase();
-                if LIBRARIES.contains(&name.trim_end_matches('\0')) {
+                if LIBRARIES.contains(&text(&entry.szModule).to_lowercase().as_str()) {
                     return true;
                 }
                 more = Module32NextW(modules.0, &mut entry) != 0;
@@ -413,7 +512,40 @@ mod tests {
     }
 
     #[test]
+    fn a_game_does_not_give_way_to_its_smaller_windows() {
+        let (full, large) = (Cover::Full, Cover::Large);
+        // From the launcher to the game, in a window or not.
+        assert!(shows_more((large, 1600 * 900), (large, 1280 * 720)));
+        assert!(shows_more((full, 1280 * 720), (large, 1600 * 900)));
+        assert!(shows_more((large, 1280 * 720), (Cover::Small, 700 * 400)));
+        // Settings of a mod, and messages.
+        assert!(!shows_more((large, 1280 * 720), (full, 1920 * 1080)));
+        assert!(!shows_more((large, 900 * 600), (large, 1280 * 720)));
+    }
+
+    #[test]
+    fn a_short_look_at_another_game_changes_nothing() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut visitor = Visitor::default();
+        assert_eq!(visitor.wait(7, start), Some(VISIT));
+        assert_eq!(visitor.wait(7, after(4)), Some(Duration::from_secs(6)));
+        // A third one starts from the beginning.
+        assert_eq!(visitor.wait(8, after(9)), Some(VISIT));
+        assert_eq!(visitor.wait(8, after(19)), None);
+    }
+
+    #[test]
+    fn text_ends_at_the_first_zero() {
+        let letters: Vec<u16> = "d3d11.dll\0rest.dll\0".encode_utf16().collect();
+        assert_eq!(text(&letters), "d3d11.dll");
+        assert_eq!(text(&letters[..9]), "d3d11.dll");
+    }
+
+    #[test]
     fn finds_out_about_itself() {
+        // Nobody has more rights than they have.
+        assert!(!unsafe { has_more_rights(std::process::id()) });
         let own = std::process::id();
         assert_eq!(path_of(own), std::env::current_exe().ok());
         let front = Front {

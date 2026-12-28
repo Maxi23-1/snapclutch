@@ -117,9 +117,9 @@ impl Sounds {
         let time = now();
         self.bell.ring();
         let done = self.done.lock().unwrap();
-        let _ = self
-            .news
-            .wait_timeout_while(done, 2 * LOOK_EVERY, |done| *done < time);
+        let _ = self.news.wait_timeout_while(done, 2 * LOOK_EVERY, |done| {
+            *done < time && !self.bell.is_over()
+        });
     }
 
     pub fn stop(&self) {
@@ -148,6 +148,8 @@ impl Sounds {
         };
         let streams = tracks.iter().map(Track::stream).collect();
         if ready.send(Ok(streams)).is_err() || tracks.is_empty() {
+            // Nobody has to wait for sound then.
+            self.bell.end();
             return;
         }
         while self.bell.wait(LOOK_EVERY) {
@@ -171,7 +173,7 @@ struct Track {
     source: Option<Box<dyn Source>>,
     /// When to look again, and how long to wait after the next failure.
     retry: (Time, Time),
-    /// The user knows that it does not work.
+    /// The user knows that it cannot be encoded.
     told: bool,
     output: Output,
 }
@@ -227,12 +229,13 @@ impl Track {
             Ok(source) => {
                 self.source = source;
                 self.retry = (time + LOOK_FOR, SECOND);
-                self.told = false;
+                sink.sound(self.config.role, &plan::title(&self.config), None);
             }
             Err(error) => {
                 self.source = None;
                 self.retry = (time + self.retry.1, (self.retry.1 * 2).min(LONGEST_RETRY));
-                self.tell(sink, format_args!("is not recorded: {error}"));
+                let problem = Some(error.to_string());
+                sink.sound(self.config.role, &plan::title(&self.config), problem);
             }
         }
     }

@@ -43,6 +43,11 @@
   "delete": "Delete",
   "close": "Close",
   "screen": "Screen",
+  "savedElsewhere": "The clips folder did not work, saved in another one",
+  "micSilent": "Your microphone is not recorded",
+  "soundSilent": "Some sound is not recorded",
+  "replayEnded": "The replay has stopped",
+  "keysBlocked": "Keys do not reach Snapclutch in this game",
   "unwritable": "Snapclutch cannot save anything here:",
   "moveIt": "Move the Snapclutch folder to another place, such as your desktop, and open it again.",
   "needsWebview": "Snapclutch needs WebView2, a free part of Windows that is missing on this computer. Press OK to get it from Microsoft, and then open Snapclutch again."

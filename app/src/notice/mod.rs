@@ -31,6 +31,14 @@ pub enum Notice {
     MicOff,
     NothingRecorded,
     Failed,
+    /// Saved, but not where the user wants it, because that did not work.
+    SavedElsewhere,
+    MicSilent,
+    SoundSilent,
+    /// The recorder has given up.
+    ReplayEnded,
+    /// The game has more rights than we do, and then Windows does not tell us about keys.
+    KeysBlocked,
 }
 
 impl Notice {
@@ -52,6 +60,11 @@ impl Notice {
             Self::MicOff => "micOff",
             Self::NothingRecorded => "nothingRecorded",
             Self::Failed => "failed",
+            Self::SavedElsewhere => "savedElsewhere",
+            Self::MicSilent => "micSilent",
+            Self::SoundSilent => "soundSilent",
+            Self::ReplayEnded => "replayEnded",
+            Self::KeysBlocked => "keysBlocked",
         }
     }
 
@@ -68,7 +81,14 @@ impl Notice {
 
     fn tune(self) -> Tune {
         match self {
-            Self::NothingRecorded | Self::Failed | Self::RecordingCut => Tune::Sorry,
+            Self::NothingRecorded
+            | Self::Failed
+            | Self::RecordingCut
+            | Self::SavedElsewhere
+            | Self::MicSilent
+            | Self::SoundSilent
+            | Self::ReplayEnded
+            | Self::KeysBlocked => Tune::Sorry,
             Self::ReplayOff | Self::MicOff | Self::RecordingPaused(_) => Tune::Down,
             Self::ClipSaved(_)
             | Self::RecordingSaved(_)

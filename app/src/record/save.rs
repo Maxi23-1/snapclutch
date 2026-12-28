@@ -1,6 +1,6 @@
 //! From the replay to a file in the library.
 
-use super::{Full, Session};
+use super::{state::Full, Control, Session};
 use crate::{
     app::App,
     clock::Clock,
@@ -14,7 +14,9 @@ use crate::{
 use snapclutch_core::{AudioRole, AudioTrackConfig, Clip, ClipKind, Marker, TrackInfo};
 use snapclutch_snip::Picture;
 use std::{
+    collections::HashSet,
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -74,17 +76,85 @@ pub(super) fn tracks(names: &[String], asked: &[AudioTrackConfig]) -> Vec<TrackI
         .collect()
 }
 
+/// The first of `folders` that `write` works with, and whether it is another than the first. The first error counts,
+/// because that folder is the one that the user knows.
+fn first_that_works<T>(
+    folders: &[PathBuf],
+    mut write: impl FnMut(&Path) -> Result<T>,
+) -> Result<(T, bool)> {
+    let mut problem = None;
+    for (at, folder) in folders.iter().enumerate() {
+        if folders[..at].contains(folder) {
+            continue;
+        }
+        match write(folder) {
+            Ok(written) => return Ok((written, at > 0)),
+            // Another folder does not help.
+            Err(error) if error.kind == Kind::NothingRecorded => return Err(error),
+            Err(error) => _ = problem.get_or_insert(error),
+        }
+    }
+    Err(problem.unwrap_or_else(AppError::not_found))
+}
+
+/// As long as it lives, the app does not end.
+pub(super) struct Saving<'a>(&'a Control);
+
+impl Drop for Saving<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.state).saves -= 1;
+    }
+}
+
+impl Control {
+    fn saving(&self) -> Saving<'_> {
+        lock(&self.state).saves += 1;
+        Saving(self)
+    }
+
+    /// Finds a path and keeps others from taking it too. `find` may ask a disk that takes its time, so nobody has to
+    /// wait for it.
+    fn reserve(&self, find: impl Fn(&HashSet<PathBuf>) -> PathBuf) -> PathBuf {
+        loop {
+            let unfinished = lock(&self.state).unfinished.clone();
+            let path = find(&unfinished);
+            if lock(&self.state).unfinished.insert(path.clone()) {
+                return path;
+            }
+        }
+    }
+}
+
 impl App {
     /// A free name in the folder of the game. It counts as unfinished until it is a clip.
     pub fn new_clip_path(&self, game: Option<&(Id, String)>, ext: &str) -> Result<PathBuf> {
+        self.new_clip_path_in(&self.clips_folder(), game, ext)
+    }
+
+    pub(super) fn new_clip_path_in(
+        &self,
+        root: &Path,
+        game: Option<&(Id, String)>,
+        ext: &str,
+    ) -> Result<PathBuf> {
         let name = game.map_or(SCREEN, |(_, name)| name.as_str());
-        self.new_path(Some(name), name, ext)
+        self.new_path_in(root, Some(name), name, ext)
     }
 
     /// Without a game it is something that was edited, which is known by its title.
     pub fn new_path(&self, game: Option<&str>, title: &str, ext: &str) -> Result<PathBuf> {
+        self.new_path_in(&self.clips_folder(), game, title, ext)
+    }
+
+    fn new_path_in(
+        &self,
+        root: &Path,
+        game: Option<&str>,
+        title: &str,
+        ext: &str,
+    ) -> Result<PathBuf> {
         let settings = self.settings();
-        let mut folder = self.clips_folder();
+        let mut folder = root.to_owned();
         if settings.folder_per_game {
             let own = names::safe(game.unwrap_or(EDITED));
             folder.push(if own.is_empty() { SCREEN } else { &own });
@@ -96,11 +166,31 @@ impl App {
             clock: Clock::now(),
         };
         let name = names::fill(&settings.file_name, &parts);
-        let mut state = lock(&self.recorder.state);
-        let is_taken = |path: &Path| state.unfinished.contains(path) || path.exists();
-        let path = names::free_path(&folder, &name, ext, is_taken);
-        state.unfinished.insert(path.clone());
-        Ok(path)
+        Ok(self.recorder.reserve(|unfinished| {
+            let is_taken = |path: &Path| unfinished.contains(path) || path.exists();
+            names::free_path(&folder, &name, ext, is_taken)
+        }))
+    }
+
+    /// Runs `write` with the folder of the clips. If that does not work, as when its disk is not there or full, with
+    /// others that are likely to be there, because what is written cannot be had again. The file is `elsewhere` then.
+    pub(super) fn in_first_folder<T>(
+        &self,
+        write: impl FnMut(&Path) -> Result<T>,
+    ) -> Result<(T, bool)> {
+        let folders = [
+            self.clips_folder(),
+            self.paths.videos.clone(),
+            self.paths.root.join("clips"),
+        ];
+        let written = first_that_works(&folders, write);
+        if let Ok((_, elsewhere)) = &written {
+            let before = std::mem::replace(&mut lock(&self.recorder.state).elsewhere, *elsewhere);
+            if before != *elsewhere {
+                self.announce_recording();
+            }
+        }
+        written
     }
 
     pub fn path_is_finished(&self, path: &Path) {
@@ -112,7 +202,11 @@ impl App {
         let result = self.save_replay(seconds);
         match &result {
             Ok(clip) => {
-                self.give_notice(Notice::ClipSaved(clip.duration));
+                self.give_notice(if lock(&self.recorder.state).elsewhere {
+                    Notice::SavedElsewhere
+                } else {
+                    Notice::ClipSaved(clip.duration)
+                });
                 self.keep_storage_limit_aside();
             }
             Err(error) if why == Why::Asked => {
@@ -129,29 +223,44 @@ impl App {
 
     fn save_replay(&self, seconds: Option<u32>) -> Result<Clip> {
         let asked = Instant::now();
-        let session = self.recorder.session();
-        let session = session.filter(|session| session.wish.has_replay());
-        let session = session.ok_or(Kind::NothingRecorded)?;
-        let path = self.new_clip_path(session.wish.game.as_ref(), "mp4")?;
-        let watch = {
-            let title = self.title_for(session.wish.game.as_ref());
-            self.watch_save(&path, &session.recorder.stats(), seconds, title)
-        };
-        lock(&self.recorder.state).saves += 1;
-        let saved = session
+        let _saving = self.recorder.saving();
+        let source = lock(&self.recorder.state).source(seconds);
+        let (session, ended) = source.ok_or(Kind::NothingRecorded)?;
+        // Before anything that a disk can make slow: the moment of the key counts.
+        let snapshot = session
             .recorder
-            .save_replay(seconds.map(|seconds| seconds as f32), &path);
-        let clip = saved.map_err(AppError::from).and_then(|saved| {
+            .snapshot(seconds.map(|seconds| seconds as f32))?;
+        let end = ended.unwrap_or_else(Instant::now);
+        let marks = {
             let mut state = lock(&self.recorder.state);
-            let found = markers(&state.marks, asked, saved.duration);
             // Older ones will not be in any clip.
-            let keep = Duration::from_secs(session.wish.config.replay_seconds.into());
+            let keep =
+                Duration::from_secs(session.wish.config.replay_seconds.into()) + end.elapsed();
             state.marks.retain(|(at, _)| at.elapsed() < keep);
-            drop(state);
-            self.keep_file(&session, &path, ClipKind::Replay, found)
+            state.marks.clone()
+        };
+        let game = session.wish.game.as_ref();
+        let watch = self.watch_save(&session.recorder.stats(), seconds, self.title_for(game));
+        let written = self.in_first_folder(|folder| {
+            let path = self.new_clip_path_in(folder, game, "mp4")?;
+            watch.writes_to(&path);
+            snapshot.save(&path).map_err(|error| {
+                eprintln!("could not write {}: {error}", path.display());
+                self.path_is_finished(&path);
+                match error.kind() {
+                    ErrorKind::InvalidData => Kind::NothingRecorded.into(),
+                    _ => AppError::from(error),
+                }
+            })
         });
-        self.path_is_finished(&path);
-        lock(&self.recorder.state).saves -= 1;
+        // It holds on to memory, and the rest takes a while.
+        drop(snapshot);
+        let clip = written.and_then(|(saved, _)| {
+            let found = markers(&marks, end, saved.duration);
+            let clip = self.keep_file(&session, &saved.path, ClipKind::Replay, found);
+            self.path_is_finished(&saved.path);
+            clip
+        });
         watch.ended(&clip);
         timing::note(|| format!("clip saved in {} ms", asked.elapsed().as_millis()));
         clip
@@ -219,6 +328,65 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util::TestFolder;
+
+    #[test]
+    fn a_clip_goes_where_it_can() {
+        let place = TestFolder::new();
+        let broken = place.0.join("a file");
+        fs::write(&broken, "x").unwrap();
+        let write = |folder: &Path| -> Result<PathBuf> {
+            fs::create_dir_all(folder)?;
+            let path = folder.join("clip.mp4");
+            fs::write(&path, "clip")?;
+            Ok(path)
+        };
+        let good = place.0.join("good");
+        let (path, elsewhere) = first_that_works(&[good.clone(), broken.clone()], write).unwrap();
+        assert!(path.exists() && !elsewhere);
+        let unusable = broken.join("below");
+        let folders = [unusable.clone(), unusable.clone(), good];
+        let (path, elsewhere) = first_that_works(&folders, write).unwrap();
+        assert!(path.exists() && elsewhere);
+        // The user hears about the folder they chose.
+        let mut tried = Vec::new();
+        let result = first_that_works(&[unusable.clone(), broken.clone()], |folder| {
+            tried.push(folder.to_owned());
+            Err::<(), _>(AppError::other(tried.len()))
+        });
+        assert_eq!(result.unwrap_err(), AppError::other(1));
+        assert_eq!(tried, [unusable, broken]);
+        let mut tries = 0;
+        let nothing = first_that_works(&folders, |_| {
+            tries += 1;
+            Err::<(), AppError>(Kind::NothingRecorded.into())
+        });
+        assert!(nothing.is_err() && tries == 1);
+    }
+
+    #[test]
+    fn a_name_is_only_given_once() {
+        let control = Control::default();
+        let find = |unfinished: &HashSet<PathBuf>| {
+            // Nobody else is kept waiting meanwhile, and whoever is faster gets it.
+            let mut state = control.state.try_lock().unwrap();
+            state.unfinished.insert("a.mp4".into());
+            names::free_path(Path::new(""), "a", "mp4", |path| unfinished.contains(path))
+        };
+        assert_eq!(control.reserve(find), Path::new("a (2).mp4"));
+    }
+
+    #[test]
+    fn a_save_that_fails_does_not_keep_the_app_from_ending() {
+        let control = Control::default();
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _saving = control.saving();
+            assert_eq!(lock(&control.state).saves, 1);
+            std::panic::resume_unwind(Box::new(()));
+        }));
+        assert!(failed.is_err());
+        assert_eq!(lock(&control.state).saves, 0);
+    }
 
     #[test]
     fn marks_become_places_in_the_clip() {

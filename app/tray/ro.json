@@ -43,6 +43,11 @@
   "delete": "Șterge",
   "close": "Închide",
   "screen": "Ecran",
+  "savedElsewhere": "Dosarul cu clipuri nu a funcționat, salvat în altul",
+  "micSilent": "Microfonul tău nu se înregistrează",
+  "soundSilent": "O parte din sunet nu se înregistrează",
+  "replayEnded": "Reluarea s-a oprit",
+  "keysBlocked": "În acest joc, tastele nu ajung la Snapclutch",
   "unwritable": "Snapclutch nu poate salva nimic aici:",
   "moveIt": "Mută folderul Snapclutch în alt loc, de exemplu pe desktop, și deschide-l din nou.",
   "needsWebview": "Snapclutch are nevoie de WebView2, o parte gratuită din Windows care lipsește de pe calculatorul ăsta. Apasă OK ca s-o descarci de la Microsoft, apoi deschide Snapclutch din nou."

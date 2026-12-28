@@ -121,6 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(|event| match event {
             CaptureEvent::Stopped(error) => println!("stopped: {error}"),
             CaptureEvent::Warning(text) => println!("warning: {text}"),
+            CaptureEvent::Sound { name, problem, .. } => println!("sound of {name}: {problem:?}"),
             CaptureEvent::RecordingEnded(why) => println!("the recording ended: {why}"),
         }),
     )?;

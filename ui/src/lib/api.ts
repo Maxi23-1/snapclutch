@@ -256,6 +256,8 @@ export interface Media {
   id: Id;
   name: string;
   path: string;
+  /** The library clip that it is the file of. */
+  clip?: Id | null;
   kind: "video" | "image" | "audio";
   duration: number;
   width: number;
@@ -412,14 +414,22 @@ export interface Job {
 }
 
 export interface Recording {
-  /** The replay is on. */
+  /** The replay runs. */
   active: boolean;
+  /** It runs, or will by itself. */
+  on: boolean;
   /** Why it is not, although it should be. */
   problem: AppError | null;
   game: { id: Id; name: string } | null;
   target: "game" | "screen" | "region" | null;
   micMuted: boolean;
   stats: CaptureStats | null;
+  /** Sounds that should be recorded and are not: the own voice, or anything else. */
+  silent: ("mic" | "sound")[];
+  /** The clips folder did not work, so the last file is in another one. */
+  elsewhere: boolean;
+  /** The game runs as administrator, and Windows keeps its keys from us. */
+  keysBlocked: boolean;
 }
 
 export interface GameInfo extends GameProfile {
@@ -436,7 +446,7 @@ export interface Storage { clipsBytes: number; trashBytes: number; cacheBytes: n
 export interface AppError {
   kind:
     | "notFound" | "offline" | "timeout" | "blocked" | "unsupported" | "needsTools" | "notAllowed" | "noEncoder"
-    | "missing" | "diskFull" | "cancelled" | "nothingRecorded" | "cannotFit" | "other";
+    | "missing" | "diskFull" | "cancelled" | "nothingRecorded" | "cannotFit" | "tooNew" | "busy" | "other";
   detail?: string;
 }
 
@@ -454,7 +464,11 @@ export interface Start {
   toolsReady: boolean;
   /** A newer version that was found while the window was closed. */
   update: { version: string; notes: string } | null;
+  /** The window opened to ask whether to quit. */
+  leaving?: Loss | null;
 }
+/** What quitting would lose: videos and downloads that are being made, and a project that cannot be saved. */
+export interface Loss { making: number; unsaved: boolean }
 
 /** Name: [arguments, answer] */
 export interface Commands {
@@ -484,6 +498,8 @@ export interface Commands {
   trash_clips: [{ ids: Id[] }, void];
   restore_clips: [{ ids: Id[] }, void];
   delete_clips: [{ ids: Id[] }, void];
+  /** Names of the projects that need one of these clips. */
+  projects_with: [{ ids: Id[] }, string[]];
   import_clips: [{ paths: string[] }, LibraryClip[]];
   /**
    * Clips have a sound for each source, and chats only play the first one. So these hand over files with one
@@ -564,6 +580,8 @@ export interface Commands {
   install_tools: [{}, Id];
 
   open_link: [{ url: string }, void];
+  /** Without another question. */
+  quit: [{}, void];
   check_update: [{}, { version: string; notes: string } | null];
   install_update: [{}, void];
 }
@@ -581,6 +599,10 @@ export interface Events {
   games: GameInfo[];
   job: Job;
   settings: Settings;
+  /** The user wants to quit, but this would be lost. */
+  leaving: Loss;
+  /** The open project cannot be saved. Sent once, until it works again. */
+  unsaved: AppError;
   /** A newer version was found. */
   update: { version: string; notes: string };
   /** The editor's sound is the clock that the pictures follow. */

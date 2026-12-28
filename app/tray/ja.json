@@ -43,6 +43,11 @@
   "delete": "削除",
   "close": "閉じる",
   "screen": "画面",
+  "savedElsewhere": "クリップのフォルダーが使えないため、別のフォルダーに保存しました",
+  "micSilent": "マイクが録音されていません",
+  "soundSilent": "一部の音が録音されていません",
+  "replayEnded": "リプレイが止まりました",
+  "keysBlocked": "このゲームではキー操作が Snapclutch に届きません",
   "unwritable": "Snapclutch はここに何も保存できません:",
   "moveIt": "Snapclutch のフォルダーを、デスクトップなど別の場所に移して、もう一度開いてください。",
   "needsWebview": "Snapclutch には WebView2 が必要ですが、このパソコンにはありません。WebView2 は Windows の無料の部品です。OK を押して Microsoft からダウンロードし、そのあと Snapclutch をもう一度開いてください。"

@@ -43,6 +43,11 @@
   "delete": "Elimina",
   "close": "Chiudi",
   "screen": "Schermo",
+  "savedElsewhere": "La cartella dei clip non ha funzionato, salvato in un'altra",
+  "micSilent": "Il tuo microfono non viene registrato",
+  "soundSilent": "Parte dell'audio non viene registrata",
+  "replayEnded": "Il replay si è interrotto",
+  "keysBlocked": "In questo gioco i tasti non arrivano a Snapclutch",
   "unwritable": "Snapclutch non può salvare niente qui:",
   "moveIt": "Sposta la cartella di Snapclutch in un altro posto, come il desktop, e apri di nuovo.",
   "needsWebview": "Snapclutch ha bisogno di WebView2, una parte gratuita di Windows che manca su questo computer. Premi OK per scaricarla da Microsoft, poi apri di nuovo Snapclutch."

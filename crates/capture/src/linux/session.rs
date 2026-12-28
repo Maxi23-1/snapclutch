@@ -13,7 +13,7 @@ use crate::{
     units::start_codes,
     CaptureError,
 };
-use snapclutch_core::{AudioRole, CaptureConfig, EncoderKind, Target};
+use snapclutch_core::{AudioRole, AudioTrackConfig, CaptureConfig, EncoderKind, Target};
 use snapclutch_replay::{AudioCodec, Packet, StreamInfo, Time};
 use std::{
     collections::HashSet,
@@ -132,6 +132,9 @@ impl Session {
 
     /// Waits until everything that was seen and heard up to now is in the replay.
     pub fn catch_up(&self) {
+        if self.control.lock().unwrap().stop {
+            return;
+        }
         let time = self.now();
         let newest = self.newest.lock().unwrap();
         // An older muxer collects a second.
@@ -182,6 +185,14 @@ impl Session {
         let names = self.names(&inputs);
         let (sounds, warnings) = order::sounds(&self.config.audio, &inputs);
         warnings.into_iter().for_each(|text| self.tell(text));
+        // Without a track of its own, the game is heard with everything else.
+        let own = |track: &&AudioTrackConfig| track.enabled && track.role != AudioRole::Game;
+        for track in self.config.audio.iter().filter(own) {
+            let program = track.program.as_deref().unwrap_or_default();
+            let is_there = sounds.iter().any(|sound| sound.role == track.role);
+            let problem = (!is_there).then(|| "there is nothing to record it from".to_owned());
+            self.sink.sound(track.role, program, problem);
+        }
         Ok(Aim {
             source,
             size,

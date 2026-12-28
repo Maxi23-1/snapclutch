@@ -29,6 +29,8 @@ pub struct Front {
     /// What the system calls the monitor that it is on.
     pub monitor: String,
     pub cover: Cover,
+    /// It runs with the rights of an administrator, and we do not.
+    pub is_elevated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

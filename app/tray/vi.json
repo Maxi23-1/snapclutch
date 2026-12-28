@@ -43,6 +43,11 @@
   "delete": "Xóa",
   "close": "Đóng",
   "screen": "Màn hình",
+  "savedElsewhere": "Thư mục clip không dùng được, đã lưu vào thư mục khác",
+  "micSilent": "Micrô của bạn không được ghi",
+  "soundSilent": "Một phần âm thanh không được ghi",
+  "replayEnded": "Phát lại đã dừng",
+  "keysBlocked": "Trong trò chơi này, phím không đến được Snapclutch",
   "unwritable": "Snapclutch không thể lưu bất cứ thứ gì ở đây:",
   "moveIt": "Hãy chuyển thư mục Snapclutch đến nơi khác, chẳng hạn màn hình nền, rồi mở lại.",
   "needsWebview": "Snapclutch cần WebView2, một phần miễn phí của Windows mà máy này đang thiếu. Nhấn OK để tải từ Microsoft, rồi mở lại Snapclutch."

@@ -23,6 +23,7 @@ use crate::{
     app::App,
     detectors,
     error::{AppError, Result},
+    notice::Notice,
     store::Document,
     util::{is_safe_id, lock, now_ms, Id},
     window,
@@ -182,9 +183,17 @@ impl App {
         let before = lock(&self.games.playing).replace(game.clone());
         if before.is_none_or(|before| before.id != game.id) {
             self.game_changed();
+            if self.blocks_keys(&game) {
+                self.give_notice(Notice::KeysBlocked);
+            }
         } else {
             self.look_at_recording();
         }
+    }
+
+    /// Windows does not tell us about keys that are pressed in a program with more rights.
+    pub fn blocks_keys(&self, game: &Playing) -> bool {
+        game.front.is_elevated && !self.settings().hotkeys.is_empty()
     }
 
     fn game_ended(&self) {

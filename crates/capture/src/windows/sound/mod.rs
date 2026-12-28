@@ -183,7 +183,7 @@ struct Track {
     stream: Option<Stream>,
     /// When to try again while there is no stream, and how long to wait after that.
     retry: (Time, Time),
-    /// The user knows that it does not work.
+    /// The user knows that it cannot be encoded.
     told: bool,
     output: Output,
 }
@@ -282,13 +282,12 @@ impl Track {
             Ok(stream) => {
                 self.stream = Some(stream);
                 self.retry.1 = SECOND;
-                self.told = false;
+                sink.sound(self.config.role, &self.name(), None);
             }
             Err(error) => {
                 self.retry = (now() + self.retry.1, (self.retry.1 * 2).min(LONGEST_RETRY));
-                if !std::mem::replace(&mut self.told, true) {
-                    sink.warn(format!("{} is not recorded: {}", self.name(), other(error)));
-                }
+                let problem = other(error).to_string();
+                sink.sound(self.config.role, &self.name(), Some(problem));
             }
         }
     }

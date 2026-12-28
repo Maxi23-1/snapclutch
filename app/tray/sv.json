@@ -43,6 +43,11 @@
   "delete": "Ta bort",
   "close": "Stäng",
   "screen": "Skärm",
+  "savedElsewhere": "Mappen med klipp fungerade inte, sparat i en annan",
+  "micSilent": "Din mikrofon spelas inte in",
+  "soundSilent": "En del av ljudet spelas inte in",
+  "replayEnded": "Reprisen har stoppats",
+  "keysBlocked": "I det här spelet når tangenterna inte Snapclutch",
   "unwritable": "Snapclutch kan inte spara något här:",
   "moveIt": "Flytta Snapclutch-mappen till en annan plats, som skrivbordet, och öppna den igen.",
   "needsWebview": "Snapclutch behöver WebView2, en gratis del av Windows som saknas på den här datorn. Tryck OK för att hämta den från Microsoft, och öppna sedan Snapclutch igen."

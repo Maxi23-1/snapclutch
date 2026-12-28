@@ -5,7 +5,7 @@ use crate::{
     app::App,
     error::{Kind, Result},
     store,
-    util::now_ms,
+    util::{lock, now_ms},
 };
 use serde::{Deserialize, Serialize};
 use snapclutch_core::{AudioTrackConfig, ClipKind};
@@ -59,6 +59,9 @@ impl App {
     /// Puts the recording of a run that ended badly into the library. Without the tools it waits for them,
     /// because an unfinished file does not say by itself how long it is.
     pub fn rescue_recording(&self) -> Result<()> {
+        // Reading the file takes a while, and whoever comes meanwhile would not find it in the library yet. The note is
+        // gone when it is their turn.
+        let _one = lock(&self.recorder.rescuing);
         if !self.recording_note().exists() {
             return Ok(());
         }

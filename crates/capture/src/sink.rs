@@ -1,8 +1,8 @@
 //! Where all packets go, the same on every system: the replay, a running recording and the numbers.
 
-use crate::{cut::Cut, CaptureError, CaptureEvent, OnEvent, Saved};
-use snapclutch_core::{CaptureConfig, CaptureStats, EncoderKind};
-use snapclutch_replay::{Limits, Mp4Writer, Packet, Replay, SavedFile, StreamInfo, Time};
+use crate::{cut::Cut, CaptureError, CaptureEvent, OnEvent, Saved, Snapshot};
+use snapclutch_core::{AudioRole, CaptureConfig, CaptureStats, EncoderKind};
+use snapclutch_replay::{Limits, Mp4Writer, Packet, Replay, StreamInfo, Time};
 use std::{
     io::ErrorKind,
     path::Path,
@@ -26,6 +26,8 @@ pub(crate) struct Sink {
     want_key: AtomicBool,
     dropped: AtomicU64,
     video: Mutex<Video>,
+    /// Sounds that the user knows to be missing.
+    silent: Mutex<Vec<(AudioRole, String)>>,
     on_event: OnEvent,
 }
 
@@ -86,16 +88,6 @@ fn size(streams: &[StreamInfo]) -> (u32, u32) {
     }
 }
 
-fn saved(file: SavedFile, (width, height): (u32, u32)) -> Saved {
-    Saved {
-        path: file.path,
-        duration: file.duration,
-        width,
-        height,
-        bytes: file.bytes,
-    }
-}
-
 fn failed(error: impl std::fmt::Display) -> CaptureError {
     CaptureError::Other(error.to_string())
 }
@@ -115,6 +107,7 @@ impl Sink {
             want_key: AtomicBool::new(true),
             dropped: AtomicU64::new(0),
             video: Mutex::default(),
+            silent: Mutex::default(),
             on_event,
         }
     }
@@ -231,6 +224,26 @@ impl Sink {
         (self.on_event)(CaptureEvent::Warning(text));
     }
 
+    /// Whether a sound is recorded, or why not. Can be called again and again.
+    pub fn sound(&self, role: AudioRole, name: &str, problem: Option<String>) {
+        {
+            let mut silent = self.silent.lock().unwrap();
+            let known = silent
+                .iter()
+                .position(|(of, called)| *of == role && called == name);
+            match (known, &problem) {
+                (None, Some(_)) => silent.push((role, name.to_owned())),
+                (Some(at), None) => _ = silent.swap_remove(at),
+                _ => return,
+            }
+        }
+        (self.on_event)(CaptureEvent::Sound {
+            role,
+            name: name.to_owned(),
+            problem,
+        });
+    }
+
     fn recording_ended(&self, why: String) {
         (self.on_event)(CaptureEvent::RecordingEnded(why));
     }
@@ -239,14 +252,14 @@ impl Sink {
         (self.on_event)(CaptureEvent::Stopped(error));
     }
 
-    pub fn save_replay(&self, seconds: Option<f32>, path: &Path) -> Result<Saved, CaptureError> {
+    pub fn snapshot(&self, seconds: Option<f32>) -> Result<Snapshot, CaptureError> {
         let (replay, size) = match &*self.running.read().unwrap() {
             Some(running) => (running.replay.clone(), size(&running.streams)),
             None => return Err(failed("nothing is recorded yet")),
         };
         let replay = replay.ok_or_else(|| failed("there is no replay"))?;
-        let file = replay.snapshot(seconds).save(path).map_err(failed)?;
-        Ok(saved(file, size))
+        let replay = replay.snapshot(seconds);
+        Ok(Snapshot { replay, size })
     }
 
     pub fn start_recording(&self, path: &Path) -> Result<(), CaptureError> {
@@ -300,7 +313,7 @@ impl Sink {
         let recording = recording.ok_or_else(|| failed("nothing is being recorded"))?;
         // Even after an error, what was written before it is worth keeping.
         let file = recording.writer.finish().map_err(failed)?;
-        Ok(saved(file, recording.size))
+        Ok(Saved::new(file, recording.size))
     }
 
     pub fn stats(&self) -> CaptureStats {
@@ -335,6 +348,29 @@ impl Sink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_sound_is_told_once() {
+        let (send, told) = std::sync::mpsc::channel();
+        let send = Mutex::new(send);
+        let on_event = move |event| send.lock().unwrap().send(event).unwrap();
+        let sink = Sink::new(&CaptureConfig::default(), Box::new(on_event));
+        let why = || Some("unplugged".to_owned());
+        sink.sound(AudioRole::Mic, "Microphone", None);
+        sink.sound(AudioRole::Mic, "Microphone", why());
+        sink.sound(AudioRole::Mic, "Microphone", why());
+        sink.sound(AudioRole::App, "Discord", why());
+        sink.sound(AudioRole::Mic, "Microphone", None);
+        let told: Vec<_> = told
+            .try_iter()
+            .map(|event| match event {
+                CaptureEvent::Sound { role, problem, .. } => (role, problem.is_some()),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        let (mic, app) = (AudioRole::Mic, AudioRole::App);
+        assert_eq!(told, [(mic, true), (app, true), (mic, false)]);
+    }
 
     #[test]
     fn counts_frames_and_bits_per_second() {

@@ -117,6 +117,10 @@ fn records(codec: Codec) {
     println!("{codec:?}: {stats:?}");
     assert_eq!((stats.codec, stats.width, stats.height), (codec, 1280, 720));
     assert!(stats.frames > 60 && stats.memory_bytes > 0);
+    recorder.end_capture();
+    // What was seen can still be saved.
+    let saved = recorder.save_replay(None, &clip).unwrap();
+    assert!(saved.duration > 3.0, "{saved:?}");
     drop(recorder);
     assert_eq!(*events.lock().unwrap(), []);
 }

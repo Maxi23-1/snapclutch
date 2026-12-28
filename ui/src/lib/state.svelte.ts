@@ -1,10 +1,11 @@
 // What the window knows. The Rust side is the owner: it sends what changed, and this mirrors it.
 
 import type { IconName } from "../components/Icon.svelte";
-import type { Album, AppError, AudioRole, Events, GameInfo, GameProfile, Id, Job, LibraryClip, Media, Recording, RecordSettings, Settings, Start } from "./api";
+import type { Album, AppError, AudioRole, Events, GameInfo, GameProfile, Id, Job, LibraryClip, Loss, Media, Recording, RecordSettings, Settings, Start } from "./api";
 import { call, listen, type FileDrop } from "./bridge";
-import { setLanguage, t, type Key } from "./i18n.svelte";
+import { setLanguage, t, tn, type Key } from "./i18n.svelte";
 import { applyLook } from "./look";
+import { confirm } from "./sheets.svelte";
 import { mark } from "./timing";
 
 /** Something that the open page can do, for the list of shortcuts and for the command palette. */
@@ -26,7 +27,7 @@ class App {
   missing = $state.raw<string[]>([]);
   toolsReady = $state(true);
   settings = $state.raw<Settings>({} as Settings);
-  recording = $state.raw<Recording>({ active: false, problem: null, game: null, target: null, micMuted: false, stats: null });
+  recording = $state.raw<Recording>({ active: false, on: true, problem: null, game: null, target: null, micMuted: false, stats: null, silent: [], elsewhere: false, keysBlocked: false });
   /** Newest first, with the trash. */
   clips = $state.raw<LibraryClip[]>([]);
   albums = $state.raw<Album[]>([]);
@@ -195,6 +196,11 @@ export function dismissJob(id: Id) {
 const offerUpdate = ({ version }: { version: string }) =>
   toast(t("about.new", { version }), { action: { label: t("about.install"), run: () => attempt(call("install_update")) } });
 
+async function askToLeave({ making, unsaved }: Loss) {
+  const text = [making ? tn("leave.making", making) : "", unsaved ? t("leave.unsaved") : ""].filter(Boolean).join(" ");
+  if (await confirm({ title: t("leave.title"), text, action: t("leave.quit"), danger: true })) attempt(call("quit"));
+}
+
 // The beginning ----------------------------------------------------------------------------------------
 
 export async function start() {
@@ -216,6 +222,8 @@ export async function start() {
       if (saving === undefined) use(settings);
     }),
     hear("update", offerUpdate),
+    hear("leaving", askToLeave),
+    hear("unsaved", (error) => toast(`${t("projects.unsaved")} ${describe(error)}`, { tone: "bad" })),
   ]);
   mark("answer from the app");
   Object.assign(app, {
@@ -236,5 +244,6 @@ export async function start() {
   early = null;
   missed.forEach((tell) => tell());
   if (first.update) offerUpdate(first.update);
+  if (first.leaving) askToLeave(first.leaving);
   addEventListener("pagehide", flushSettings);
 }

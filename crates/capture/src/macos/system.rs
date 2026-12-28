@@ -73,6 +73,10 @@ impl Bell {
         self.rings.notify_all();
     }
 
+    pub fn is_over(&self) -> bool {
+        self.state.lock().unwrap().1
+    }
+
     /// `false` when it is over.
     pub fn wait(&self, patience: Duration) -> bool {
         let state = self.state.lock().unwrap();

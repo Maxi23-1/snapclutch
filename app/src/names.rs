@@ -5,7 +5,19 @@ use std::path::{Path, PathBuf};
 
 /// Letters. Together with a folder and an extension this stays below what Windows takes.
 const LONGEST: usize = 110;
+/// macOS and Linux count bytes, of which a letter can have four, and take 255 of them. The rest is for a number and
+/// what an unfinished file has at its end.
+const MOST_BYTES: usize = if cfg!(windows) { LONGEST * 4 } else { 220 };
 pub const PATTERN: &str = "{game} {date} {time}";
+
+/// The front of a name that has at most so many bytes, without half a letter.
+fn cut(name: &str, most: usize) -> &str {
+    let mut end = most.min(name.len());
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &name[..end]
+}
 
 /// Characters no file system objects to.
 pub fn safe(name: &str) -> String {
@@ -19,7 +31,7 @@ pub fn safe(name: &str) -> String {
         .collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let name: String = name.chars().take(LONGEST).collect();
-    let name = name.trim_matches([' ', '.']);
+    let name = cut(&name, MOST_BYTES).trim_matches([' ', '.']);
     // Windows still keeps these for devices, with any extension.
     let first = name.split('.').next().unwrap_or_default().to_uppercase();
     let is_device = ["CON", "PRN", "AUX", "NUL"].contains(&first.as_str())
@@ -114,6 +126,15 @@ mod tests {
         assert_eq!(safe("Comet"), "Comet");
         assert_eq!(safe("tab\tand\nline"), "tab and line");
         assert!(safe(&"ä".repeat(500)).chars().count() <= LONGEST);
+    }
+
+    #[test]
+    fn names_are_cut_between_letters() {
+        assert_eq!(cut("short", 220), "short");
+        assert_eq!(cut("日本語", 7), "日本");
+        assert_eq!(cut("日本語", 9), "日本語");
+        assert_eq!(cut("a🎮", 4), "a");
+        assert!(safe(&"語".repeat(500)).len() <= MOST_BYTES);
     }
 
     #[test]

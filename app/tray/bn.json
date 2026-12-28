@@ -43,6 +43,11 @@
   "delete": "মুছুন",
   "close": "বন্ধ করুন",
   "screen": "স্ক্রিন",
+  "savedElsewhere": "ক্লিপ ফোল্ডার কাজ করেনি, অন্য ফোল্ডারে সংরক্ষিত হয়েছে",
+  "micSilent": "আপনার মাইক্রোফোন রেকর্ড হচ্ছে না",
+  "soundSilent": "কিছু শব্দ রেকর্ড হচ্ছে না",
+  "replayEnded": "রিপ্লে থেমে গেছে",
+  "keysBlocked": "এই গেমে কী চাপলে তা Snapclutch-এ পৌঁছায় না",
   "unwritable": "Snapclutch এখানে কিছু সেভ করতে পারছে না:",
   "moveIt": "Snapclutch ফোল্ডারটা ডেস্কটপের মতো অন্য কোথাও সরিয়ে আবার খোলো।",
   "needsWebview": "Snapclutch-এর WebView2 দরকার, এটা Windows-এর একটা বিনামূল্যের অংশ, যা এই কম্পিউটারে নেই। OK চাপো, Microsoft থেকে নামিয়ে নিক, তারপর Snapclutch আবার খোলো।"

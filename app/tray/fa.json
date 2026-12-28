@@ -43,6 +43,11 @@
   "delete": "حذف",
   "close": "بستن",
   "screen": "صفحهٔ نمایش",
+  "savedElsewhere": "پوشهٔ کلیپ‌ها کار نکرد، در پوشهٔ دیگری ذخیره شد",
+  "micSilent": "میکروفون شما ضبط نمی‌شود",
+  "soundSilent": "بخشی از صدا ضبط نمی‌شود",
+  "replayEnded": "بازپخش متوقف شد",
+  "keysBlocked": "در این بازی کلیدها به Snapclutch نمی‌رسند",
   "unwritable": "Snapclutch اینجا نمی‌تواند چیزی ذخیره کند:",
   "moveIt": "پوشه Snapclutch را جای دیگری مثل دسکتاپ ببر و دوباره بازش کن.",
   "needsWebview": "Snapclutch به WebView2 نیاز دارد، بخش رایگانی از ویندوز که روی این کامپیوتر نیست. «OK» را بزن تا از Microsoft دریافتش کند، و بعد Snapclutch را دوباره باز کن."

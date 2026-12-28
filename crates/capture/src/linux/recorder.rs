@@ -3,11 +3,11 @@ use super::{
     program,
     session::Session,
 };
-use crate::{sink::Sink, CaptureError, OnEvent, Recorder, Saved};
+use crate::{sink::Sink, CaptureError, OnEvent, Recorder, Saved, Snapshot};
 use snapclutch_core::{AudioRole, CaptureConfig, CaptureStats};
 use std::{
     path::Path,
-    sync::{mpsc::sync_channel, Arc},
+    sync::{mpsc::sync_channel, Arc, Mutex},
     thread::JoinHandle,
     time::Duration,
 };
@@ -17,7 +17,7 @@ const PATIENCE: Duration = Duration::from_secs(120);
 
 struct LinuxRecorder {
     session: Arc<Session>,
-    threads: Vec<JoinHandle<()>>,
+    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 pub fn start(config: CaptureConfig, on_event: OnEvent) -> Result<Box<dyn Recorder>, CaptureError> {
@@ -25,9 +25,9 @@ pub fn start(config: CaptureConfig, on_event: OnEvent) -> Result<Box<dyn Recorde
     let sink = Sink::new(&config, on_event);
     let session = Arc::new(Session::new(config, sink, program, info)?);
     // From here on every way out stops the threads.
-    let mut recorder = LinuxRecorder {
+    let recorder = LinuxRecorder {
         session: session.clone(),
-        threads: Vec::new(),
+        threads: Mutex::default(),
     };
     let (ready, started) = sync_channel(1);
     let own = session.clone();
@@ -41,22 +41,25 @@ pub fn start(config: CaptureConfig, on_event: OnEvent) -> Result<Box<dyn Recorde
 }
 
 impl LinuxRecorder {
-    fn spawn(
-        &mut self,
-        name: &str,
-        work: impl FnOnce() + Send + 'static,
-    ) -> Result<(), CaptureError> {
+    fn spawn(&self, name: &str, work: impl FnOnce() + Send + 'static) -> Result<(), CaptureError> {
         let thread = std::thread::Builder::new().name(name.into()).spawn(work);
         self.threads
+            .lock()
+            .unwrap()
             .push(thread.map_err(|error| CaptureError::Other(error.to_string()))?);
         Ok(())
     }
 }
 
 impl Recorder for LinuxRecorder {
-    fn save_replay(&self, seconds: Option<f32>, path: &Path) -> Result<Saved, CaptureError> {
+    fn snapshot(&self, seconds: Option<f32>) -> Result<Snapshot, CaptureError> {
         self.session.catch_up();
-        self.session.sink.save_replay(seconds, path)
+        self.session.sink.snapshot(seconds)
+    }
+
+    fn end_capture(&self) {
+        let threads = std::mem::take(&mut *self.threads.lock().unwrap());
+        self.session.stop(threads);
     }
 
     fn start_recording(&self, path: &Path) -> Result<(), CaptureError> {
@@ -110,6 +113,6 @@ impl Recorder for LinuxRecorder {
 
 impl Drop for LinuxRecorder {
     fn drop(&mut self) {
-        self.session.stop(std::mem::take(&mut self.threads));
+        self.end_capture();
     }
 }

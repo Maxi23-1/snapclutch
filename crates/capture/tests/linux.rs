@@ -176,6 +176,13 @@ mod linux {
         assert!((25.0..=35.0).contains(&stats.fps), "{stats:?}");
         assert!(stats.recording.is_none() && stats.dropped == 0);
 
+        recorder.end_capture();
+        // What was seen can still be saved, and nobody waits for more.
+        let before = Instant::now();
+        let kept = recorder.save_replay(None, &clip).unwrap();
+        assert!(before.elapsed() < Duration::from_secs(1));
+        assert!(kept.duration >= saved.duration, "{kept:?}");
+
         let process = fs::read_to_string(folder.join("process")).unwrap();
         let before = Instant::now();
         drop(recorder);

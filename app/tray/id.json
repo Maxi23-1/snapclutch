@@ -43,6 +43,11 @@
   "delete": "Hapus",
   "close": "Tutup",
   "screen": "Layar",
+  "savedElsewhere": "Folder klip tidak berfungsi, disimpan di folder lain",
+  "micSilent": "Mikrofonmu tidak direkam",
+  "soundSilent": "Sebagian suara tidak direkam",
+  "replayEnded": "Putar ulang berhenti",
+  "keysBlocked": "Di game ini, tombol tidak sampai ke Snapclutch",
   "unwritable": "Snapclutch tidak bisa menyimpan apa pun di sini:",
   "moveIt": "Pindahkan folder Snapclutch ke tempat lain, seperti desktop, lalu buka lagi.",
   "needsWebview": "Snapclutch butuh WebView2, bagian gratis dari Windows yang tidak ada di komputer ini. Tekan OK untuk mengunduhnya dari Microsoft, lalu buka Snapclutch lagi."

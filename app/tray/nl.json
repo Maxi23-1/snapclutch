@@ -43,6 +43,11 @@
   "delete": "Verwijderen",
   "close": "Sluiten",
   "screen": "Scherm",
+  "savedElsewhere": "De map met clips werkte niet, opgeslagen in een andere",
+  "micSilent": "Je microfoon wordt niet opgenomen",
+  "soundSilent": "Een deel van het geluid wordt niet opgenomen",
+  "replayEnded": "De herhaling is gestopt",
+  "keysBlocked": "In dit spel komen toetsen niet aan bij Snapclutch",
   "unwritable": "Snapclutch kan hier niets opslaan:",
   "moveIt": "Verplaats de Snapclutch-map naar een andere plek, zoals het bureaublad, en open hem opnieuw.",
   "needsWebview": "Snapclutch heeft WebView2 nodig, een gratis onderdeel van Windows dat op deze computer ontbreekt. Druk op OK om het bij Microsoft te halen, en open daarna Snapclutch opnieuw."

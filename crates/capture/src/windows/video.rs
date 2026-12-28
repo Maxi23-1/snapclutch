@@ -33,6 +33,8 @@ const RETRY: Time = SECOND / 2;
 const STILL: Time = SECOND / 25;
 /// A driver that is updated is gone for several seconds.
 const ATTEMPTS: u32 = 60;
+/// So often the processor does not take over from a graphics card that is gone, because it may only be a new driver.
+const FAITHFUL: u32 = 20;
 /// Seconds without an answer after which an encoder is given up.
 const STUCK: u32 = 5;
 
@@ -90,6 +92,7 @@ impl Machine {
         config: &CaptureConfig,
         found: &Found,
         source: (u32, u32),
+        may_be_software: bool,
     ) -> Result<Self, CaptureError> {
         let mut problems = Vec::new();
         let software = config.encoder == Some(EncoderKind::Software);
@@ -101,7 +104,7 @@ impl Machine {
             .chain(found.adapters.first().map(|adapter| (adapter, true)))
         {
             // Nothing but H.264 is fast enough on a processor.
-            if software && config.codec != Codec::H264 {
+            if software && (config.codec != Codec::H264 || !may_be_software) {
                 continue;
             }
             match Self::on(adapter, software, config, source) {
@@ -255,7 +258,7 @@ impl Video {
     ) -> Result<Self, CaptureError> {
         let found = find(&config.target, config.encoder)?;
         let size = found.size();
-        let machine = Machine::new(config, &found, size)?;
+        let machine = Machine::new(config, &found, size, true)?;
         prioritise(&machine.device);
         let mut video = Self {
             config: config.clone(),
@@ -652,7 +655,9 @@ impl Video {
     fn rebuild(&mut self, size: (u32, u32)) -> Result<(), CaptureError> {
         (self.held, self.source) = (None, None);
         self.last = None;
-        self.machine = Machine::new(&self.config, &self.found, size)?;
+        let is_software = self.machine.encoder.kind() == EncoderKind::Software;
+        let may_be_software = is_software || self.attempts >= FAITHFUL;
+        self.machine = Machine::new(&self.config, &self.found, size, may_be_software)?;
         prioritise(&self.machine.device);
         self.is_broken = false;
         self.sink

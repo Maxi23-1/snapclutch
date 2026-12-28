@@ -43,6 +43,11 @@
   "delete": "हटाएँ",
   "close": "बंद करें",
   "screen": "स्क्रीन",
+  "savedElsewhere": "क्लिप फ़ोल्डर काम नहीं आया, दूसरे फ़ोल्डर में सहेजी गई",
+  "micSilent": "आपका माइक्रोफ़ोन रिकॉर्ड नहीं हो रहा",
+  "soundSilent": "कुछ आवाज़ रिकॉर्ड नहीं हो रही",
+  "replayEnded": "रीप्ले रुक गया",
+  "keysBlocked": "इस गेम में कुंजियाँ Snapclutch तक नहीं पहुँचतीं",
   "unwritable": "Snapclutch यहाँ कुछ भी सहेज नहीं सकता:",
   "moveIt": "Snapclutch फ़ोल्डर को डेस्कटॉप जैसी किसी और जगह ले जाओ, और फिर से खोलो।",
   "needsWebview": "Snapclutch को WebView2 चाहिए, जो Windows का एक मुफ़्त हिस्सा है और इस कंप्यूटर पर नहीं है। OK दबाओ ताकि Microsoft से मिल जाए, फिर Snapclutch फिर से खोलो।"

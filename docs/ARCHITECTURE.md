@@ -54,6 +54,11 @@ All packets go to `replay::Replay`, which knows nothing about systems and keeps 
 first and then in a ring file. Saving takes references to the packets, so recording goes on, and writes an MP4
 that starts on a key frame, with one track per sound.
 
+The moment of the key counts and not the disk: `Recorder::snapshot` holds on to the packets, and only then is a folder
+looked for. If the clips folder does not work, the same snapshot goes into another one. When a game ends, `end_capture`
+stops everything but the replay, which can be saved for a minute (`record/state.rs`), unless another game needs the
+memory. What a computer can do is looked at when a game begins, and stays the same for its recorder until it ends.
+
 By hand, there is no replay: `capture` is only started with the key, writes to the file from its first picture on and
 is gone with the end of the recording. A pause is cut out by the times of the packets, so nothing is encoded meanwhile.
 Bookmarks take their place from the recorder, which knows how much is in the file.

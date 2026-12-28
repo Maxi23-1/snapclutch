@@ -2,7 +2,11 @@
 //!
 //! The thread that shows the bar also owns the recording: whoever wants it to end only says so, and the thread does it.
 
-use super::{plan, Full, Session, State};
+use super::{
+    plan,
+    state::{Full, State},
+    Session,
+};
 use crate::{
     app::{self, App},
     error::{Kind, Result},
@@ -10,7 +14,7 @@ use crate::{
     window,
 };
 use snapclutch_capture::CaptureEvent;
-use snapclutch_core::{AudioRole, CaptureStats, Clip};
+use snapclutch_core::{AudioRole, CaptureStats, Clip, Hardware};
 use snapclutch_snip::{Look, Part, Press, Rect, Status};
 use std::{
     cell::Cell,
@@ -184,6 +188,9 @@ impl App {
         let handle = self.handle.clone();
         let on_event = move |event| match event {
             CaptureEvent::Warning(what) => eprintln!("recorder of a part: {what}"),
+            CaptureEvent::Sound { name, problem, .. } => {
+                eprintln!("sound of {name} in a part: {problem:?}")
+            }
             CaptureEvent::RecordingEnded(why) => {
                 eprintln!("the recording of a part ended: {why}");
                 app::with(&handle, |app| app.end_region(End::Cut));
@@ -198,6 +205,7 @@ impl App {
             recorder: Arc::from(recorder),
             wish,
             since: Instant::now(),
+            hardware: Hardware::default(),
         };
         let (mic, sound) = {
             let mut state = lock(&self.recorder.state);

@@ -43,6 +43,11 @@
   "delete": "Sil",
   "close": "Kapat",
   "screen": "Ekran",
+  "savedElsewhere": "Klip klasörü çalışmadı, başka bir klasöre kaydedildi",
+  "micSilent": "Mikrofonun kaydedilmiyor",
+  "soundSilent": "Sesin bir kısmı kaydedilmiyor",
+  "replayEnded": "Tekrar durdu",
+  "keysBlocked": "Bu oyunda tuşlar Snapclutch'a ulaşmıyor",
   "unwritable": "Snapclutch burada hiçbir şey kaydedemiyor:",
   "moveIt": "Snapclutch klasörünü masaüstü gibi başka bir yere taşı ve tekrar aç.",
   "needsWebview": "Snapclutch, bu bilgisayarda eksik olan ücretsiz bir Windows parçası olan WebView2'ye ihtiyaç duyuyor. Tamam'a basarak onu Microsoft'tan indir, sonra Snapclutch'i tekrar aç."

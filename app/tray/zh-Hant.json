@@ -43,6 +43,11 @@
   "delete": "刪除",
   "close": "關閉",
   "screen": "螢幕",
+  "savedElsewhere": "片段資料夾無法使用，已儲存到其他資料夾",
+  "micSilent": "麥克風沒有被錄製",
+  "soundSilent": "部分聲音沒有被錄製",
+  "replayEnded": "重播已停止",
+  "keysBlocked": "在這個遊戲中，按鍵傳不到 Snapclutch",
   "unwritable": "Snapclutch 無法在這裡儲存任何東西：",
   "moveIt": "把 Snapclutch 資料夾移到別的地方，例如桌面，然後重新開啟。",
   "needsWebview": "Snapclutch 需要 WebView2，這是 Windows 的免費元件，而這台電腦上沒有。按「確定」從微軟下載，然後重新開啟 Snapclutch。"

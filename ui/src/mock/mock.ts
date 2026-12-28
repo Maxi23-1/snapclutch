@@ -1,5 +1,5 @@
 // The Rust side for a browser, only while developing. `?` options in the address choose a situation:
-// clips=10000, state=waiting|recording|paused|problem|off, mode=manual, welcome, theme=light, seen=no, tools=missing, slow
+// clips=10000, state=waiting|recording|paused|problem|trouble|off, mode=manual, welcome, theme=light, seen=no, tools=missing, slow, leaving
 
 import type { AppError, CaptureStats, Catalog, Commands, Events, FitPlan, GameInfo, Hardware, Job, LibraryClip, Media, Output, Project, ProjectInfo, RecordSettings, Start, Storage } from "../lib/api";
 import type { Order } from "./artist";
@@ -73,11 +73,15 @@ const situation = (): Events["recording"] => {
   const active = replay && state !== "waiting" && state !== "problem";
   return {
     active,
+    on: replay,
     problem: state === "problem" ? { kind: "noEncoder" } : null,
     game: state === "waiting" || state === "off" ? null : { id: "blockhaven", name: "Blockhaven" },
     target: region ? "region" : active || stats.recording !== null ? "game" : null,
     micMuted: muted,
     stats: active || stats.recording !== null ? { ...stats } : null,
+    silent: state === "trouble" ? ["mic", "sound"] : [],
+    elsewhere: state === "trouble",
+    keysBlocked: state === "trouble",
   };
 };
 
@@ -309,7 +313,7 @@ const answers: Answers = {
     await serve();
     return {
       settings: world, recording: situation(), clips, albums, games: known, jobs, version: "0.1.0",
-      platform: (options.get("platform") as Start["platform"]) ?? "windows", missing: [], toolsReady: options.get("tools") !== "missing", update: null,
+      platform: (options.get("platform") as Start["platform"]) ?? "windows", missing: [], toolsReady: options.get("tools") !== "missing", update: null, leaving: options.has("leaving") ? { making: 1, unsaved: false } : null,
     };
   },
   set_settings: ({ settings }) => {
@@ -405,6 +409,7 @@ const answers: Answers = {
     clips = clips.filter((clip) => !ids.includes(clip.id));
     emit("clips", { added: [], changed: [], removed: ids });
   },
+  projects_with: () => [],
   import_clips: async ({ paths }) => {
     await sleep(500);
     return paths.map((path) => {
@@ -598,6 +603,7 @@ const answers: Answers = {
     return options.has("update") ? { version: "0.2.0", notes: "Faster saves on older drives." } : null;
   },
   install_update: () => {},
+  quit: () => {},
 };
 
 if (options.has("jobs")) {

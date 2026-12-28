@@ -99,7 +99,11 @@ impl App {
     }
 
     pub fn recommended(&self, quality: Quality) -> Choice {
-        recommend::recommend(&self.hardware(), quality, playable())
+        self.recommended_for(&self.hardware(), quality)
+    }
+
+    pub fn recommended_for(&self, hardware: &Hardware, quality: Quality) -> Choice {
+        recommend::recommend(hardware, quality, playable())
     }
 }
 

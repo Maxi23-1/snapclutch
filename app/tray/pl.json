@@ -43,6 +43,11 @@
   "delete": "Usuń",
   "close": "Zamknij",
   "screen": "Ekran",
+  "savedElsewhere": "Folder klipów nie zadziałał, zapisano w innym",
+  "micSilent": "Twój mikrofon nie jest nagrywany",
+  "soundSilent": "Część dźwięku nie jest nagrywana",
+  "replayEnded": "Powtórka została zatrzymana",
+  "keysBlocked": "W tej grze klawisze nie docierają do Snapclutch",
   "unwritable": "Snapclutch nie może tutaj niczego zapisać:",
   "moveIt": "Przenieś folder Snapclutch w inne miejsce, na przykład na pulpit, i otwórz go ponownie.",
   "needsWebview": "Snapclutch potrzebuje WebView2, darmowego składnika Windows, którego brakuje na tym komputerze. Naciśnij OK, żeby pobrać go od Microsoftu, a potem otwórz Snapclutch ponownie."

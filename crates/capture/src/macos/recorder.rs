@@ -8,14 +8,14 @@ use super::{
     sound::{self, Sounds},
     system::Bell,
 };
-use crate::{sink::Sink, CaptureError, OnEvent, Recorder, Saved};
-use snapclutch_core::{AudioRole, CaptureConfig, CaptureStats};
+use crate::{sink::Sink, CaptureError, OnEvent, Recorder, Saved, Snapshot};
+use snapclutch_core::{AudioRole, AudioTrackConfig, CaptureConfig, CaptureStats};
 use snapclutch_replay::StreamInfo;
 use std::{
     path::Path,
     sync::{
         mpsc::{sync_channel, SyncSender},
-        Arc,
+        Arc, Mutex,
     },
     thread::JoinHandle,
 };
@@ -25,22 +25,31 @@ pub struct MacRecorder {
     pub pictures: Arc<Pictures>,
     pub bell: Arc<Bell>,
     sounds: Arc<Sounds>,
-    threads: Vec<JoinHandle<()>>,
+    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 pub type Ready<T> = SyncSender<Result<T, CaptureError>>;
 
-pub fn start(config: CaptureConfig, on_event: OnEvent) -> Result<Box<dyn Recorder>, CaptureError> {
+pub fn start(
+    mut config: CaptureConfig,
+    on_event: OnEvent,
+) -> Result<Box<dyn Recorder>, CaptureError> {
     content::ask_for_permission()?;
-    if config
-        .audio
-        .iter()
-        .any(|track| track.enabled && track.role == AudioRole::Mic)
-    {
-        microphone::ask_for_permission()?;
+    let is_microphone = |track: &AudioTrackConfig| track.enabled && track.role == AudioRole::Mic;
+    let wants_microphone = config.audio.iter().any(is_microphone);
+    let forbidden = wants_microphone
+        .then(|| microphone::ask_for_permission().err())
+        .flatten();
+    if forbidden.is_some() {
+        // A clip without a voice is better than none.
+        config.audio.retain(|track| !is_microphone(track));
     }
     let found = Content::now()?.find(&config.target)?;
     let mut recorder = MacRecorder::new(&config, found.size, sound::open, on_event)?;
+    if let Some(why) = forbidden {
+        let sink = &recorder.sink;
+        sink.sound(AudioRole::Mic, "Microphone", Some(why.to_string()));
+    }
     let (sink, pictures) = (recorder.sink.clone(), recorder.pictures.clone());
     let bell = recorder.bell.clone();
     recorder.run("capture video", move |ready| {
@@ -64,7 +73,7 @@ impl MacRecorder {
             pictures: Arc::new(pictures),
             bell: Arc::default(),
             sounds: Arc::default(),
-            threads: Vec::new(),
+            threads: Mutex::default(),
         };
         let (config, own_sink, sounds) = (config.clone(), sink.clone(), recorder.sounds.clone());
         let sound = recorder.run("capture sound", move |ready| {
@@ -88,6 +97,8 @@ impl MacRecorder {
             .name(name.into())
             .spawn(move || work(ready));
         self.threads
+            .lock()
+            .unwrap()
             .push(thread.map_err(|error| CaptureError::Other(error.to_string()))?);
         answer
             .recv()
@@ -96,9 +107,18 @@ impl MacRecorder {
 }
 
 impl Recorder for MacRecorder {
-    fn save_replay(&self, seconds: Option<f32>, path: &Path) -> Result<Saved, CaptureError> {
+    fn snapshot(&self, seconds: Option<f32>) -> Result<Snapshot, CaptureError> {
         self.sounds.catch_up();
-        self.sink.save_replay(seconds, path)
+        self.sink.snapshot(seconds)
+    }
+
+    fn end_capture(&self) {
+        self.bell.end();
+        self.sounds.stop();
+        for thread in self.threads.lock().unwrap().drain(..) {
+            let _ = thread.join();
+        }
+        self.pictures.end();
     }
 
     fn start_recording(&self, path: &Path) -> Result<(), CaptureError> {
@@ -135,11 +155,6 @@ impl Recorder for MacRecorder {
 
 impl Drop for MacRecorder {
     fn drop(&mut self) {
-        self.bell.end();
-        self.sounds.stop();
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
-        }
-        self.pictures.end();
+        self.end_capture();
     }
 }
