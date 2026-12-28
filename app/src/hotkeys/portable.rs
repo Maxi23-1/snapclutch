@@ -1,4 +1,5 @@
 //! macOS and Linux: every combination is registered with the system, which swallows the key.
+//! Only one normal key with modifiers can be registered, so combinations of several do not work here.
 //! Wayland has no such registration; there, desktop shortcuts run `snapclutch --clip 30`.
 
 use super::{key::Mods, Combo};
@@ -23,8 +24,13 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 .get(&shortcut.id())
                 .copied();
             match (combo, event.state()) {
-                (Some(combo), ShortcutState::Pressed) => app.key_down(combo.key, combo.mods),
-                (Some(combo), ShortcutState::Released) => app.key_up(combo.key),
+                (Some(combo), ShortcutState::Pressed) => {
+                    let keys: Vec<_> = combo.keys.iter().collect();
+                    app.key_down(keys[0], &keys, combo.mods);
+                }
+                (Some(combo), ShortcutState::Released) => {
+                    combo.keys.iter().for_each(|key| app.key_up(key));
+                }
                 (None, _) => {}
             }
         })
@@ -32,6 +38,11 @@ pub fn plugin() -> TauriPlugin<Wry> {
 }
 
 impl Listener {
+    /// The system reports every release of what it registered.
+    pub fn is_held(&self, _: Combo) -> bool {
+        true
+    }
+
     pub fn listen(&self, app: &App, combos: Vec<Combo>) {
         let shortcuts = app.handle.global_shortcut();
         let mut registered = lock(&self.registered);
@@ -58,12 +69,12 @@ impl Listener {
         }
         drop(registered);
         for combo in refused {
-            eprintln!("hotkeys: another program has {combo}");
+            eprintln!("hotkeys: the system does not take {combo}, or another program has it");
         }
     }
 }
 
-/// Mouse buttons cannot be registered.
+/// Neither mouse buttons nor several keys can be registered.
 fn shortcut(combo: Combo) -> Option<Shortcut> {
     let mut text = String::new();
     for (mods, name) in [
@@ -76,6 +87,8 @@ fn shortcut(combo: Combo) -> Option<Shortcut> {
             text += name;
         }
     }
-    text += combo.key.name();
-    (!combo.key.is_mouse()).then(|| text.parse().ok()).flatten()
+    let mut keys = combo.keys.iter();
+    let key = keys.next().filter(|key| !key.is_mouse())?;
+    text += key.name();
+    keys.next().is_none().then(|| text.parse().ok()).flatten()
 }

@@ -79,6 +79,8 @@ pub fn tidy(mut settings: Settings) -> Settings {
             hotkey.keys.clear();
         }
     }
+    // Longer than anybody would wait for.
+    settings.screenshots.countdown = settings.screenshots.countdown.min(10);
     let export = &mut settings.export;
     export.target_mb = within(export.target_mb, 1.0, 100_000.0, usual.export.target_mb);
     export.margin = within(export.margin, 0.0, 0.3, usual.export.margin);

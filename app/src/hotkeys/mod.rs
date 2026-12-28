@@ -32,8 +32,8 @@ type Binding = (Gesture, Action, Option<u32>);
 pub struct Hotkeys {
     matcher: Mutex<Matcher<Binding>>,
     gestures: Mutex<Gestures>,
-    /// What each key that is in the middle of a gesture was bound to when it went down.
-    pressed: Mutex<HashMap<Key, Vec<Binding>>>,
+    /// What each combination that is in the middle of a gesture was bound to when it went down.
+    pressed: Mutex<HashMap<Combo, Vec<Binding>>>,
     suspended: Mutex<bool>,
     listener: Listener,
 }
@@ -69,47 +69,63 @@ impl App {
         }
     }
 
-    fn key_down(&self, key: Key, held: Mods) {
-        let bound: Vec<Binding> = lock(&self.hotkeys.matcher)
-            .matching(key, held)
-            .into_iter()
-            .flat_map(|(_, bindings)| bindings.iter().copied())
-            .collect();
-        if bound.is_empty() {
-            return;
+    /// `held` are all keys that are down now, with `key`.
+    fn key_down(&self, key: Key, held: &[Key], mods: Mods) {
+        let bound: Vec<(Combo, Uses, Vec<Binding>)> = {
+            let matcher = lock(&self.hotkeys.matcher);
+            let matching = matcher.matching(key, held, mods).into_iter();
+            matching
+                .map(|(combo, bindings)| {
+                    let mut uses = Uses {
+                        may_grow: matcher.may_grow(combo),
+                        ..Uses::default()
+                    };
+                    bindings.iter().for_each(|(gesture, ..)| uses.add(*gesture));
+                    (combo, uses, bindings.to_vec())
+                })
+                .collect()
+        };
+        for (combo, uses, bindings) in bound {
+            lock(&self.hotkeys.pressed).insert(combo, bindings);
+            let next = lock(&self.hotkeys.gestures).down(combo, uses, Instant::now());
+            self.follow_gesture(combo, next);
         }
-        let mut uses = Uses::default();
-        bound.iter().for_each(|(gesture, ..)| uses.add(*gesture));
-        lock(&self.hotkeys.pressed).insert(key, bound);
-        let next = lock(&self.hotkeys.gestures).down(key, uses, Instant::now());
-        self.follow_gesture(key, next);
     }
 
     fn key_up(&self, key: Key) {
-        let next = lock(&self.hotkeys.gestures).up(key, Instant::now());
-        self.follow_gesture(key, next);
+        let combos = lock(&self.hotkeys.gestures).with_key(key);
+        for combo in combos {
+            let next = lock(&self.hotkeys.gestures).up(combo, Instant::now());
+            self.follow_gesture(combo, next);
+        }
     }
 
-    fn follow_gesture(&self, key: Key, (happened, due): (Option<Gesture>, Option<Instant>)) {
+    /// The time of a combination is over.
+    fn gesture_is_due(&self, combo: Combo) {
+        if !self.hotkeys.listener.is_held(combo) {
+            // Its release never arrived, so nobody has held it all the time.
+            let next = lock(&self.hotkeys.gestures).up(combo, Instant::now());
+            self.follow_gesture(combo, next);
+        }
+        let happened = lock(&self.hotkeys.gestures).expire(combo, Instant::now());
+        self.follow_gesture(combo, (happened, None));
+    }
+
+    fn follow_gesture(&self, combo: Combo, (happened, due): (Option<Gesture>, Option<Instant>)) {
         if let Some(gesture) = happened {
-            self.gesture(key, gesture);
+            self.gesture(combo, gesture);
         }
         if let Some(due) = due {
             let handle = self.handle.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep_until(due.into()).await;
-                app::with(&handle, |app| {
-                    let happened = lock(&app.hotkeys.gestures).expire(key, Instant::now());
-                    if let Some(gesture) = happened {
-                        app.gesture(key, gesture);
-                    }
-                })
+                app::with(&handle, |app| app.gesture_is_due(combo))
             });
         }
     }
 
-    fn gesture(&self, key: Key, gesture: Gesture) {
-        let bound = lock(&self.hotkeys.pressed).get(&key).cloned();
+    fn gesture(&self, combo: Combo, gesture: Gesture) {
+        let bound = lock(&self.hotkeys.pressed).get(&combo).cloned();
         for (_, action, seconds) in bound
             .into_iter()
             .flatten()
@@ -138,7 +154,8 @@ mod tests {
         let matcher = bindings(&[key("F8", Some(15)), key("Alt+F8", None), key("", Some(1))]);
         let of = |keys: &str| {
             let combo = Combo::parse(keys).unwrap();
-            let found = matcher.matching(combo.key, combo.mods);
+            let held: Vec<Key> = combo.keys.iter().collect();
+            let found = matcher.matching(held[0], &held, combo.mods);
             found
                 .iter()
                 .flat_map(|(_, all)| all.iter().map(|b| b.2))

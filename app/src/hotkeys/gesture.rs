@@ -1,7 +1,7 @@
 //! Tells a tap, a double tap and a hold apart. A key that only knows taps acts at once; the others wait
 //! until it is clear what the user means.
 
-use super::key::Key;
+use super::key::{Combo, Key};
 use snapclutch_core::Gesture;
 use std::{
     collections::HashMap,
@@ -12,6 +12,9 @@ use std::{
 const HOLD: Duration = Duration::from_millis(450);
 /// How soon a second tap has to follow.
 const AGAIN: Duration = Duration::from_millis(280);
+/// How long keys that belong together may take to all be down. Only a tap that could become a larger combination waits
+/// for this, and at most until it is let go.
+const TOGETHER: Duration = Duration::from_millis(200);
 
 /// What a combination can be used for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -19,6 +22,8 @@ pub struct Uses {
     pub tap: bool,
     pub double: bool,
     pub hold: bool,
+    /// More keys could make it another combination.
+    pub may_grow: bool,
 }
 
 impl Uses {
@@ -48,52 +53,74 @@ struct Press {
     due: Option<Instant>,
 }
 
-/// Keys that are in the middle of a gesture.
+/// Combinations that are in the middle of a gesture.
 #[derive(Debug, Default)]
 pub struct Gestures {
-    presses: HashMap<Key, Press>,
+    presses: HashMap<Combo, Press>,
 }
 
 impl Gestures {
     /// Returns what has happened, and when to call [`Self::expire`] if nothing else does before.
     pub fn down(
         &mut self,
-        key: Key,
+        combo: Combo,
         uses: Uses,
         now: Instant,
     ) -> (Option<Gesture>, Option<Instant>) {
-        let before = self.presses.get(&key);
+        // What it grew out of was only on the way to this one.
+        self.presses.retain(|other, _| !combo.outdoes(other));
+        let before = self.presses.get(&combo);
         let is_second = before.is_some_and(|press| {
             press.phase == Phase::Between && press.due.is_some_and(|due| now <= due)
         });
         let (phase, happened, due) = if is_second {
             (Phase::Over, Some(Gesture::DoubleTap), None)
-        } else if uses.tap && !uses.double && !uses.hold {
+        } else if uses.tap && !uses.double && !uses.hold && !uses.may_grow {
             (Phase::Over, Some(Gesture::Tap), None)
         } else {
-            (Phase::First, None, uses.hold.then_some(now + HOLD))
+            let wait = match uses {
+                Uses { hold: true, .. } => Some(HOLD),
+                // A second tap decides that one, not the time.
+                Uses { double: true, .. } => None,
+                _ => Some(TOGETHER),
+            };
+            (Phase::First, None, wait.map(|wait| now + wait))
         };
-        self.presses.insert(key, Press { phase, uses, due });
+        self.presses.insert(combo, Press { phase, uses, due });
         (happened, due)
     }
 
-    pub fn up(&mut self, key: Key, now: Instant) -> (Option<Gesture>, Option<Instant>) {
-        let Some(press) = self.presses.get_mut(&key) else {
+    /// Any of its keys was let go.
+    pub fn up(&mut self, combo: Combo, now: Instant) -> (Option<Gesture>, Option<Instant>) {
+        let Some(press) = self.presses.get_mut(&combo) else {
             return (None, None);
         };
+        if press.phase == Phase::Between {
+            // The rest of its keys follow the first one.
+            return (None, None);
+        }
         if press.phase == Phase::First && press.uses.double {
             press.phase = Phase::Between;
             press.due = Some(now + AGAIN);
             return (None, press.due);
         }
         let was_tap = press.phase == Phase::First && press.uses.tap;
-        self.presses.remove(&key);
+        self.presses.remove(&combo);
         (was_tap.then_some(Gesture::Tap), None)
     }
 
-    /// The time of a key is over, unless something happened since.
-    pub fn expire(&mut self, key: Key, now: Instant) -> Option<Gesture> {
-        let press = self.presses.get_mut(&key)?;
+    /// Everything that `key` is a part of.
+    pub fn with_key(&self, key: Key) -> Vec<Combo> {
+        let combos = self.presses.keys();
+        combos
+            .filter(|combo| combo.keys.contains(key))
+            .copied()
+            .collect()
+    }
+
+    /// The time of a combination is over, unless something happened since.
+    pub fn expire(&mut self, combo: Combo, now: Instant) -> Option<Gesture> {
+        let press = self.presses.get_mut(&combo)?;
         if press.due.is_none_or(|due| due > now) {
             return None;
         }
@@ -101,11 +128,15 @@ impl Gestures {
         match press.phase {
             Phase::First => {
                 press.phase = Phase::Over;
-                Some(Gesture::Hold)
+                Some(if press.uses.hold {
+                    Gesture::Hold
+                } else {
+                    Gesture::Tap
+                })
             }
             Phase::Between => {
                 let was_tap = press.uses.tap;
-                self.presses.remove(&key);
+                self.presses.remove(&combo);
                 was_tap.then_some(Gesture::Tap)
             }
             Phase::Over => None,
@@ -120,8 +151,12 @@ mod tests {
     struct Setup {
         gestures: Gestures,
         start: Instant,
-        key: Key,
+        combo: Combo,
         uses: Uses,
+    }
+
+    fn combo(text: &str) -> Combo {
+        Combo::parse(text).unwrap()
     }
 
     impl Setup {
@@ -131,7 +166,7 @@ mod tests {
             Self {
                 gestures: Gestures::default(),
                 start: Instant::now(),
-                key: Key::named("F8").unwrap(),
+                combo: combo("F8"),
                 uses,
             }
         }
@@ -142,17 +177,17 @@ mod tests {
 
         fn down(&mut self, ms: u64) -> Option<Gesture> {
             let at = self.at(ms);
-            self.gestures.down(self.key, self.uses, at).0
+            self.gestures.down(self.combo, self.uses, at).0
         }
 
         fn up(&mut self, ms: u64) -> Option<Gesture> {
             let at = self.at(ms);
-            self.gestures.up(self.key, at).0
+            self.gestures.up(self.combo, at).0
         }
 
         fn wait(&mut self, ms: u64) -> Option<Gesture> {
             let at = self.at(ms);
-            self.gestures.expire(self.key, at)
+            self.gestures.expire(self.combo, at)
         }
     }
 
@@ -220,5 +255,58 @@ mod tests {
         key.down(1000);
         key.up(1050);
         assert_eq!(key.down(1100), Some(DoubleTap));
+    }
+
+    #[test]
+    fn a_tap_that_can_grow_waits_for_the_other_keys() {
+        let mut key = Setup::new(&[Tap]);
+        key.uses.may_grow = true;
+        // Let go early, it was meant alone.
+        assert_eq!(key.down(0), None);
+        assert_eq!(key.up(80), Some(Tap));
+        assert_eq!(key.wait(200), None);
+        // Nothing else came.
+        assert_eq!(key.down(1000), None);
+        assert_eq!(key.wait(1200), Some(Tap));
+        assert_eq!(key.up(1300), None);
+    }
+
+    #[test]
+    fn a_larger_combination_takes_over() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let (small, large) = (combo("KeyE"), combo("KeyQ+KeyE"));
+        for wanted in [Tap, DoubleTap, Hold] {
+            let mut gestures = Gestures::default();
+            let mut uses = Uses {
+                may_grow: true,
+                ..Uses::default()
+            };
+            uses.add(wanted);
+            assert_eq!(gestures.down(small, uses, at(0)).0, None);
+            let tap = Uses {
+                tap: true,
+                ..Uses::default()
+            };
+            assert_eq!(gestures.down(large, tap, at(60)).0, Some(Tap));
+            assert_eq!(gestures.with_key(Key::named("KeyE").unwrap()), [large]);
+            assert_eq!(gestures.expire(small, at(500)), None);
+            assert_eq!(gestures.up(small, at(510)), (None, None));
+            assert_eq!(gestures.up(large, at(510)), (None, None));
+        }
+    }
+
+    #[test]
+    fn letting_go_of_several_keys_is_one_release() {
+        let mut keys = Setup::new(&[Tap, DoubleTap]);
+        keys.combo = combo("KeyQ+KeyE");
+        keys.down(0);
+        // One finger is always a little later than the other.
+        assert_eq!((keys.up(80), keys.up(95)), (None, None));
+        assert_eq!(keys.down(200), Some(DoubleTap));
+        assert_eq!((keys.up(260), keys.up(270)), (None, None));
+        keys.down(1000);
+        assert_eq!((keys.up(1080), keys.up(1090)), (None, None));
+        assert_eq!(keys.wait(1360), Some(Tap));
     }
 }

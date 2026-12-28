@@ -3,7 +3,7 @@
 use std::fmt;
 
 /// A physical key or mouse button: an index into [`KEYS`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Key(u8);
 
 /// Not scan codes: the mouse has none.
@@ -74,8 +74,6 @@ impl Key {
     }
 
     /// The modifier this key acts as while it is held.
-    #[cfg(any(windows, test))]
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn modifier(self) -> Mods {
         match self.name() {
             "ControlLeft" | "ControlRight" => Mods::CTRL,
@@ -107,8 +105,6 @@ impl Mods {
         Self(self.0 | other.0)
     }
 
-    #[cfg(any(windows, test))]
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn both(self, other: Self) -> Self {
         Self(self.0 & other.0)
     }
@@ -126,21 +122,72 @@ impl Mods {
     }
 }
 
-/// Something that can be bound, such as `Ctrl+Shift+KeyA`.
+/// Several keys at once, each only once and always in the same order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Keys {
+    /// The rest of them are the default, so that equal sets are equal.
+    keys: [Key; Self::MOST],
+    count: u8,
+}
+
+impl Keys {
+    /// No hand holds more besides the modifiers, and many keyboards cannot report more either.
+    pub const MOST: usize = 4;
+
+    pub fn iter(&self) -> impl Iterator<Item = Key> + '_ {
+        self.keys[..self.count as usize].iter().copied()
+    }
+
+    pub fn count(&self) -> usize {
+        self.count.into()
+    }
+
+    pub fn contains(&self, key: Key) -> bool {
+        self.iter().any(|own| own == key)
+    }
+
+    /// `None` if there are too many.
+    fn with(mut self, key: Key) -> Option<Self> {
+        if self.contains(key) {
+            return Some(self);
+        }
+        let count = self.count();
+        *self.keys.get_mut(count)? = key;
+        self.count += 1;
+        self.keys[..=count].sort();
+        Some(self)
+    }
+}
+
+/// Something that can be bound, such as `Ctrl+Shift+KeyA` or `KeyQ+KeyE`. The order of the names does not matter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Combo {
     pub mods: Mods,
-    pub key: Key,
+    /// At least one.
+    pub keys: Keys,
 }
 
 impl Combo {
     pub fn parse(text: &str) -> Option<Self> {
-        let mut parts = text.split('+').rev();
-        let key = Key::named(parts.next()?)?;
-        let mods = parts.try_fold(Mods::default(), |all, name| {
-            Some(all.with(Mods::named(name)?))
-        })?;
-        Some(Self { mods, key })
+        let mut combo = Self {
+            mods: Mods::default(),
+            keys: Keys::default(),
+        };
+        for name in text.split('+') {
+            if let Some(mods) = Mods::named(name) {
+                combo.mods = combo.mods.with(mods);
+            } else {
+                combo.keys = combo.keys.with(Key::named(name)?)?;
+            }
+        }
+        (combo.keys.count() > 0).then_some(combo)
+    }
+
+    /// Whether this one asks for everything that the other does, and for more.
+    pub fn outdoes(&self, other: &Self) -> bool {
+        self != other
+            && self.mods.contains(other.mods)
+            && other.keys.iter().all(|key| self.keys.contains(key))
     }
 }
 
@@ -151,7 +198,13 @@ impl fmt::Display for Combo {
                 write!(f, "{name}+")?;
             }
         }
-        f.write_str(self.key.name())
+        for (at, key) in self.keys.iter().enumerate() {
+            if at > 0 {
+                f.write_str("+")?;
+            }
+            f.write_str(key.name())?;
+        }
+        Ok(())
     }
 }
 
@@ -179,8 +232,30 @@ mod tests {
     }
 
     #[test]
+    fn several_keys_are_the_same_in_any_order() {
+        let of = |text| Combo::parse(text).unwrap();
+        assert_eq!(of("KeyQ+KeyE"), of("KeyE+KeyQ"));
+        assert_eq!(of("KeyS+Ctrl+KeyA"), of("Ctrl+KeyA+KeyS"));
+        assert_eq!(of("KeyA+KeyA"), of("KeyA"));
+        assert_eq!(of("Mouse4+KeyQ").keys.count(), 2);
+        assert_eq!(of("KeyE+KeyQ+Mouse5+F8").to_string(), "KeyQ+KeyE+F8+Mouse5");
+        assert_eq!(Combo::parse("KeyA+KeyB+KeyC+KeyD+KeyE"), None);
+    }
+
+    #[test]
+    fn more_keys_outdo_fewer() {
+        let of = |text| Combo::parse(text).unwrap();
+        assert!(of("KeyQ+KeyE").outdoes(&of("KeyE")));
+        assert!(of("Ctrl+KeyE").outdoes(&of("KeyE")));
+        assert!(of("Ctrl+KeyQ+KeyE").outdoes(&of("KeyQ+KeyE")));
+        assert!(!of("KeyE").outdoes(&of("KeyE")));
+        assert!(!of("KeyQ+KeyE").outdoes(&of("Ctrl+KeyE")));
+        assert!(!of("KeyA+KeyS").outdoes(&of("KeyS+KeyD")));
+    }
+
+    #[test]
     fn nonsense_is_refused() {
-        for text in ["", "+", "Ctrl", "Ctrl+", "Hyper+KeyA", "KeyA+Ctrl", "keya"] {
+        for text in ["", "+", "Ctrl", "Ctrl+", "Hyper+KeyA", "KeyA+", "keya"] {
             assert_eq!(Combo::parse(text), None, "{text}");
         }
     }

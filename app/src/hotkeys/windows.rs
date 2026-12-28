@@ -25,8 +25,10 @@ use windows_sys::{
             Input::{
                 GetRawInputData,
                 KeyboardAndMouse::{
-                    GetAsyncKeyState, MapVirtualKeyW, MAPVK_VK_TO_VSC_EX, VK_CONTROL, VK_LWIN,
-                    VK_MBUTTON, VK_MENU, VK_RWIN, VK_SHIFT, VK_XBUTTON1, VK_XBUTTON2,
+                    GetAsyncKeyState, MapVirtualKeyW, MAPVK_VK_TO_VSC_EX, VK_CLEAR, VK_CONTROL,
+                    VK_DECIMAL, VK_DELETE, VK_DOWN, VK_END, VK_HOME, VK_INSERT, VK_LEFT, VK_LWIN,
+                    VK_MBUTTON, VK_MENU, VK_NEXT, VK_NUMPAD0, VK_NUMPAD9, VK_PRIOR, VK_RIGHT,
+                    VK_RWIN, VK_SHIFT, VK_UP, VK_XBUTTON1, VK_XBUTTON2,
                 },
                 RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
                 RAWKEYBOARD, RIDEV_INPUTSINK, RIDEV_REMOVE, RID_INPUT, RIM_TYPEKEYBOARD,
@@ -50,23 +52,44 @@ const REPEAT: Duration = Duration::from_millis(1200);
 
 #[derive(Default)]
 pub struct Listener {
-    wanted: Mutex<Vec<Key>>,
+    wanted: Mutex<Wanted>,
+    keyboard: Mutex<Keyboard>,
     thread: OnceLock<u32>,
+}
+
+/// What has to be watched for the bindings there are.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Wanted {
+    keyboard: bool,
+    buttons: Vec<Key>,
+}
+
+impl Wanted {
+    fn of(combos: &[Combo]) -> Self {
+        let mut wanted = Self::default();
+        for combo in combos {
+            let several = combo.keys.count() > 1;
+            // With several buttons a modifier may also be the last to go down.
+            wanted.keyboard |= several && combo.mods != Mods::default();
+            for key in combo.keys.iter() {
+                if !key.is_mouse() {
+                    wanted.keyboard = true;
+                } else if !wanted.buttons.contains(&key) {
+                    wanted.buttons.push(key);
+                }
+            }
+        }
+        wanted
+    }
 }
 
 impl Listener {
     /// The thread starts with the first binding.
     pub fn listen(&self, app: &App, combos: Vec<Combo>) {
-        let mut keys: Vec<Key> = Vec::new();
-        for combo in combos {
-            if !keys.contains(&combo.key) {
-                keys.push(combo.key);
-            }
-        }
-        if keys.is_empty() && self.thread.get().is_none() {
+        if combos.is_empty() && self.thread.get().is_none() {
             return;
         }
-        *lock(&self.wanted) = keys;
+        *lock(&self.wanted) = Wanted::of(&combos);
         let thread = *self.thread.get_or_init(|| {
             let handle = app.handle.clone();
             let (ready, started) = mpsc::channel();
@@ -78,6 +101,18 @@ impl Listener {
         if !sent {
             eprintln!("hotkeys: {}", std::io::Error::last_os_error());
         }
+    }
+
+    /// Asks the hardware, because a release can get lost.
+    pub fn is_held(&self, combo: Combo) -> bool {
+        let keyboard = lock(&self.keyboard);
+        combo.keys.iter().all(|key| {
+            if key.is_mouse() {
+                is_down(mouse_code(key))
+            } else {
+                keyboard.has(key, is_key_down)
+            }
+        })
     }
 }
 
@@ -102,7 +137,7 @@ fn run(handle: AppHandle, ready: mpsc::Sender<u32>) {
         let _ = ready.send(GetCurrentThreadId());
         drop(ready);
         let app = handle.state::<App>();
-        let mut keyboard = Keyboard::default();
+        let keyboard = &app.hotkeys.listener.keyboard;
         let mut mouse: Vec<(Key, bool)> = Vec::new();
         let mut listening = false;
 
@@ -110,34 +145,51 @@ fn run(handle: AppHandle, ready: mpsc::Sender<u32>) {
         while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
             match message.message {
                 WM_INPUT => {
-                    if let Some(change) = read(message.lParam as HRAWINPUT)
-                        .and_then(|raw| keyboard.update(raw.0, raw.1, Instant::now()))
-                    {
-                        match change {
-                            Change::Down(key) => {
-                                app.key_down(key, keyboard.modifiers(key, system_modifiers()))
-                            }
-                            Change::Up(key) => app.key_up(key),
+                    let Some(stroke) = read(message.lParam as HRAWINPUT) else {
+                        continue;
+                    };
+                    let change = lock(keyboard).update(stroke, Instant::now());
+                    match change {
+                        Some(Change::Down(key)) => {
+                            let lost = lock(keyboard).forget_lost(key, is_key_down);
+                            lost.into_iter().for_each(|key| app.key_up(key));
+                            let (mut held, mods) = {
+                                let keyboard = lock(keyboard);
+                                (keyboard.keys(), keyboard.modifiers(key, system_modifiers()))
+                            };
+                            held.extend(
+                                mouse.iter().filter(|(_, down)| *down).map(|(key, _)| *key),
+                            );
+                            // The system may not have noticed this one yet.
+                            app.key_down(key, &held, mods.with(key.modifier()));
                         }
+                        Some(Change::Up(key)) => app.key_up(key),
+                        None => {}
                     }
                 }
                 WM_TIMER if message.wParam == MOUSE_TIMER => {
-                    for (key, was_down) in &mut mouse {
-                        let down = is_down(mouse_code(*key));
-                        if down != std::mem::replace(was_down, down) {
-                            if down {
-                                app.key_down(*key, system_modifiers());
-                            } else {
-                                app.key_up(*key);
-                            }
+                    for at in 0..mouse.len() {
+                        let (key, was_down) = mouse[at];
+                        let down = is_down(mouse_code(key));
+                        if down == was_down {
+                            continue;
                         }
+                        mouse[at].1 = down;
+                        if !down {
+                            app.key_up(key);
+                            continue;
+                        }
+                        let lost = lock(keyboard).forget_lost(key, is_key_down);
+                        lost.into_iter().for_each(|key| app.key_up(key));
+                        let mut held = lock(keyboard).keys();
+                        held.extend(mouse.iter().filter(|(_, down)| *down).map(|(key, _)| *key));
+                        app.key_down(key, &held, system_modifiers());
                     }
                 }
                 WM_WANTED => {
                     let wanted = lock(&app.hotkeys.listener.wanted).clone();
-                    let (buttons, keys): (Vec<Key>, Vec<Key>) =
-                        wanted.into_iter().partition(|key| key.is_mouse());
-                    mouse = buttons
+                    mouse = wanted
+                        .buttons
                         .into_iter()
                         .map(|key| (key, is_down(mouse_code(key))))
                         .collect();
@@ -146,9 +198,9 @@ fn run(handle: AppHandle, ready: mpsc::Sender<u32>) {
                     } else {
                         SetTimer(window, MOUSE_TIMER, MOUSE_POLL_MS, None);
                     }
-                    if listening != !keys.is_empty() {
-                        listening = !listening;
-                        keyboard = Keyboard::default();
+                    if listening != wanted.keyboard {
+                        listening = wanted.keyboard;
+                        *lock(keyboard) = Keyboard::default();
                         if !watch_keyboard(window, listening) {
                             eprintln!("hotkeys: {}", std::io::Error::last_os_error());
                         }
@@ -172,9 +224,18 @@ unsafe fn watch_keyboard(window: windows_sys::Win32::Foundation::HWND, on: bool)
     RegisterRawInputDevices(&device, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0
 }
 
-/// The key and whether it went down. Keys that programs press count too, because macro keyboards and
+/// Something that a key did, as the system told it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Stroke {
+    key: Key,
+    down: bool,
+    /// The system's own name for the key, which depends on the layout.
+    code: u16,
+}
+
+/// Keys that programs press count too, because macro keyboards and
 /// Stream Decks work that way.
-unsafe fn read(handle: HRAWINPUT) -> Option<(Key, bool)> {
+unsafe fn read(handle: HRAWINPUT) -> Option<Stroke> {
     let mut input: RAWINPUT = std::mem::zeroed();
     let mut size = size_of::<RAWINPUT>() as u32;
     let read = GetRawInputData(
@@ -190,7 +251,7 @@ unsafe fn read(handle: HRAWINPUT) -> Option<(Key, bool)> {
     decode(&input.data.keyboard)
 }
 
-fn decode(keyboard: &RAWKEYBOARD) -> Option<(Key, bool)> {
+fn decode(keyboard: &RAWKEYBOARD) -> Option<Stroke> {
     // Part of a longer sequence, such as the second half of Pause.
     const FAKE: u16 = 0xFF;
     if keyboard.VKey == FAKE {
@@ -207,12 +268,39 @@ fn decode(keyboard: &RAWKEYBOARD) -> Option<(Key, bool)> {
         0 => unsafe { MapVirtualKeyW(keyboard.VKey as u32, MAPVK_VK_TO_VSC_EX) as u16 },
         code => prefix | code & 0x7F,
     };
-    let key = Key::from_scan(scan)?;
-    Some((key, flags & RI_KEY_BREAK == 0))
+    Some(Stroke {
+        key: Key::from_scan(scan)?,
+        down: flags & RI_KEY_BREAK == 0,
+        code: keyboard.VKey,
+    })
 }
 
 fn is_down(virtual_key: u16) -> bool {
     unsafe { GetAsyncKeyState(virtual_key as i32) < 0 }
+}
+
+/// Whether a key is down that said so before, under `code`.
+fn is_key_down(key: Key, code: u16) -> bool {
+    // On the number pad the code changes with Num Lock and Shift while the key is held.
+    const OTHER_NAMES: [(&str, u16); 11] = [
+        ("Numpad0", VK_INSERT),
+        ("Numpad1", VK_END),
+        ("Numpad2", VK_DOWN),
+        ("Numpad3", VK_NEXT),
+        ("Numpad4", VK_LEFT),
+        ("Numpad5", VK_CLEAR),
+        ("Numpad6", VK_RIGHT),
+        ("Numpad7", VK_HOME),
+        ("Numpad8", VK_UP),
+        ("Numpad9", VK_PRIOR),
+        ("NumpadDecimal", VK_DELETE),
+    ];
+    let numbers = (VK_NUMPAD0..=VK_NUMPAD9).chain([VK_DECIMAL]);
+    let mut names = OTHER_NAMES.iter().zip(numbers);
+    match names.find(|((name, _), _)| *name == key.name()) {
+        Some(((_, other), number)) => is_down(*other) || is_down(number),
+        None => is_down(code),
+    }
 }
 
 fn mouse_code(key: Key) -> u16 {
@@ -245,19 +333,44 @@ enum Change {
 /// Which keys are down, according to the hardware.
 #[derive(Default)]
 struct Keyboard {
-    down: HashMap<Key, Instant>,
+    /// Since when, and under which code.
+    down: HashMap<Key, (Instant, u16)>,
 }
 
 impl Keyboard {
     /// `None` for auto-repeat.
-    fn update(&mut self, key: Key, down: bool, now: Instant) -> Option<Change> {
+    fn update(&mut self, Stroke { key, down, code }: Stroke, now: Instant) -> Option<Change> {
         if !down {
             self.down.remove(&key);
             return Some(Change::Up(key));
         }
-        let before = self.down.insert(key, now);
-        let repeated = before.is_some_and(|before| now.duration_since(before) < REPEAT);
+        let before = self.down.insert(key, (now, code));
+        let repeated = before.is_some_and(|(before, _)| now.duration_since(before) < REPEAT);
         (!repeated).then_some(Change::Down(key))
+    }
+
+    /// Forgets the keys that were let go while nobody told us: with the screen locked, or while a window was in front
+    /// that belongs to an administrator. `key` was pressed just now.
+    fn forget_lost(&mut self, key: Key, is_down: impl Fn(Key, u16) -> bool) -> Vec<Key> {
+        let mut lost = Vec::new();
+        self.down.retain(|held, (_, code)| {
+            let keep = *held == key || is_down(*held, *code);
+            if !keep {
+                lost.push(*held);
+            }
+            keep
+        });
+        lost
+    }
+
+    fn has(&self, key: Key, is_down: impl Fn(Key, u16) -> bool) -> bool {
+        self.down
+            .get(&key)
+            .is_some_and(|(_, code)| is_down(key, *code))
+    }
+
+    fn keys(&self) -> Vec<Key> {
+        self.down.keys().copied().collect()
     }
 
     /// Modifiers held together with `key`. The system must agree, because a release can get lost.
@@ -294,17 +407,22 @@ mod tests {
         Key::named(name).unwrap()
     }
 
+    fn stroke(key: Key, down: bool) -> Stroke {
+        Stroke { key, down, code: 0 }
+    }
+
     #[test]
     fn decodes_scan_codes() {
-        assert_eq!(decode(&raw(0x1E, 0, 0x41)), Some((key("KeyA"), true)));
+        let decode = |raw| super::decode(&raw).map(|stroke| (stroke.key, stroke.down));
+        assert_eq!(decode(raw(0x1E, 0, 0x41)), Some((key("KeyA"), true)));
         let released = raw(0x1C, RI_KEY_E0 | RI_KEY_BREAK, 0x0D);
-        assert_eq!(decode(&released), Some((key("NumpadEnter"), false)));
+        assert_eq!(decode(released), Some((key("NumpadEnter"), false)));
         assert_eq!(
-            decode(&raw(0x1D, RI_KEY_E1, 0x13)),
+            decode(raw(0x1D, RI_KEY_E1, 0x13)),
             Some((key("Pause"), true))
         );
-        assert_eq!(decode(&raw(0x45, 0, 0xFF)), None);
-        assert_eq!(decode(&raw(0x45, 0, 0x90)), Some((key("NumLock"), true)));
+        assert_eq!(decode(raw(0x45, 0, 0xFF)), None);
+        assert_eq!(decode(raw(0x45, 0, 0x90)), Some((key("NumLock"), true)));
     }
 
     #[test]
@@ -313,19 +431,31 @@ mod tests {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         let a = key("KeyA");
-        assert_eq!(keyboard.update(a, true, at(0)), Some(Change::Down(a)));
-        assert_eq!(keyboard.update(a, true, at(500)), None);
-        assert_eq!(keyboard.update(a, true, at(530)), None);
-        assert_eq!(keyboard.update(a, true, at(5000)), Some(Change::Down(a)));
-        assert_eq!(keyboard.update(a, false, at(5010)), Some(Change::Up(a)));
-        assert_eq!(keyboard.update(a, true, at(5020)), Some(Change::Down(a)));
+        assert_eq!(
+            keyboard.update(stroke(a, true), at(0)),
+            Some(Change::Down(a))
+        );
+        assert_eq!(keyboard.update(stroke(a, true), at(500)), None);
+        assert_eq!(keyboard.update(stroke(a, true), at(530)), None);
+        assert_eq!(
+            keyboard.update(stroke(a, true), at(5000)),
+            Some(Change::Down(a))
+        );
+        assert_eq!(
+            keyboard.update(stroke(a, false), at(5010)),
+            Some(Change::Up(a))
+        );
+        assert_eq!(
+            keyboard.update(stroke(a, true), at(5020)),
+            Some(Change::Down(a))
+        );
     }
 
     #[test]
     fn modifiers_need_hardware_and_system_to_agree() {
         let mut keyboard = Keyboard::default();
         let now = Instant::now();
-        keyboard.update(key("ShiftLeft"), true, now);
+        keyboard.update(stroke(key("ShiftLeft"), true), now);
         let (a, one) = (key("KeyA"), key("Numpad1"));
         assert_eq!(keyboard.modifiers(a, Mods::SHIFT), Mods::SHIFT);
         assert_eq!(keyboard.modifiers(a, Mods::default()), Mods::default());
@@ -334,5 +464,40 @@ mod tests {
             keyboard.modifiers(a, Mods::SHIFT.with(Mods::CTRL)),
             Mods::SHIFT
         );
+    }
+
+    #[test]
+    fn keys_whose_release_got_lost_are_forgotten() {
+        let mut keyboard = Keyboard::default();
+        let now = Instant::now();
+        let [q, w, e] = ["KeyQ", "KeyW", "KeyE"].map(key);
+        for key in [q, w, e] {
+            keyboard.update(stroke(key, true), now);
+        }
+        // Q was let go in front of another window. E is so new that the system does not know it yet.
+        let really = |key: Key, _| key == w;
+        assert_eq!(keyboard.forget_lost(e, really), [q]);
+        let mut held = keyboard.keys();
+        held.sort();
+        assert_eq!(held, [w, e]);
+        assert!(
+            keyboard.has(w, really) && !keyboard.has(e, really) && !keyboard.has(q, |_, _| true)
+        );
+        // Pressed again right away, it counts as a new press and not as a repeated one.
+        assert_eq!(keyboard.update(stroke(q, true), now), Some(Change::Down(q)));
+    }
+
+    #[test]
+    fn only_what_is_bound_is_watched() {
+        let of = |names: &[&str]| {
+            let combos: Vec<Combo> = names.iter().filter_map(|name| Combo::parse(name)).collect();
+            let wanted = Wanted::of(&combos);
+            (wanted.keyboard, wanted.buttons.len())
+        };
+        assert_eq!(of(&[]), (false, 0));
+        assert_eq!(of(&["F8", "KeyQ+KeyE"]), (true, 0));
+        assert_eq!(of(&["Mouse4", "Ctrl+Mouse4", "Mouse4+Mouse5"]), (false, 2));
+        assert_eq!(of(&["Ctrl+Mouse4+Mouse5"]), (true, 2));
+        assert_eq!(of(&["KeyQ+MouseMiddle"]), (true, 1));
     }
 }
