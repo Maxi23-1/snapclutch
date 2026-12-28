@@ -102,7 +102,8 @@ jobs:
       - name: Use it like the app does
         run: |
           cd dist
-          unzip ffmpeg-${{ matrix.system }}.zip
+          # Git's shell on Windows has no unzip.
+          unzip -o ffmpeg-${{ matrix.system }}.zip || 7z x -y ffmpeg-${{ matrix.system }}.zip
           chmod +x ffmpeg*
           bash ../packaging/ffmpeg/check.sh "$PWD/$(ls ffmpeg ffmpeg.exe 2>/dev/null | head -1)"
       - name: Size
