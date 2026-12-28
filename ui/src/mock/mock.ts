@@ -1,8 +1,9 @@
 // The Rust side for a browser, only while developing. `?` options in the address choose a situation:
-// clips=10000, state=waiting|recording|problem|off, welcome, theme=light, seen=no, tools=missing, slow
+// clips=10000, state=waiting|recording|paused|problem|off, mode=manual, welcome, theme=light, seen=no, tools=missing, slow
 
 import type { AppError, CaptureStats, Catalog, Commands, Events, FitPlan, GameInfo, Hardware, Job, LibraryClip, Media, Output, Project, ProjectInfo, RecordSettings, Start } from "../lib/api";
 import type { Order } from "./artist";
+import { documents, fromBase64, imageHits, keep as keepPicture, pictureAt, smaller } from "./images";
 import { SCENE_OF, albums, dice, games, hits, makeClip, makeClips, settings, sources } from "./data";
 import { SCENES, type SceneName } from "./scenes";
 import { mix } from "./mixer";
@@ -34,12 +35,13 @@ let clips = makeClips(Number(options.get("clips") ?? 118), now);
 let world = structuredClone(settings);
 if (options.get("theme")) world.theme = options.get("theme") as "light";
 if (options.has("welcome")) world.welcomed = false;
-if (options.get("seen") !== "no") world.seen = ["library", "editor", "discover"];
+if (options.get("seen") !== "no") world.seen = ["library", "editor", "discover", "image"];
 if (options.get("accent")) world.accent = `#${options.get("accent")}`;
 if (options.has("compact")) world.compact = true;
+if (options.get("mode")) world.mode = options.get("mode") as "manual";
 
 const state = options.get("state") ?? "playing";
-let replay = state !== "off";
+let replay = state !== "off" && world.mode !== "manual";
 let jobs: Job[] = [];
 let nextId = 1;
 
@@ -59,8 +61,10 @@ count();
 
 const stats: CaptureStats = {
   encoder: "nvenc", codec: "h264", width: 1920, height: 1080, fps: 60, frames: 0, dropped: 0, bitrate: 19_600,
-  buffered: state === "playing" ? 41 : 60, memoryBytes: 0, diskBytes: 0, recording: state === "recording" ? 134 : null,
+  buffered: state === "playing" ? 41 : 60, memoryBytes: 0, diskBytes: 0, recording: state === "recording" || state === "paused" ? 134 : null, paused: state === "paused",
 };
+/** Bookmarks of the running recording. */
+let marks: LibraryClip["markers"] = [];
 let muted = false;
 
 const situation = (): Events["recording"] => {
@@ -69,20 +73,20 @@ const situation = (): Events["recording"] => {
     active,
     problem: state === "problem" ? { kind: "noEncoder" } : null,
     game: state === "waiting" || state === "off" ? null : { id: "blockhaven", name: "Blockhaven" },
-    target: active ? "game" : null,
+    target: active || stats.recording !== null ? "game" : null,
     micMuted: muted,
-    stats: active ? { ...stats } : null,
+    stats: active || stats.recording !== null ? { ...stats } : null,
   };
 };
 
 setInterval(() => {
-  if (!situation().active) return;
-  stats.buffered = Math.min(world.record.replaySeconds, stats.buffered + 1);
+  if (!situation().stats) return;
+  stats.buffered = replay ? Math.min(world.record.replaySeconds, stats.buffered + 1) : 0;
   stats.memoryBytes = (stats.buffered * stats.bitrate * 1000) / 8;
   stats.frames += 60;
   stats.fps = 59.4 + Math.random();
   stats.bitrate = 19_000 + Math.round(Math.random() * 1800);
-  if (stats.recording !== null) stats.recording += 1;
+  if (stats.recording !== null && !stats.paused) stats.recording += 1;
   emit("stats", stats);
 }, 1000);
 
@@ -217,7 +221,7 @@ function makeProject(clip: LibraryClip | null): Project {
     id: `p${nextId++}`,
     name: clip?.title ?? "",
     clip: clip?.id ?? null,
-    canvas: { width: clip?.width || 1920, height: clip?.height || 1080, fps: 60, background: "#000000" },
+    canvas: { width: clip?.width || 1920, height: clip?.height || 1080, fps: 60, background: "#000000", blur: 0.5 },
     pictures: media ? [{ id: `t${nextId++}`, name: "", hidden: false, locked: false, clips: [drawn(media, link, 0, media.duration || 5, 0)] }] : [],
     sounds: (media?.kind === "video" ? media.sounds : []).map((name, at) => ({
       id: `t${nextId++}`, name, color: at, volume: 1, pan: 0, muted: false, solo: false, effects: [], clips: [heard(media!, at, link, 0, media!.duration, 0)],
@@ -226,6 +230,7 @@ function makeProject(clip: LibraryClip | null): Project {
     volume: 1,
     effects: [],
     markers: [],
+    tempo: null,
   };
 }
 
@@ -335,13 +340,31 @@ const answers: Answers = {
     return clip;
   },
   toggle_recording: () => {
-    if (!situation().active) fail("nothingRecorded");
-    if (stats.recording === null) stats.recording = 0;
-    else {
-      add(makeClip(`n${nextId++}`, "blockhaven", "recording", Date.now(), Math.max(2, stats.recording), random));
+    if (state === "problem") fail("nothingRecorded");
+    if (stats.recording === null) {
+      stats.recording = 0;
+      marks = [];
+    } else {
+      add({ ...makeClip(`n${nextId++}`, "blockhaven", "recording", Date.now(), Math.max(2, stats.recording), random), markers: marks });
       stats.recording = null;
     }
+    stats.paused = false;
     emit("recording", situation());
+  },
+  pause_recording: ({ paused }) => {
+    stats.paused = paused && stats.recording !== null;
+    emit("recording", situation());
+    emit("stats", stats);
+  },
+  add_marker: ({ label }) => {
+    if (stats.recording === null) return fail("nothingRecorded");
+    marks = [...marks, { at: stats.recording, label }];
+  },
+  snip: async () => {
+    await sleep(500);
+    const clip = makeClip(`n${nextId++}`, "blockhaven", "screenshot", Date.now(), 0, random);
+    add(clip);
+    emit("editImage", { id: clip.id });
   },
   take_screenshot: () => {
     const clip = makeClip(`n${nextId++}`, "blockhaven", "screenshot", Date.now(), 0, random);
@@ -489,6 +512,40 @@ const answers: Answers = {
     return { bpm: 118, beats: Array.from({ length: 360 }, (_, at) => 0.32 + (at * 60) / 118) };
   },
 
+  image_document: ({ id }) => documents.get(id) ?? null,
+  image_save: async ({ id, png, document, asNew, title }) => {
+    const blob = fromBase64(png);
+    const { width, height } = await createImageBitmap(blob);
+    const old = id && !asNew ? find(id) : null;
+    const clip: LibraryClip = { ...(old ?? makeClip(`n${nextId++}`, id ? find(id).game : null, "screenshot", Date.now(), 0, random)), width, height, bytes: blob.size };
+    clip.title = title || clip.title;
+    keepPicture(blob, `clip/${clip.id}`);
+    keepPicture(await smaller(blob, 480, 270), `clip-thumb/${clip.id}`);
+    documents.set(clip.id, document);
+    if (old) change([clip.id], () => clip);
+    else add(clip);
+    return clip;
+  },
+  image_copy: async ({ png }) => {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": fromBase64(png) })]).catch(() => {});
+  },
+  image_export: () => sleep(200) as never,
+  image_fetch: async ({ from }) => {
+    if (from.type === "clipboard") {
+      for (const item of await navigator.clipboard.read().catch(() => [])) if (item.types.includes("image/png")) return keepPicture(await item.getType("image/png"));
+      return null;
+    }
+    await sleep(from.type === "url" ? 700 : 150);
+    const name = from.type === "url" ? from.url : from.path;
+    if (/missing/.test(name)) return fail("offline");
+    return `clip/${/hit-\d+/.exec(name)?.[0] ?? `hit-${hash(name) % 900}`}.picture`;
+  },
+  search_images: async ({ query, page }) => {
+    await sleep(300 + Math.random() * 500);
+    if (query === "offline") fail("offline");
+    return { hits: query === "nothing" ? [] : imageHits(query, page), next: page < 3 ? page + 1 : null };
+  },
+
   sources: () => sources,
   search: async ({ source, query, page }) => {
     await sleep(250 + Math.random() * 900);
@@ -552,6 +609,7 @@ const roleOf = (of: ReturnType<typeof subject>, stream: number) => of.clip?.trac
 function order(path: string): Order | null {
   const url = new URL(path, "http://snap/");
   const [kind, id = ""] = url.pathname.slice(1).split("/");
+  if (id.endsWith(".picture")) return { type: "thumb", ...subject(id.slice(0, -8)), at: 10, width: 1600, height: 900 };
   const of = subject(id.replace(/\.\d+$/, ""));
   const middle = of.duration / 2;
   if (kind === "clip" || kind === "media") {
@@ -605,6 +663,8 @@ function serve(): Promise<void> {
       });
     navigator.serviceWorker.addEventListener("message", async ({ data, ports }) => {
       const path = data.snap as string;
+      const picture = pictureAt(path);
+      if (picture) return ports[0].postMessage(picture);
       const what = path.startsWith("wave/") ? null : order(path);
       ports[0].postMessage(path.startsWith("wave/") ? await wave(path) : what ? await paint(what) : null);
     });

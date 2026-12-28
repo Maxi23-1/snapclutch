@@ -3,7 +3,7 @@
 Svelte 5 with runes, Vite and TypeScript. `bun install`, then:
 
 - `bun run dev` opens the interface in a browser with an invented library (`src/mock`). Options in the address choose
-  a situation: `?clips=10000`, `?state=waiting|recording|problem|off`, `?welcome`, `?theme=light`, `?seen=no`,
+  a situation: `?clips=10000`, `?state=waiting|recording|paused|problem|off`, `?mode=manual`, `?welcome`, `?theme=light`, `?seen=no`,
   `?tools=missing`, `?jobs`, `?slow`, `?update`, `?compact`, `?accent=4aa3ff`, `?platform=macos`.
 - `bun run check`, `bun run test`, `bun run build`.
 
@@ -19,6 +19,8 @@ Svelte 5 with runes, Vite and TypeScript. `bun install`, then:
 | `src/shell` | Title bar, rail, search, dialogs. In the first chunk or loaded when needed. |
 | `src/library`, `src/clip`, `src/share`, `src/settings`, `src/views` | The pages. |
 | `src/editor` | The video editor. `views/Editor.svelte` loads `editor/EditorPage.svelte` (no props) once `app.project` is set. Setting it to `null` goes back to the list of projects. |
+| `src/image` | The picture editor. `sheet.ts` is the picture as data, `studio.svelte.ts` what is open and chosen, `compositor.ts` draws only what changed, `commands.ts` has every tool with its key. A picture opens with `editPicture(clip)` from `lib/actions.ts`. |
+| `src/lib/marks.ts`, `src/lib/moments.ts` | Bookmarks, and single pictures out of a video. |
 | `src/components` | Parts without knowledge of the app. |
 | `src/mock` | The Rust side while developing. Never in a build. |
 
@@ -59,10 +61,10 @@ Classes in `app.css`: `.btn` with `.main` `.bare` `.danger` `.icon` `.big`, `.fi
 `.grow`, `.dim` `.faint` `.minor`, `.tile`, `.on-picture`.
 
 Parts: `Toggle`, `Slider`, `Select`, `Segments`, `Num`, `Keys`, `Ticks`, `Modal`, `Popover`, `Empty`, `GameIcon`,
-`Tour`, `tip()` for tooltips, `openMenu()` and `openContextMenu()`, `confirm()` and `askName()` for questions.
+`Tour`, `Bookmarks` (the list with pictures) and `Moment` (one picture of a video), `tip()` for tooltips, `openMenu()` and `openContextMenu()`, `confirm()` and `askName()` for questions.
 
 ## Texts
 
 Every text is in `src/i18n/en.json` and comes through `t()`, with a number through `tn()` and `_one` / `_other`. Write
 like you would tell a friend: short, concrete, what it does for them. No "please", no "successfully", no exclamation
-marks. Leave room: other languages are up to half longer.
+marks. Leave room: other languages are up to half longer. A marker in the code is a "bookmark" for people.

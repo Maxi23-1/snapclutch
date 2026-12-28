@@ -14,15 +14,19 @@ addEventListener("fetch", (event) => {
 
 async function answer(event, url) {
   const name = decodeURIComponent(url.pathname.slice(6)) + url.search;
-  if (!kept.has(name)) {
-    const asked = ask(event.clientId, name);
-    kept.set(name, asked);
-    asked.catch(() => kept.delete(name));
-    if (kept.size > 400) kept.delete(kept.keys().next().value);
-  }
+  const get = () => {
+    if (!kept.has(name)) {
+      const asked = ask(event.clientId, name);
+      kept.set(name, asked);
+      asked.catch(() => kept.delete(name));
+      if (kept.size > 400) kept.delete(kept.keys().next().value);
+    }
+    return kept.get(name);
+  };
   let blob;
   try {
-    blob = await kept.get(name);
+    // Once more, since the first may have been asked of a page that is closed by now.
+    blob = await get().catch(get);
   } catch {
     return new Response(null, { status: 404 });
   }
@@ -41,7 +45,15 @@ async function ask(clientId, name) {
   if (!client) throw new Error("nobody to ask");
   return new Promise((done, fail) => {
     const { port1, port2 } = new MessageChannel();
-    port1.onmessage = ({ data }) => (data ? done(data) : fail(new Error(name)));
+    const watch = setInterval(async () => {
+      if (await self.clients.get(clientId)) return;
+      clearInterval(watch);
+      fail(new Error("the page is gone"));
+    }, 500);
+    port1.onmessage = ({ data }) => {
+      clearInterval(watch);
+      data ? done(data) : fail(new Error(name));
+    };
     client.postMessage({ snap: name }, [port2]);
   });
 }
