@@ -286,7 +286,7 @@ impl App {
         self.close_project();
         self.editor.player.rest();
         self.editor.gpu.rest();
-        self.planning.next();
+        self.planning.stop();
     }
 
     pub fn list_projects(&self) -> Vec<ProjectInfo> {

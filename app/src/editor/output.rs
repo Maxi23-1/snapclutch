@@ -8,7 +8,7 @@ use crate::{
     util::{lock, Id},
 };
 use base64::{prelude::BASE64_STANDARD, Engine};
-use snapclutch_media::{FitPlan, Output};
+use snapclutch_media::{best_encoder, FitPlan, Output};
 use snapclutch_montage::{
     render::{Gpu, Raster},
     Export,
@@ -48,6 +48,19 @@ impl App {
         }
         rasters.set(clip, frame, raster);
         Ok(())
+    }
+
+    /// Starts the graphics card, translates the effects of this project for it and finds the encoder, so that the first
+    /// export does not wait for that. Blocks for a second or two the first time.
+    pub fn prepare_export(&self) -> Result<()> {
+        let project = self.editor.open()?.project();
+        let (ffmpeg, codec) = (self.ffmpeg()?, self.settings().export.codec);
+        std::thread::scope(|scope| {
+            scope.spawn(|| best_encoder(&ffmpeg, codec));
+            let gpu = self.editor.gpu.get()?;
+            gpu.prepare(&project);
+            Ok(())
+        })
     }
 
     pub fn export_project(&self, from: Option<f64>, to: Option<f64>, output: Output) -> Result<Id> {
@@ -113,24 +126,29 @@ impl App {
         if project.length() <= 0.0 {
             return Err(Kind::NotFound.into());
         }
-        let cancel = self.planning.next();
+        // A change of the project makes it another question.
+        let about = format!("{} {from:?} {to:?} {:?}", project.id, Arc::as_ptr(&project));
+        let cancel = self.planning.next(&about);
         let rasters = lock(&open.rasters).clone();
         let settings = self.settings().export;
         let output = Output {
             target_mb: Some(target_mb),
             ..Output::default()
         };
-        let export = Export {
-            project: &project,
-            from,
-            to,
-            output: &output,
-            settings: &settings,
-            rasters: &rasters,
-            store: &open.live.store,
-            ffmpeg: &self.ffmpeg()?,
-            gpu: &self.editor.gpu.get()?,
-        };
-        Ok(export.plan(target_mb, &cancel)?)
+        let ffmpeg = self.ffmpeg()?;
+        self.planning.make(&cancel, || {
+            let export = Export {
+                project: &project,
+                from,
+                to,
+                output: &output,
+                settings: &settings,
+                rasters: &rasters,
+                store: &open.live.store,
+                ffmpeg: &ffmpeg,
+                gpu: &self.editor.gpu.get()?,
+            };
+            Ok(export.plan(target_mb, &cancel)?)
+        })
     }
 }

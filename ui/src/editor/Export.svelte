@@ -21,6 +21,7 @@
 
   const { canvas } = editor.project!;
   const marked = editor.range;
+  editor.prepare();
   let ranged = $state(!!marked);
   const length = $derived(ranged && marked ? marked.to - marked.from : editor.length);
 

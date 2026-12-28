@@ -1045,6 +1045,14 @@ class Editor {
     return call("project_plan_fit", { ...this.#part(ranged), targetMb }).catch(() => null);
   }
 
+  /** Lets the app get ready for an export that is about to be asked for. */
+  async prepare() {
+    if (!this.project) return;
+    await this.flush();
+    // If something is wrong, the export itself says what.
+    call("project_prepare").catch(() => {});
+  }
+
   async export(output: Output, ranged: boolean): Promise<Id | undefined> {
     if (!this.project || this.busy) return;
     this.busy = "editor.preparing";

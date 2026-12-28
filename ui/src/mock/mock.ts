@@ -304,6 +304,7 @@ let quiet = () => {};
 type Answers = { [K in keyof Commands]: (args: Commands[K][0]) => Commands[K][1] | Promise<Commands[K][1]> };
 
 const answers: Answers = {
+  page_drawn: () => {},
   start: async () => {
     await serve();
     return {
@@ -511,6 +512,7 @@ const answers: Answers = {
     emit("playhead", (head = { ...head, playing: false }));
   },
   project_raster: ({ clip, frame, png }) => void rasters.push({ clip, frame, bytes: png.length }),
+  project_prepare: () => {},
   project_export: ({ from, to, output }) => {
     if (!project) return fail("missing");
     const title = project.name;

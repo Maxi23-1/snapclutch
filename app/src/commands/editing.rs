@@ -136,6 +136,11 @@ pub async fn project_export(
 }
 
 #[command]
+pub async fn project_prepare(handle: AppHandle) -> Result<()> {
+    slowly(handle, |app| app.prepare_export()).await
+}
+
+#[command]
 pub async fn project_plan_fit(
     handle: AppHandle,
     from: Option<f64>,

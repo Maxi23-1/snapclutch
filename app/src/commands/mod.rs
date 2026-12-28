@@ -26,6 +26,7 @@ async fn slowly<T: Send + 'static>(
 pub fn register(builder: Builder<Wry>) -> Builder<Wry> {
     builder.invoke_handler(tauri::generate_handler![
         system::start,
+        system::page_drawn,
         system::set_settings,
         system::hardware,
         system::recommend,
@@ -80,6 +81,7 @@ pub fn register(builder: Builder<Wry>) -> Builder<Wry> {
         editing::project_pause,
         editing::project_raster,
         editing::project_export,
+        editing::project_prepare,
         editing::project_plan_fit,
         editing::sound_tool,
         editing::sound_silences,

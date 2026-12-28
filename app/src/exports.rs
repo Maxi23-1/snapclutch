@@ -18,16 +18,37 @@ use std::{
 /// Shortest cut, in seconds.
 const SHORTEST: f64 = 0.05;
 
-/// The estimate that is being made for the window.
+/// The estimates that are being made for the window. It asks about several sizes of the same cut at once.
 #[derive(Default)]
-pub struct Planning(Mutex<Cancel>);
+pub struct Planning {
+    /// What they are about.
+    current: Mutex<(String, Cancel)>,
+    /// They go one after the other, because the first one learns what all others need.
+    turn: Mutex<()>,
+}
 
 impl Planning {
-    /// Ends the one before, whose answer nobody waits for any more.
-    pub fn next(&self) -> Cancel {
-        let fresh = Cancel::default();
-        std::mem::replace(&mut *lock(&self.0), fresh.clone()).cancel();
-        fresh
+    /// Ends those about something else, whose answers nobody waits for any more.
+    pub fn next(&self, about: &str) -> Cancel {
+        let mut current = lock(&self.current);
+        if current.0 != about || current.1.is_cancelled() {
+            current.1.cancel();
+            *current = (about.to_owned(), Cancel::default());
+        }
+        current.1.clone()
+    }
+
+    pub fn stop(&self) {
+        lock(&self.current).1.cancel();
+    }
+
+    /// Makes one when the others are done.
+    pub fn make<T>(&self, cancel: &Cancel, make: impl FnOnce() -> Result<T>) -> Result<T> {
+        let _turn = lock(&self.turn);
+        if cancel.is_cancelled() {
+            return Err(Kind::Cancelled.into());
+        }
+        make()
     }
 }
 
@@ -82,15 +103,11 @@ impl App {
             to.unwrap_or(clip.duration),
             None,
         )?;
-        let cancel = self.planning.next();
-        let settings = self.settings().export;
-        Ok(fit::plan(
-            &self.ffmpeg()?,
-            &cut,
-            target_mb,
-            &settings,
-            &cancel,
-        )?)
+        let cancel = self.planning.next(&format!("{id} {from:?} {to:?}"));
+        let (ffmpeg, settings) = (self.ffmpeg()?, self.settings().export);
+        self.planning.make(&cancel, || {
+            Ok(fit::plan(&ffmpeg, &cut, target_mb, &settings, &cancel)?)
+        })
     }
 
     pub fn quick_export(
@@ -266,10 +283,16 @@ mod tests {
     }
 
     #[test]
-    fn a_new_estimate_ends_the_last_one() {
+    fn a_new_estimate_ends_those_about_something_else() {
         let planning = Planning::default();
-        let first = planning.next();
-        let second = planning.next();
-        assert!(first.is_cancelled() && !second.is_cancelled());
+        let (first, same) = (planning.next("a"), planning.next("a"));
+        assert!(!first.is_cancelled() && !same.is_cancelled());
+        let other = planning.next("b");
+        assert!(first.is_cancelled() && same.is_cancelled() && !other.is_cancelled());
+        assert!(planning.make(&first, || Ok(())).is_err());
+        assert!(planning.make(&other, || Ok(())).is_ok());
+        // One that was stopped does not hold up the next question.
+        planning.stop();
+        assert!(other.is_cancelled() && !planning.next("b").is_cancelled());
     }
 }

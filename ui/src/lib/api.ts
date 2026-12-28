@@ -142,6 +142,8 @@ export interface Settings {
   startWithSystem: boolean;
   startHidden: boolean;
   closeToTray: boolean;
+  /** Hide a closed window instead of ending it, so that it opens at once. */
+  keepWindowReady: boolean;
   checkUpdates: boolean;
   mode: "games" | "always" | "manual";
   record: RecordSettings;
@@ -457,6 +459,8 @@ export interface Start {
 /** Name: [arguments, answer] */
 export interface Commands {
   start: [{}, Start];
+  /** The first picture is on the screen, so what stood in for the window can go. */
+  page_drawn: [{}, void];
   set_settings: [{ settings: Settings }, void];
   hardware: [{ test: boolean }, Hardware];
   /** What `automatic` comes down to on this computer, and why, as keys of the texts. */
@@ -531,6 +535,8 @@ export interface Commands {
    * many pixels it has for each pixel of the canvas.
    */
   project_raster: [{ clip: Id; frame: number; density: number; png: string }, void];
+  /** Gets everything ready that an export needs. Call it when somebody is about to make one. */
+  project_prepare: [{}, void];
   project_export: [{ from: number | null; to: number | null; output: Output }, Id];
   project_plan_fit: [{ from: number | null; to: number | null; targetMb: number }, FitPlan];
   /** Works on a stretch of a sound and leaves the result in a new recording. */
