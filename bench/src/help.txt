@@ -1,0 +1,31 @@
+Measures what recorders cost a game.
+
+snapclutch-bench run [options]
+  Plays the test game alone and next to each recorder, and writes a report.
+  --recorders a,b     snapclutch, snapclutch-core, obs, obs-light (start by themselves),
+                      medal, nvidia, gamebar, steam (you are told what to do). Usual: snapclutch,obs
+  --plan              only say how long it takes and what to prepare
+  --scenes a,b        full, busy, light. Usual: all three
+  --rounds 3  --seconds 15  --warm-up 6
+  --replay 30  --fps 60  --bitrate 20000
+  --quick             one round of 5 seconds, to see whether everything works
+  --behind            keep the game behind other windows. Only to test this program
+  --anyway            measure although something is in the way
+  --find-loads        find the load for this graphics card again
+  --clips medal=DIR   where a recorder that you start by hand puts its clips. Can be given several times
+  --folder DIR        for everything that is made on the way. Usual: scratch/bench
+  --app FILE  --core FILE  --obs DIR  --ffmpeg FILE
+  --keep              keep the clips
+
+snapclutch-bench game [--load 100] [--cap 120] [--work 6] [--seconds 30] [--framed] [--behind] [--silent]
+  Only the game. Esc ends it.
+
+snapclutch-bench meter --process ID [--seconds 10]
+  What a process and its children use.
+
+snapclutch-bench read CLIP --frames FILE [--fps 60] [--ffmpeg FILE]
+  Compares a recording with what the game showed. FILE is written by `game --frames FILE`.
+
+snapclutch-bench report RESULTS.json [--into docs/BENCHMARKS.md]
+  Writes the report again, or puts it into a document. With --all, runs that do not count are in it too, to
+  test the report.
