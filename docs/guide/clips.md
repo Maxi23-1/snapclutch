@@ -8,6 +8,8 @@ The replay remembers the last minute of your game. Nothing is a file until you s
 
 You can also click **Clip 30 s** at the top of the window.
 
+The game is over, or it crashed? You still have a minute to press the key, unless another game starts.
+
 ## What is being recorded?
 
 Click the box with the name of the game.

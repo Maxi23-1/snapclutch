@@ -16,6 +16,12 @@ The installers are not signed yet. On Windows, choose **More info**, then **Run 
 - Is the key also used by something else, such as another recorder? Try another one in *Settings → Shortcuts*.
 - On Linux with Wayland, set up the key in your desktop: it should run `snapclutch --clip 30`.
 
+## The clip is not in its folder
+
+If the clips folder is full, missing or read-only at the moment of the key, Snapclutch saves the clip in your videos folder
+instead, or in its own data folder if that does not work either. It tells you so, and the box at the top says it too. The clip is
+in the library as always: right-click it to see the file.
+
 ## “There is nothing to save yet”
 
 The replay had only just started. Wait a few seconds after a game begins or after you switch the replay on.
@@ -34,6 +40,7 @@ computer* and click **Test again**. On Linux, make sure that gpu-screen-recorder
 
 ## A sound is missing
 
+- Click the box at the top. It says if your microphone or another sound is not recorded right now.
 - Look at the levels in *Settings → Sound* while something plays (Windows).
 - Is the microphone switched on there and in the box at the top? Is the right one chosen under **Microphone**?
 - You only hear yourself on one side? Switch on **Both ears hear the microphone**.

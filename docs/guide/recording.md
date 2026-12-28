@@ -38,7 +38,7 @@ choose: drag an area or click a window. A bar next to it shows the time.
 ![The bar: time, pause, stop, microphone, computer sound, cancel](../images/snip-bar.webp)
 
 From left to right: pause, stop and save, microphone, computer sound, and cancel, which throws the recording away. The bar and
-the frame are not in the video. Only one recording by hand can run at a time, but the replay of your game goes on.
+the frame are not in the video. *Settings → Screenshots → Count down before a video* gives you 3, 5 or 10 seconds to get ready. Only one recording by hand can run at a time, but the replay of your game goes on.
 
 ## If something goes wrong
 
