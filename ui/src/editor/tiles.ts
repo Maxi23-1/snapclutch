@@ -125,7 +125,7 @@ class Tiles {
     const picture = new ImageData(WIDE, height);
     const pixels = new Uint32Array(picture.data.buffer);
     const middle = height / 2;
-    let final = true;
+    let final = waves.isSure(media);
     let near: ReturnType<typeof waves.detail> = null;
     for (let x = 0; x < WIDE; x++) {
       const [a, b] = [start + x / rate, start + (x + 1) / rate];

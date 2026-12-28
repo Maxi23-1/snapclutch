@@ -157,11 +157,12 @@ impl App {
         count: usize,
     ) -> Result<Vec<i16>> {
         let open = self.editor.open()?;
-        let pcm = open.live.store.begun(&format!("{id}.{stream}"));
+        let name = format!("{id}.{stream}");
+        let pcm = open.live.store.begun(&name);
         let pcm = pcm.ok_or_else(AppError::not_found)?;
         let (from, to) = stretch;
         let to = to.unwrap_or_else(|| pcm.duration()).max(from);
-        Ok(pcm.detail(from, to, count))
+        Ok(open.live.store.wave(&name, from, to, count)?)
     }
 }
 

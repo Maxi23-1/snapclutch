@@ -32,8 +32,10 @@ class Waves {
   version = $state(0);
   #overviews = new Map<string, Peaks[] | "coming" | "failed">();
   #durations = new Map<string, number>();
-  /** Seconds of a recording that is still being decoded. */
-  #growing = new Map<string, number>();
+  /** Seconds that are decoded, as far as there was news. Endless once that is all. */
+  #decoded = new Map<string, number>();
+  /** Seconds that the overview knew when it was asked for. The rest of it is silent for now. */
+  #seen = new Map<string, number>();
   #tiles = new Map<string, Peaks | "coming">();
 
   /** Steps a second of the overview. For more there is the close look. */
@@ -60,10 +62,15 @@ class Waves {
 
   async #fetch(media: string) {
     const duration = this.#durations.get(media) ?? 0;
+    const decoded = this.#decoded.get(media);
     try {
       if (!duration) throw 0;
       const count = Math.min(MOST_STEPS, Math.max(1, Math.ceil(duration * FINE)));
-      this.#overviews.set(media, pyramid(read(await fetched(media, 0, duration, count), count / duration)));
+      const peaks = pyramid(read(await fetched(media, 0, duration, count), count / duration));
+      // An answer from earlier may come later.
+      if ((this.#seen.get(media) ?? 0) > (decoded ?? 0)) return;
+      this.#overviews.set(media, peaks);
+      if (decoded) this.#seen.set(media, decoded);
       this.version++;
     } catch {
       // Decoding has not begun. `arrived` asks again.
@@ -74,11 +81,12 @@ class Waves {
   /** There is more of a recording, or all of it. */
   arrived(media: string, complete: boolean, seconds: number) {
     const known = this.#overviews.get(media);
+    this.#decoded.set(media, complete ? Infinity : seconds);
     if (complete) {
       this.#durations.set(media, seconds);
-      if (!this.#growing.delete(media) && Array.isArray(known)) return;
+      if (this.#seen.get(media) === Infinity) return;
       for (const key of [...this.#tiles.keys()]) if (key.startsWith(`${media}/`)) this.#tiles.delete(key);
-    } else this.#growing.set(media, seconds);
+    }
     // What is drawn already stays until there is something better.
     if (known) this.#fetch(media);
   }
@@ -87,7 +95,12 @@ class Waves {
   known(media: string): number {
     const peaks = this.#levels(media)?.[0];
     if (!peaks) return 0;
-    return Math.min(this.#growing.get(media) ?? Infinity, peaks.low.length / peaks.rate);
+    return Math.min(this.#seen.get(media) ?? Infinity, peaks.low.length / peaks.rate);
+  }
+
+  /** Whether that is certain. Without any news about a recording, what looks silent may only not be decoded yet. */
+  isSure(media: string): boolean {
+    return this.#seen.has(media);
   }
 
   /** The finest peaks worth drawing at `scale` steps a second. */
@@ -145,7 +158,8 @@ class Waves {
 
   forget() {
     this.#overviews.clear();
-    this.#growing.clear();
+    this.#decoded.clear();
+    this.#seen.clear();
     this.#tiles.clear();
     this.#durations.clear();
   }

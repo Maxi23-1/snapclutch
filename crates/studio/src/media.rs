@@ -22,6 +22,8 @@ use std::{
 /// Frames behind one step of the overview.
 pub const PEAK_FRAMES: usize = 256;
 const FRAME_BYTES: usize = 8;
+/// Frames that are read for one picture of a wave, about 87 seconds. More comes from the overview.
+const MOST_DETAIL: i64 = 4 * 1024 * 1024;
 /// Bytes that go to the disk at once.
 const PORTION: usize = 1 << 18;
 /// The parts of a song are kept this much longer than a recording that was used at the same time.
@@ -125,11 +127,9 @@ impl Pcm {
 
     /// Lowest and highest sample in each of `count` equal parts, as pairs of 16-bit numbers. For
     /// looking closer than the overview allows.
-    pub fn detail(&self, from: f64, to: f64, count: usize) -> Vec<i16> {
-        /// More than fits between two steps of the overview on any screen.
-        const MOST: usize = 4 * 1024 * 1024;
+    fn detail(&self, from: f64, to: f64, count: usize) -> Vec<i16> {
         let first = frames(from);
-        let length = (frames(to) - first).clamp(1, MOST as i64) as usize;
+        let length = (frames(to) - first).clamp(1, MOST_DETAIL) as usize;
         let mut audio = vec![[0.0; 2]; length];
         self.read(first, &mut audio);
         let whole = |value: f32| (value.clamp(-1.0, 1.0) * 32767.0) as i16;
@@ -205,6 +205,25 @@ impl Overview {
             .extend([signed(self.low), signed(self.high), level]);
         (self.low, self.high, self.energy, self.count) = (0.0, 0.0, 0.0, 0);
     }
+}
+
+/// The same as [`Pcm::detail`] out of an overview.
+fn coarse(overview: &[u8], from: f64, to: f64, count: usize) -> Vec<i16> {
+    let steps = overview.as_chunks::<3>().0;
+    let place = |share: f64| (from + (to - from) * share).max(0.0) * RATE / PEAK_FRAMES as f64;
+    let whole = |value: i8| (f32::from(value) / 127.0 * 32767.0) as i16;
+    (0..count)
+        .flat_map(|part| {
+            let first = place(part as f64 / count as f64) as usize;
+            let last = (place((part + 1) as f64 / count as f64) as usize).max(first + 1);
+            let steps = steps.get(first.min(steps.len())..last.min(steps.len()));
+            let steps = steps.unwrap_or_default().iter();
+            let (low, high) = steps.fold((0, 0), |(low, high), step| {
+                (low.min(step[0] as i8), high.max(step[1] as i8))
+            });
+            [whole(low), whole(high)]
+        })
+        .collect()
 }
 
 /// Writes a recording, wherever its audio comes from. It gets its name only once it is complete.
@@ -371,6 +390,16 @@ impl Store {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         (Turn { store: self, name }, waited)
+    }
+
+    /// Lowest and highest sample in each of `count` equal parts of a stretch, in seconds, as pairs of 16-bit numbers.
+    /// What is not decoded yet is silent.
+    pub fn wave(&self, name: &str, from: f64, to: f64, count: usize) -> io::Result<Vec<i16>> {
+        if frames(to) - frames(from) > MOST_DETAIL {
+            return Ok(coarse(&self.overview(name)?, from, to, count));
+        }
+        let pcm = self.begun(name).ok_or(io::ErrorKind::NotFound)?;
+        Ok(pcm.detail(from, to, count))
     }
 
     /// Stores what `fill` writes. If it fails, nothing is left behind. If another thread is writing the same
@@ -725,6 +754,34 @@ pub(crate) mod tests {
             assert_eq!(export.unwrap().frames(), 48_000);
         });
         assert!(store.get("b").is_some());
+    }
+
+    #[test]
+    fn waves_of_long_recordings_show_all_of_it() {
+        let folder = Folder::new("long");
+        let store = Store::new(folder.0.clone()).unwrap();
+        // Silent, but for its last tenth.
+        let (all, loud) = (120, 108);
+        store
+            .write("a", |writer| {
+                for second in 0..all {
+                    let level = if second < loud { 0.0 } else { 0.5 };
+                    writer.push(&vec![[level, -level]; 48_000])?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let wave = |to| store.wave("a", 0.0, to, 10).unwrap();
+        for (at, pair) in wave(120.0).as_chunks::<2>().0.iter().enumerate() {
+            assert_eq!(
+                pair[1] > 16_000 && pair[0] < -16_000,
+                at == 9,
+                "{at}: {pair:?}"
+            );
+        }
+        // Beyond its end is silence, both from the overview and from the recording itself.
+        assert_eq!(store.wave("a", 121.0, 300.0, 10).unwrap(), [0; 20]);
+        assert_eq!(store.wave("a", 121.0, 122.0, 10).unwrap(), [0; 20]);
     }
 
     #[test]
