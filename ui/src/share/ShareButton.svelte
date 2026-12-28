@@ -7,6 +7,7 @@
   import type { Cut } from "../lib/sheets.svelte";
   import { app } from "../lib/state.svelte";
   import { tip } from "../lib/tip.svelte";
+  import { presetName } from "../library/menus";
   import SharePanel from "./SharePanel.svelte";
 
   let { cut, shorten }: { cut: Cut; shorten: (seconds: number) => void } = $props();
@@ -19,6 +20,9 @@
   const fit = $derived(job?.kind === "fit" ? job : undefined);
   const busy = $derived(asking || fit?.state === "running" || fit?.state === "waiting");
   const done = $derived(fit?.state === "done");
+  const target = $derived(app.settings.export.targetMb);
+  /** Who the size is for says more than the number. */
+  const place = $derived(app.settings.export.presets.find((preset) => preset.mb === target)?.name);
 
   $effect(() => {
     if (fit?.state === "done") forgetWhenDone(fit.id);
@@ -34,9 +38,9 @@
 </script>
 
 <div class="share" bind:this={box} data-tour="share">
-  <button class="main" onclick={copy} {@attach tip(picture ? t("clip.copyPicture") : t("clip.copyFit", { size: megabytes(app.settings.export.targetMb) }), "KeyC")}>
+  <button class="main" onclick={copy} {@attach tip(picture ? t("clip.copyPicture") : t("clip.copyFit", { size: megabytes(target) }), "KeyC")}>
     {#if busy}<i style:transform="scaleX({1 - (fit?.progress ?? 0)})"></i>{/if}
-    <span class="words"><Icon name={done ? "check" : "copy"} /><strong>{done ? t("job.copied") : t("action.copy")}</strong>{#if !picture}<span class="num">{busy ? percent(fit?.progress ?? 0) : megabytes(app.settings.export.targetMb)}</span>{/if}</span>
+    <span class="words"><Icon name={done ? "check" : "copy"} /><strong>{done ? t("job.copied") : t("action.copy")}</strong>{#if !picture}<span class="num">{busy ? percent(fit?.progress ?? 0) : megabytes(target)}</span>{#if place && !busy && !done}<span class="place">{presetName(place)}</span>{/if}{/if}</span>
   </button>
   {#if !picture}<button class="more" aria-label={t("share.title")} aria-expanded={open} {@attach tip(t("share.title"))} onclick={() => (open = !open)}><Icon name="chevron" size={17} /></button>{/if}
 </div>
@@ -67,8 +71,8 @@
   .main {
     position: relative;
     flex: 1;
-    min-width: 128px;
-    padding: 0 14px;
+    min-width: 0;
+    padding: 0 8px;
   }
   /* What is left to do lies darker over it. */
   i {
@@ -84,18 +88,28 @@
   .words {
     position: relative;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 9px;
+    gap: 4px 9px;
+    /* What does not fit goes to a second line, where nobody sees it. */
+    height: 22px;
+    overflow: hidden;
     white-space: nowrap;
+  }
+  .words > :global(*) {
+    height: 22px;
+    line-height: 22px;
   }
   strong {
     font-weight: 700;
   }
-  .num {
+  .num,
+  .place {
     opacity: 0.72;
     font-weight: 600;
   }
+
   .more {
     display: grid;
     place-items: center;

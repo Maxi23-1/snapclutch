@@ -67,6 +67,16 @@
     updateClip(clip.id, { markers: [...clip.markers, { at: time, label: "" }].sort((a, b) => a.at - b.at) });
   }
 
+  /** Behind the end that was set before, a new start means the rest of the clip, and the other way round. */
+  function startHere() {
+    if (player.time >= player.to) player.setTo(clip.duration);
+    player.setFrom(player.time);
+  }
+  function endHere() {
+    if (player.time <= player.from) player.setFrom(0);
+    player.setTo(player.time);
+  }
+
   function jump(way: 1 | -1) {
     const to = nextMark(clip.markers, player.time, way);
     if (to !== undefined) player.seek(to);
@@ -109,8 +119,8 @@
     else if (key === "ArrowDown") jump(1);
     else if (key === "Home") player.seek(player.from);
     else if (key === "End") player.seek(player.to);
-    else if (code === "KeyI") player.setFrom(player.time);
-    else if (code === "KeyO") player.setTo(player.time);
+    else if (code === "KeyI") startHere();
+    else if (code === "KeyO") endHere();
     else if (code === "KeyM") mark();
     else if (code === "KeyL") player.loop = !player.loop;
     else if (code === "KeyE") openInEditor(clip);
@@ -157,7 +167,9 @@
   </div>
 
   {#if video}
-    <div class="deck">
+    <!-- After a click the space bar still means play, and not the button again. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="deck" onclick={(event) => event.detail && (event.target as HTMLElement).closest("button")?.blur()}>
       <div class="controls">
         <div class="side">
           {@render tool("marker", t("player.addMarker"), "KeyM", mark)}
@@ -166,8 +178,8 @@
             {@render tool("down", t("mark.next"), "ArrowDown", () => jump(1))}
           {/if}
           <span class="gap"></span>
-          <button class="btn bare" {@attach tip(t("player.setStartHint"), "KeyI")} onclick={() => player.setFrom(player.time)}>{t("player.setStart")}</button>
-          <button class="btn bare" {@attach tip(t("player.setEndHint"), "KeyO")} onclick={() => player.setTo(player.time)}>{t("player.setEnd")}</button>
+          <button class="btn bare" {@attach tip(t("player.setStartHint"), "KeyI")} aria-label={t("player.setStart")} onclick={startHere}><Icon name="trimStart" size={17} /><span class="word">{t("player.setStart")}</span></button>
+          <button class="btn bare" {@attach tip(t("player.setEndHint"), "KeyO")} aria-label={t("player.setEnd")} onclick={endHere}><Icon name="trimEnd" size={17} /><span class="word">{t("player.setEnd")}</span></button>
           {#if player.cut}{@render tool("reset", t("player.resetCut"), "", () => player.uncut())}{/if}
         </div>
         <div class="transport" dir="ltr">
@@ -265,6 +277,21 @@
     grid-column: 1;
     min-width: 0;
     background: var(--chrome);
+    container-type: inline-size;
+  }
+  /* In some languages these words are long. */
+  @container (max-width: 900px) {
+    .word {
+      display: none;
+    }
+  }
+  @container (max-width: 720px) {
+    .gap {
+      display: none;
+    }
+    .side .btn {
+      padding: 0 6px;
+    }
   }
   .controls {
     display: grid;
@@ -289,7 +316,13 @@
     background: var(--line);
   }
   .side .btn:not(.icon) {
+    flex-shrink: 1;
+    min-width: 0;
     padding: 0 9px;
+  }
+  .word {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .lit {
     color: var(--accent-text);
@@ -355,7 +388,7 @@
     border-start-start-radius: var(--r3);
   }
   .share {
-    width: 176px;
+    width: 226px;
   }
   .share :global(.share) {
     height: 36px;

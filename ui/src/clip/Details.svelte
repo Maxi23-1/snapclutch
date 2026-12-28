@@ -64,7 +64,7 @@
         <div><dt>{t("detail.recorded")}</dt><dd>{dateTime(clip.created)}</dd></div>
         {#if video}<div><dt>{t("detail.length")}</dt><dd>{span(clip.duration)}</dd></div>{/if}
         <div><dt>{t("detail.size")}</dt><dd>{bytes(clip.bytes)}</dd></div>
-        <div><dt>{t("detail.picture")}</dt><dd>{clip.width} × {clip.height}{video ? `, ${number(clip.fps)} fps` : ""}</dd></div>
+        <div><dt>{t("detail.picture")}</dt><dd><bdi dir="ltr">{clip.width} × {clip.height}{video ? `, ${number(clip.fps)} fps` : ""}</bdi></dd></div>
         {#if video}<div><dt>{t("detail.format")}</dt><dd>{codecName(clip.codec)}</dd></div>{/if}
       </dl>
       <button class="file minor" {@attach tip(t(`clip.reveal.${app.platform}`))} onclick={() => attempt(call("reveal_clip", { id: clip.id }))}><Icon name="folder" size={16} /><span class="cut">{clip.path.split(/[\\/]/).at(-1)}</span></button>

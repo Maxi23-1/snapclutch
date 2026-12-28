@@ -6,8 +6,13 @@ import { dayOf } from "./day";
 
 const KB = 1024;
 
+/** Keeps a number in front of its Latin unit where people read from the right. */
+const together = (text: string) => (document.documentElement.dir === "rtl" ? `\u2068${text}\u2069` : text);
+
 /** Sizes as Windows and Discord count them. */
-export function bytes(value: number): string {
+export const bytes = (value: number) => together(size(value));
+
+function size(value: number): string {
   if (value < KB * KB) return t("unit.kb", { n: number(value / KB) });
   const mb = value / KB / KB;
   if (mb < 1000) return t("unit.mb", { n: number(mb, mb < 100 ? 1 : 0) });
