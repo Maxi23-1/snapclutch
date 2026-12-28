@@ -6,7 +6,7 @@ use super::{
     source::Subject,
     system::other,
 };
-use crate::CaptureError;
+use crate::{size::Rect, CaptureError};
 use snapclutch_core::{EncoderKind, Target};
 use windows::Win32::{
     Foundation::{HWND, RECT},
@@ -24,6 +24,8 @@ use windows::Win32::{
 
 pub struct Found {
     pub subject: Subject,
+    /// Only this part of the picture is wanted.
+    pub part: Option<Rect>,
     /// The monitor itself, or the one the window is on.
     pub monitor: HMONITOR,
     pub hdr: bool,
@@ -38,6 +40,7 @@ pub fn find(target: &Target, encoder: Option<EncoderKind>) -> Result<Found, Capt
     let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.map_err(other)?;
     let mut adapters = adapters().map_err(other)?;
     let monitors = monitors::all(&adapters);
+    let mut part = None;
     let (subject, handle) = match target {
         Target::Window { window, .. } => {
             let window = HWND(*window as *mut _);
@@ -58,6 +61,22 @@ pub fn find(target: &Target, encoder: Option<EncoderKind>) -> Result<Found, Capt
                 .ok_or(CaptureError::TargetGone)?;
             (Subject::Monitor(monitor.handle), monitor.handle)
         }
+        Target::Region {
+            monitor,
+            x,
+            y,
+            width,
+            height,
+        } => {
+            let found = monitors
+                .iter()
+                .find(|found| found.monitor.id == *monitor)
+                .ok_or(CaptureError::TargetGone)?;
+            let size = (found.monitor.width, found.monitor.height);
+            let inside = Rect::part(*x, *y, *width, *height, size);
+            part = Some(inside.ok_or(CaptureError::TargetGone)?);
+            (Subject::Monitor(found.handle), found.handle)
+        }
     };
     let monitor = monitors.iter().find(|found| found.handle == handle);
     if let Some(monitor) = monitor {
@@ -69,6 +88,7 @@ pub fn find(target: &Target, encoder: Option<EncoderKind>) -> Result<Found, Capt
     }
     Ok(Found {
         subject,
+        part,
         monitor: handle,
         hdr: monitor.is_some_and(|found| found.monitor.hdr),
         white: monitor.map_or(80.0, |found| found.white),
@@ -80,6 +100,9 @@ pub fn find(target: &Target, encoder: Option<EncoderKind>) -> Result<Found, Capt
 impl Found {
     /// Size of the picture, as far as it is known before there is one.
     pub fn size(&self) -> (u32, u32) {
+        if let Some(part) = self.part {
+            return (part.width(), part.height());
+        }
         if let Subject::Window(window) = self.subject {
             let mut area = RECT::default();
             // A minimised window has no inside.

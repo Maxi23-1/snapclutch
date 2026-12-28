@@ -2,7 +2,8 @@
 //! bar together with a quiet tone. The blocks in its upper left corner hold the time of the picture in binary.
 //!
 //! `cargo run --example moving -- [--size 1920x1080] [--fps 60] [--load 40] [--seconds 20] [--sound] [--top]
-//! [--resize 1280x720] [--minimise]`. Without `--fps` it follows the monitor, and `--fps 0` is as fast as it can.
+//! [--resize 1280x720] [--minimise] [--hidden]`. Without `--fps` it follows the monitor, and `--fps 0` is as fast as
+//! it can. `--hidden` keeps it out of recordings of the monitor.
 //! It prints its window and process first and its own speed at the end, which shows what a recorder costs it.
 
 #[cfg(not(windows))]
@@ -239,6 +240,9 @@ mod game {
             };
             let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
             SetWindowPos(window, Some(order), 0, 0, 0, 0, keep | SWP_SHOWWINDOW)?;
+            if has("--hidden") {
+                SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE)?;
+            }
 
             let (mut device, mut context, mut chain) = (None, None, None);
             D3D11CreateDeviceAndSwapChain(
@@ -409,7 +413,7 @@ mod game {
         Ok(())
     }
 
-    /// A tone of a tenth of a second at the start of every second, 40 dB below full scale.
+    /// A tone of a tenth of a second at the start of every second, 50 dB below full scale.
     fn play(stop: &AtomicBool) -> Result<()> {
         const RATE: u32 = 48_000;
         unsafe {
@@ -457,7 +461,7 @@ mod game {
                 let data = output.GetBuffer(free)? as *mut [f32; 2];
                 for index in 0..free as usize {
                     let time = heard + index as f64 / RATE as f64;
-                    let tone = (time * 1000.0 * std::f64::consts::TAU).sin() as f32 * 0.01;
+                    let tone = (time * 1000.0 * std::f64::consts::TAU).sin() as f32 * 0.003;
                     let sample = if time.fract() < 0.1 { tone } else { 0.0 };
                     data.add(index).write([sample; 2]);
                 }

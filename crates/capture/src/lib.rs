@@ -4,6 +4,7 @@
 // macOS and Linux leave scaling and some other work to the system or to another program.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+mod cut;
 #[cfg(any(target_os = "linux", test))]
 mod linux;
 #[cfg(any(target_os = "macos", test))]
@@ -61,6 +62,9 @@ pub enum CaptureEvent {
     Stopped(CaptureError),
     /// It goes on, but something is not as asked, such as a microphone that was unplugged.
     Warning(String),
+    /// A recording to a file ended by itself, for example because the disk is full, and this is why. Everything
+    /// else goes on. `stop_recording` still finishes the file with what is in it.
+    RecordingEnded(String),
 }
 
 /// A file that was just finished.
@@ -76,10 +80,12 @@ pub struct Saved {
 /// A running capture with its replay. Dropping it stops everything and gives all memory back.
 pub trait Recorder: Send + Sync {
     /// Writes the last `seconds`, or everything, without disturbing the capture. Blocks until the file is
-    /// complete, so call it from a thread of its own.
+    /// complete, so call it from a thread of its own. Fails without a replay.
     fn save_replay(&self, seconds: Option<f32>, path: &Path) -> Result<Saved, CaptureError>;
     /// Also writes everything from now on to a file. The replay goes on.
     fn start_recording(&self, path: &Path) -> Result<(), CaptureError>;
+    /// Leaves out what happens until it goes on. The file has no gap there and begins again with a key frame.
+    fn pause_recording(&self, paused: bool) -> Result<(), CaptureError>;
     fn stop_recording(&self) -> Result<Saved, CaptureError>;
     /// Writes the current picture as PNG.
     fn screenshot(&self, path: &Path) -> Result<(), CaptureError>;
@@ -89,7 +95,8 @@ pub trait Recorder: Send + Sync {
 
 pub type OnEvent = Box<dyn Fn(CaptureEvent) + Send + Sync>;
 
-/// Starts recording.
+/// Starts recording. With `replay_seconds` 0 there is no replay, and next to nothing happens until
+/// [`Recorder::start_recording`].
 pub fn start(config: CaptureConfig, on_event: OnEvent) -> Result<Box<dyn Recorder>, CaptureError> {
     system::start(config, on_event)
 }

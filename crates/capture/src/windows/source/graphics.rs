@@ -37,7 +37,9 @@ use windows::{
 
 /// While all are in use the window manager stops copying. That is how a game with 240 pictures per second is
 /// copied only 60 times: a picture is taken when it is due, and the next one copied is the one after that.
-const BUFFERS: i32 = 2;
+///
+/// One is always held for screenshots, and two are for the time in which the graphics card is busy.
+const BUFFERS: i32 = 3;
 
 pub struct Graphics {
     subject: Subject,

@@ -63,6 +63,10 @@ impl Recorder for LinuxRecorder {
         self.session.sink.start_recording(path)
     }
 
+    fn pause_recording(&self, paused: bool) -> Result<(), CaptureError> {
+        self.session.sink.pause_recording(paused)
+    }
+
     fn stop_recording(&self) -> Result<Saved, CaptureError> {
         self.session.catch_up();
         self.session.sink.stop_recording()

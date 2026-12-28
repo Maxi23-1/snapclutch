@@ -1,6 +1,6 @@
 //! Where all packets go, the same on every system: the replay, a running recording and the numbers.
 
-use crate::{CaptureError, CaptureEvent, OnEvent, Saved};
+use crate::{cut::Cut, CaptureError, CaptureEvent, OnEvent, Saved};
 use snapclutch_core::{CaptureConfig, CaptureStats, EncoderKind};
 use snapclutch_replay::{Limits, Mp4Writer, Packet, Replay, SavedFile, StreamInfo, Time};
 use std::{
@@ -21,6 +21,7 @@ pub(crate) struct Sink {
     recording: Mutex<Option<Recording>>,
     /// Checked for every packet, so that the lock above is only taken while something records.
     is_recording: AtomicBool,
+    is_paused: AtomicBool,
     /// The next picture has to be one that a file can start with.
     want_key: AtomicBool,
     dropped: AtomicU64,
@@ -29,7 +30,8 @@ pub(crate) struct Sink {
 }
 
 struct Running {
-    replay: Arc<Replay>,
+    /// `None` if only full recordings are wanted.
+    replay: Option<Arc<Replay>>,
     streams: Vec<StreamInfo>,
     encoder: EncoderKind,
 }
@@ -37,8 +39,7 @@ struct Running {
 struct Recording {
     writer: Mp4Writer,
     size: (u32, u32),
-    since: Option<Time>,
-    until: Time,
+    cut: Cut,
     failed: bool,
 }
 
@@ -110,6 +111,7 @@ impl Sink {
             running: RwLock::new(None),
             recording: Mutex::new(None),
             is_recording: AtomicBool::new(false),
+            is_paused: AtomicBool::new(false),
             want_key: AtomicBool::new(true),
             dropped: AtomicU64::new(0),
             video: Mutex::default(),
@@ -119,17 +121,25 @@ impl Sink {
 
     /// From now on packets are kept. Calling it again starts over with an empty replay, unless nothing changed.
     pub fn begin(&self, encoder: EncoderKind, streams: Vec<StreamInfo>) {
+        let mut ended = false;
         let mut running = self.running.write().unwrap();
         self.want_key.store(true, Relaxed);
         match &mut *running {
             Some(running) if running.streams == streams => running.encoder = encoder,
             running => {
+                ended = self.end_early();
+                let replay = || Arc::new(Replay::new(streams.clone(), self.limits.clone()));
                 *running = Some(Running {
-                    replay: Arc::new(Replay::new(streams.clone(), self.limits.clone())),
+                    replay: self.has_replay().then(replay),
                     streams,
                     encoder,
                 })
             }
+        }
+        drop(running);
+        // Without any lock, because whoever listens may ask for the numbers at once.
+        if ended {
+            self.recording_ended("the picture has another form now".into());
         }
     }
 
@@ -140,6 +150,15 @@ impl Sink {
             None => return,
         };
         self.begin(encoder, std::iter::once(video).chain(sound).collect());
+    }
+
+    fn has_replay(&self) -> bool {
+        self.limits.seconds > 0.0
+    }
+
+    /// False while whatever is pushed would be thrown away. Encoding can rest then.
+    pub fn is_wanted(&self) -> bool {
+        self.has_replay() || (self.is_recording() && !self.is_paused.load(Relaxed))
     }
 
     pub fn is_recording(&self) -> bool {
@@ -155,7 +174,9 @@ impl Sink {
         {
             let running = self.running.read().unwrap();
             let Some(running) = &*running else { return };
-            running.replay.push(packet);
+            if let Some(replay) = &running.replay {
+                replay.push(packet);
+            }
         }
         if packet.stream == 0 {
             self.video
@@ -169,18 +190,22 @@ impl Sink {
     }
 
     fn record(&self, packet: &Packet) {
-        let mut recording = self.recording.lock().unwrap();
-        let Some(recording) = &mut *recording else {
+        let mut lock = self.recording.lock().unwrap();
+        let Some(recording) = &mut *lock else {
             return;
         };
         if recording.failed {
             return;
         }
-        if packet.stream == 0 && packet.key {
-            recording.since.get_or_insert(packet.pts);
+        let writer = &mut recording.writer;
+        let result = recording
+            .cut
+            .push(packet, &mut |packet| writer.write(packet));
+        if packet.stream == 0 && packet.key && recording.cut.is_waiting() {
+            // It was already in the encoder when the pause began.
+            self.want_key.store(true, Relaxed);
         }
-        recording.until = recording.until.max(packet.pts);
-        match recording.writer.write(packet) {
+        match result {
             Ok(()) => {}
             // The disk is too slow and this packet is left out. Pictures need a new start after that.
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
@@ -192,7 +217,8 @@ impl Sink {
             Err(error) => {
                 recording.failed = true;
                 self.is_recording.store(false, Relaxed);
-                self.warn(format!("The recording stopped: {error}"));
+                drop(lock);
+                self.recording_ended(error.to_string());
             }
         }
     }
@@ -205,6 +231,10 @@ impl Sink {
         (self.on_event)(CaptureEvent::Warning(text));
     }
 
+    fn recording_ended(&self, why: String) {
+        (self.on_event)(CaptureEvent::RecordingEnded(why));
+    }
+
     pub fn stopped(&self, error: CaptureError) {
         (self.on_event)(CaptureEvent::Stopped(error));
     }
@@ -214,29 +244,54 @@ impl Sink {
             Some(running) => (running.replay.clone(), size(&running.streams)),
             None => return Err(failed("nothing is recorded yet")),
         };
+        let replay = replay.ok_or_else(|| failed("there is no replay"))?;
         let file = replay.snapshot(seconds).save(path).map_err(failed)?;
         Ok(saved(file, size))
     }
 
     pub fn start_recording(&self, path: &Path) -> Result<(), CaptureError> {
-        let mut recording = self.recording.lock().unwrap();
-        if recording.is_some() {
-            return Err(failed("already recording"));
-        }
+        // In the same order as in `begin`, or both could wait for each other.
         let running = self.running.read().unwrap();
         let Some(running) = &*running else {
             return Err(failed("nothing is recorded yet"));
         };
+        let mut recording = self.recording.lock().unwrap();
+        if recording.is_some() {
+            return Err(failed("already recording"));
+        }
         *recording = Some(Recording {
             writer: Mp4Writer::create(path, &running.streams).map_err(failed)?,
             size: size(&running.streams),
-            since: None,
-            until: 0,
+            cut: Cut::new(),
             failed: false,
         });
         self.want_key.store(true, Relaxed);
+        self.is_paused.store(false, Relaxed);
         self.is_recording.store(true, Relaxed);
         Ok(())
+    }
+
+    pub fn pause_recording(&self, paused: bool) -> Result<(), CaptureError> {
+        let mut recording = self.recording.lock().unwrap();
+        let Some(recording) = &mut *recording else {
+            return Err(failed("nothing is being recorded"));
+        };
+        if paused {
+            recording.cut.pause();
+        } else if recording.cut.is_paused() {
+            recording.cut.resume();
+            self.want_key.store(true, Relaxed);
+        }
+        self.is_paused.store(paused, Relaxed);
+        Ok(())
+    }
+
+    /// What is in the file of a running recording stays, but nothing more comes. False if there was none.
+    fn end_early(&self) -> bool {
+        self.is_recording.store(false, Relaxed);
+        let mut recording = self.recording.lock().unwrap();
+        let recording = recording.as_mut();
+        recording.is_some_and(|recording| !std::mem::replace(&mut recording.failed, true))
     }
 
     pub fn stop_recording(&self) -> Result<Saved, CaptureError> {
@@ -251,14 +306,15 @@ impl Sink {
     pub fn stats(&self) -> CaptureStats {
         let mut stats = CaptureStats {
             dropped: self.dropped.load(Relaxed),
-            recording: self.recording.lock().unwrap().as_ref().map(|recording| {
-                let since = recording.since.unwrap_or(recording.until);
-                (recording.until - since) as f32 / 1e9
-            }),
             ..CaptureStats::default()
         };
+        if let Some(recording) = &*self.recording.lock().unwrap() {
+            stats.recording = Some(recording.cut.length() as f32 / 1e9);
+            stats.paused = recording.cut.is_paused();
+        }
         if let Some(running) = &*self.running.read().unwrap() {
-            let usage = running.replay.usage();
+            let replay = running.replay.as_ref();
+            let usage = replay.map(|replay| replay.usage()).unwrap_or_default();
             stats.encoder = Some(running.encoder);
             if let Some(StreamInfo::Video { codec, .. }) = running.streams.first() {
                 stats.codec = *codec;

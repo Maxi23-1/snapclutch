@@ -105,7 +105,8 @@ pub fn limit(codec: Codec) -> (u32, u32) {
 }
 
 pub fn recorded_size(config: &CaptureConfig, source: (u32, u32)) -> (u32, u32) {
-    size::output(source.0, source.1, config.height, limit(config.codec))
+    let size = size::output(source.0, source.1, config.height, limit(config.codec));
+    size::framed(size, size::SMALLEST[0])
 }
 
 /// The encoders to try, the best one first.

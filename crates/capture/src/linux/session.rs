@@ -5,9 +5,14 @@ use super::{
     matroska::{Found, Kind, Reader, Track},
     order::{self, Inputs, Next, Sound, Source},
     program::{self, Program},
-    screens::{monitors, X11},
+    screens::{monitors, place_of, X11},
 };
-use crate::{sink::Sink, size::output, units::start_codes, CaptureError};
+use crate::{
+    sink::Sink,
+    size::{output, Rect},
+    units::start_codes,
+    CaptureError,
+};
 use snapclutch_core::{AudioRole, CaptureConfig, EncoderKind, Target};
 use snapclutch_replay::{AudioCodec, Packet, StreamInfo, Time};
 use std::{
@@ -244,6 +249,28 @@ impl Session {
                 });
                 let size = found.ok_or(CaptureError::TargetGone)?;
                 Ok((Source::Monitor(id.clone()), Some(size)))
+            }
+            Target::Region {
+                monitor,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                if self.info.version < order::REGIONS {
+                    let text = "a part of the screen needs gpu-screen-recorder 5.3 or newer";
+                    return Err(CaptureError::Other(text.into()));
+                }
+                let found = all.iter().find(|found| found.id == *monitor);
+                let found = found.ok_or(CaptureError::TargetGone)?;
+                let monitor_size = (found.width, found.height);
+                let part = Rect::part(*x, *y, *width, *height, monitor_size)
+                    .ok_or(CaptureError::TargetGone)?;
+                let place = place_of(monitor).ok_or(CaptureError::TargetGone)?;
+                Ok((
+                    order::region(part, monitor_size, place),
+                    Some((part.width(), part.height())),
+                ))
             }
             Target::Window { window, process } if !self.info.wayland => {
                 let x11 = X11::connect().ok_or(CaptureError::TargetGone)?;

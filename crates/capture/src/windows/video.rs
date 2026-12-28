@@ -5,15 +5,13 @@ use super::{
     d3d::{describe, Device, Usage},
     encode::{self, Encoder, Settings},
     source::{Duplication, Frame, Graphics, Missing, Source, Subject},
-    system::{
-        now, other, see_real_pixels, set_gpu_priority, wait, Com, Event, GpuPriority, OnTime, Timer,
-    },
+    system::{now, other, prefer_our_gpu_work, see_real_pixels, wait, Com, Event, OnTime, Timer},
     target::{find, Found},
 };
 use crate::{
     pace::Pacer,
     sink::Sink,
-    size::{output, Rect},
+    size::{framed, output, Rect, SMALLEST},
     CaptureError,
 };
 use snapclutch_core::{CaptureConfig, Codec, EncoderKind};
@@ -28,6 +26,8 @@ use windows::Win32::Graphics::Direct3D11::{ID3D11Texture2D, D3D11_BOX};
 const SECOND: Time = 1_000_000_000;
 /// Between attempts to get a lost source or graphics card back.
 const RETRY: Time = SECOND / 2;
+/// If a source shows nothing new for this long, nothing moves.
+const STILL: Time = SECOND / 25;
 /// A driver that is updated is gone for several seconds.
 const ATTEMPTS: u32 = 60;
 
@@ -62,6 +62,8 @@ pub fn run(config: CaptureConfig, sink: Arc<Sink>, orders: Arc<Orders>, ready: R
     let _ = ready.send(Ok((video.machine.encoder.kind(), video.machine.stream())));
     if let Err(error) = video.work() {
         orders.stop.store(true, Relaxed);
+        // Whoever waits for a screenshot learns at once that none comes.
+        orders.shot.lock().unwrap().take();
         sink.stopped(error);
     }
 }
@@ -112,20 +114,30 @@ impl Machine {
         source: (u32, u32),
     ) -> Result<Self, CaptureError> {
         let device = Device::new(adapter)?;
-        let limit = encode::limit(&device, config.codec);
-        let (width, height) = output(source.0, source.1, config.height, limit);
-        let settings = Settings {
-            codec: config.codec,
-            width,
-            height,
-            fps: config.fps.max(1),
-            bitrate: config.bitrate.max(100),
-        };
-        let encoder = if software {
-            encode::open_software(&device, settings)
-        } else {
-            encode::open(&device, settings)
-        }?;
+        let limit = encode::limit(config.codec);
+        let size = output(source.0, source.1, config.height, limit);
+        let mut sizes = SMALLEST.map(|smallest| framed(size, smallest)).to_vec();
+        sizes.dedup();
+        let mut result = Err(CaptureError::NoEncoder("no size".into()));
+        for (width, height) in sizes {
+            let settings = Settings {
+                codec: config.codec,
+                width,
+                height,
+                fps: config.fps.max(1),
+                bitrate: config.bitrate.max(100),
+            };
+            let encoder = if software {
+                encode::open_software(&device, settings)
+            } else {
+                encode::open(&device, settings)
+            };
+            result = encoder.map(|encoder| (encoder, settings));
+            if result.is_ok() {
+                break;
+            }
+        }
+        let (encoder, settings) = result?;
         let converter = Converter::new(&device, encoder.surfaces()).map_err(other)?;
         Ok(Self {
             encoder,
@@ -148,18 +160,18 @@ impl Machine {
     }
 }
 
+/// While a game takes the whole graphics card, a recording at normal priority has holes of more than a second. The
+/// game is not slower for it, see `docs/research/capture-windows.md`.
 fn prioritise(device: &Device) {
-    let read = |name| {
-        std::env::var(name)
-            .ok()
-            .and_then(|text| text.parse::<i32>().ok())
-    };
-    set_gpu_priority(match read("SNAP_CLASS") {
-        Some(2) => GpuPriority::Normal,
-        Some(3) => GpuPriority::AboveNormal,
-        _ => GpuPriority::High,
-    });
-    let _ = device.set_priority(read("SNAP_THREAD").unwrap_or(7));
+    prefer_our_gpu_work();
+    let _ = device.set_priority(7);
+}
+
+struct Fresh {
+    /// Older pictures do not count.
+    from: Time,
+    /// When to stop waiting and start the source again.
+    patience: Time,
 }
 
 struct Video {
@@ -175,13 +187,19 @@ struct Video {
     machine: Machine,
     pacer: Pacer,
     timer: Timer,
+    /// The newest picture, which a screenshot takes. It stays ours until the next one comes.
+    held: Option<Frame>,
+    /// Somebody wants the pictures.
+    wanted: bool,
+    /// A picture of now is needed, and what the source has ready may be old.
+    fresh: Option<Fresh>,
+    /// Since when pictures are wanted. None can be from before.
+    since: Time,
     /// Of the last picture that was sent, and its surface.
     last: Option<(Time, usize)>,
     last_key: Time,
     /// Since when the source has had a size that deserves a new recording.
     outgrown: Option<Time>,
-    /// When a screenshot was asked for.
-    shot: Option<Time>,
     /// When the rare checks were done last.
     checked: Time,
     is_broken: bool,
@@ -234,10 +252,13 @@ impl Video {
             machine,
             pacer: Pacer::new(config.fps),
             timer: Timer::new().map_err(other)?,
+            held: None,
+            wanted: false,
+            fresh: None,
+            since: 0,
             last: None,
             last_key: 0,
             outgrown: None,
-            shot: None,
             checked: 0,
             is_broken: false,
             larger: None,
@@ -249,9 +270,13 @@ impl Video {
     }
 
     fn open(&mut self) -> windows::core::Result<()> {
+        self.held = None;
         self.source = None;
         let white = self.found.hdr.then_some(self.found.white);
         self.machine.converter.set_white(white);
+        self.machine
+            .converter
+            .set_enlarging(self.found.part.is_none());
         self.source = Some(open_source(
             &self.machine.device,
             &self.found,
@@ -263,19 +288,15 @@ impl Video {
 
     fn work(&mut self) -> Result<(), CaptureError> {
         while !self.orders.stop.load(Relaxed) {
-            self.collect()?;
             self.wait();
-            if self.orders.shot.lock().unwrap().is_some() {
-                self.shot.get_or_insert_with(now);
-            } else {
-                self.shot = None;
-            }
+            self.collect()?;
+            self.listen();
             let time = now();
             if self.source.is_none() {
                 if time >= self.retry {
                     self.restore()?;
                 }
-            } else if self.pacer.wait(time) == 0 {
+            } else if self.is_looking() && self.pacer.wait(time) == 0 {
                 self.step()?;
             }
             if let Some(size) = self.larger.take() {
@@ -286,19 +307,72 @@ impl Video {
         Ok(())
     }
 
+    /// Finds out what the others want.
+    fn listen(&mut self) {
+        let wanted = self.sink.is_wanted();
+        if wanted && !self.wanted {
+            self.look_again();
+            self.last = None;
+        }
+        self.wanted = wanted;
+        if self.orders.shot.lock().unwrap().is_some() {
+            if !self.wanted && self.fresh.is_none() {
+                self.look_again();
+            }
+            self.answer();
+        }
+    }
+
+    /// What the source has ready may be minutes old.
+    fn look_again(&mut self) {
+        self.held = None;
+        self.since = now();
+        self.fresh = Some(Fresh {
+            from: self.since,
+            patience: self.since + STILL,
+        });
+    }
+
+    fn is_looking(&self) -> bool {
+        self.wanted || self.fresh.is_some()
+    }
+
+    /// Gives the picture in hand to whoever asked for a screenshot. It stays asked for if there is none.
+    fn answer(&mut self) {
+        let Some(frame) = &self.held else { return };
+        let Some(asked) = self.orders.shot.lock().unwrap().take() else {
+            return;
+        };
+        if let Ok(mut copy) = copy(&self.machine.device, &frame.texture, frame.crop) {
+            copy.white = self.found.white;
+            let _ = asked.send(copy);
+        }
+    }
+
     /// Sleeps until a picture is due and there, or the encoder is done with one, or somebody wants something.
     fn wait(&mut self) {
         let time = now();
         let mut handles = [self.orders.wake.handle(); 4];
         let mut count = 1;
-        if let Some(pending) = self.machine.encoder.pending() {
-            handles[count] = pending;
-            count += 1;
-        }
         let due = self.pacer.wait(time);
         let mut milliseconds = (self.quiet_until() - time).max(0) / 1_000_000 + 1;
+        if let Some(pending) = self.machine.encoder.pending() {
+            // Somebody may wait for a key frame. The others are fetched when the next picture is taken, which
+            // saves waking up for each of them.
+            let is_key = self.last.is_some_and(|(last, _)| last == self.last_key);
+            if is_key || self.machine.encoder.is_behind() {
+                handles[count] = pending;
+                count += 1;
+            } else {
+                milliseconds = milliseconds.min(self.pacer.interval() * 3 / 1_000_000 + 1);
+            }
+        }
+        if let Some(fresh) = &self.fresh {
+            milliseconds = milliseconds.min((fresh.patience - time).max(0) / 1_000_000 + 1);
+        }
         match &self.source {
             None => milliseconds = milliseconds.min((self.retry - time).max(0) / 1_000_000 + 1),
+            Some(_) if !self.is_looking() => {}
             Some(_) if due > 0 => {
                 handles[count] = self.timer.start(due);
                 count += 1;
@@ -351,11 +425,31 @@ impl Video {
         };
         let taken = source.take(PATIENCE);
         self.more = taken.is_ok();
-        let frame = match taken {
+        let mut frame = match taken {
             Ok(frame) => frame,
             Err(Missing::Nothing) => return Ok(()),
             Err(Missing::Lost(error)) => return self.lost(error),
         };
+        if self
+            .fresh
+            .as_ref()
+            .is_some_and(|fresh| frame.time < fresh.from)
+        {
+            return Ok(());
+        }
+        if let Some(part) = self.found.part {
+            frame.crop = part.within(frame.crop.width(), frame.crop.height());
+            if frame.crop.width() == 0 || frame.crop.height() == 0 {
+                // The monitor just became smaller. `rest` looks for what is left.
+                return Ok(());
+            }
+        }
+        self.fresh = None;
+        if !self.wanted {
+            self.held = Some(frame);
+            self.answer();
+            return Ok(());
+        }
         self.pacer.took(now());
         // The clock of the pictures must never run backwards, not even when another source takes over.
         if self.last.is_some_and(|(last, _)| frame.time <= last) {
@@ -366,22 +460,17 @@ impl Video {
             self.sink.dropped();
             return Ok(());
         };
-        let time = frame.time;
-        match self.draw(frame, surface) {
+        let time = frame.time.max(self.since);
+        let drawn = self.draw(&frame, surface);
+        self.held = Some(frame);
+        match drawn {
             Ok(()) => self.send(surface, time),
             Err(error) => self.lost(error),
         }
     }
 
-    fn draw(&mut self, frame: Frame, surface: usize) -> windows::core::Result<()> {
+    fn draw(&mut self, frame: &Frame, surface: usize) -> windows::core::Result<()> {
         let picture = &frame.texture;
-        if self.shot.take().is_some() {
-            if let Some(shot) = self.orders.shot.lock().unwrap().take() {
-                let mut copy = copy(&self.machine.device, picture, frame.crop)?;
-                copy.white = self.found.white;
-                let _ = shot.send(copy);
-            }
-        }
         let overlay = frame.pointer.as_ref().map(|pointer| Overlay {
             texture: &pointer.texture,
             left: pointer.left,
@@ -400,7 +489,8 @@ impl Video {
             self.last_key = time;
         }
         self.last = Some((time, surface));
-        match self.machine.encoder.submit(surface, time, key) {
+        let done = self.machine.encoder.submit(surface, time, key);
+        match done {
             // An encoder that works while it is called never has anything pending.
             Ok(()) if self.machine.encoder.pending().is_none() => self.collect(),
             Ok(()) => {
@@ -413,25 +503,35 @@ impl Video {
 
     /// What is only done when a second passed without a new picture, or once per second.
     fn rest(&mut self, time: Time) -> Result<(), CaptureError> {
-        if self.source.is_some() && self.shot.is_some_and(|since| time - since > SECOND / 5) {
+        if self.source.is_some()
+            && self
+                .fresh
+                .as_ref()
+                .is_some_and(|fresh| time >= fresh.patience)
+        {
             // Nothing moves. A new source always begins with a picture.
-            self.shot = Some(time);
             if let Err(error) = self.open() {
                 return self.lost(error);
             }
+            self.fresh = Some(Fresh {
+                from: 0,
+                patience: time + SECOND,
+            });
         }
         if time - self.checked < SECOND {
             return Ok(());
         }
         self.checked = time;
-        if !self.found.exists() {
-            self.find_again()?;
-        } else if self.found.is_outdated() || self.exclusive != self.found.is_exclusive() {
+        if !self.found.exists()
+            || self.found.is_outdated()
+            || self.exclusive != self.found.is_exclusive()
+        {
             self.find_again()?;
         }
         let still = self
             .last
             .filter(|(last, _)| time - last >= self.key_interval().max(SECOND));
+        let still = still.filter(|_| self.wanted);
         if let (Some((_, surface)), None) = (still, self.machine.encoder.pending()) {
             // A little in the past, because a new picture may be on its way with a time just before now.
             self.send(surface, time - SECOND / 10)?;
@@ -448,7 +548,7 @@ impl Video {
 
     /// The source is gone. It is tried again until the target is gone too.
     fn lost(&mut self, error: windows::core::Error) -> Result<(), CaptureError> {
-        self.source = None;
+        (self.held, self.source) = (None, None);
         self.retry = now() + RETRY / 10;
         self.attempts += 1;
         if self.attempts > ATTEMPTS {
@@ -460,7 +560,7 @@ impl Video {
     /// The encoder is gone, usually together with the graphics card.
     fn broken(&mut self, error: CaptureError) -> Result<(), CaptureError> {
         self.is_broken = true;
-        self.source = None;
+        (self.held, self.source) = (None, None);
         self.last = None;
         self.retry = now() + RETRY;
         self.attempts += 1;
@@ -490,7 +590,7 @@ impl Video {
 
     /// Starts over with a new encoder. The replay goes on if the pictures still have the same form.
     fn rebuild(&mut self, size: (u32, u32)) -> Result<(), CaptureError> {
-        self.source = None;
+        (self.held, self.source) = (None, None);
         self.last = None;
         self.machine = Machine::new(&self.config, &self.found, size)?;
         prioritise(&self.machine.device);

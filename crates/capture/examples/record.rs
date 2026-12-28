@@ -3,10 +3,12 @@
 //! `cargo run --example record -- [options] [output.mp4]`
 //!
 //! What: `--window <HWND>`, `--monitor` (the main one, and the default), `--game <process>`, `--app <program>`,
-//! `--no-sound`, `--no-mic`.
+//! `--region <x,y,width,height>` on the main monitor, `--no-sound`, `--no-mic`.
 //! How: `--seconds 10`, `--codec h264|hevc|av1`, `--fps 60`, `--height 1080`, `--bitrate 20000`, `--no-cursor`.
-//! Also: `--measure` (own processor time, memory and graphics card), `--full <file>` for a full recording next to the
-//! replay, `--shot <file.png>`, `--list` for the hardware, `--test` for the encoders.
+//! Also: `--no-replay`, `--full <file>` for a full recording, `--pause 3-6` to leave these seconds out of it,
+//! `--measure` (own processor time, memory and graphics card), `--shot <file.png>`, `--list` for the hardware,
+//! `--test` for the encoders, `--beside <x,y,width,height>` for a second recorder that writes this region to
+//! `beside.mp4` at the same time.
 
 use snapclutch_capture::{hardware, start, test_encoders, CaptureEvent};
 use snapclutch_core::{AudioRole, AudioTrackConfig, CaptureConfig, Codec, Target};
@@ -27,6 +29,23 @@ fn has(name: &str) -> bool {
 
 fn number<T: std::str::FromStr>(name: &str) -> Option<T> {
     argument(name)?.parse().ok()
+}
+
+/// `x,y,width,height` on the main monitor.
+fn part(text: &str) -> Result<Target, Box<dyn std::error::Error>> {
+    let numbers: Vec<i32> = text.split(',').filter_map(|one| one.parse().ok()).collect();
+    let [x, y, width, height] = numbers[..] else {
+        return Err("a region is x,y,width,height".into());
+    };
+    let monitors = hardware(Path::new(".")).monitors;
+    let main = monitors.into_iter().find(|monitor| monitor.primary);
+    Ok(Target::Region {
+        monitor: main.ok_or("no monitor")?.id,
+        x,
+        y,
+        width: width as u32,
+        height: height as u32,
+    })
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -62,9 +81,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let base = CaptureConfig::default();
     let config = CaptureConfig {
-        target: match number("--window") {
-            Some(window) => Target::Window { window, process: 0 },
-            None => Target::PrimaryMonitor,
+        target: match (number("--window"), argument("--region")) {
+            (Some(window), _) => Target::Window { window, process: 0 },
+            (_, Some(region)) => part(&region)?,
+            _ => Target::PrimaryMonitor,
         },
         codec: match argument("--codec").as_deref() {
             Some("hevc") => Codec::Hevc,
@@ -77,9 +97,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cursor: !has("--no-cursor"),
         game_process: number("--game"),
         audio,
+        replay_seconds: if has("--no-replay") {
+            0
+        } else {
+            base.replay_seconds
+        },
         ..base
     };
     let seconds: f64 = number("--seconds").unwrap_or(10.0);
+    let beside = argument("--beside")
+        .map(|region| {
+            Ok::<_, Box<dyn std::error::Error>>(CaptureConfig {
+                target: part(&region)?,
+                replay_seconds: 0,
+                ..config.clone()
+            })
+        })
+        .transpose()?;
 
     let since = Instant::now();
     let recorder = start(
@@ -87,11 +121,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(|event| match event {
             CaptureEvent::Stopped(error) => println!("stopped: {error}"),
             CaptureEvent::Warning(text) => println!("warning: {text}"),
+            CaptureEvent::RecordingEnded(why) => println!("the recording ended: {why}"),
         }),
     )?;
     println!("started after {:?}", since.elapsed());
+    let beside = beside
+        .map(|config| {
+            let since = Instant::now();
+            let recorder = start(config, Box::new(|event| println!("beside: {event:?}")))?;
+            recorder.start_recording(Path::new("beside.mp4"))?;
+            println!("the one beside started after {:?}", since.elapsed());
+            Ok::<_, snapclutch_capture::CaptureError>(recorder)
+        })
+        .transpose()?;
     if let Some(path) = argument("--full") {
+        let asked = Instant::now();
         recorder.start_recording(Path::new(&path))?;
+        while recorder
+            .stats()
+            .recording
+            .is_none_or(|length| length == 0.0)
+            && asked.elapsed() < Duration::from_secs(3)
+        {
+            std::thread::sleep(Duration::from_micros(500));
+        }
+        println!(
+            "first picture in the file {:?} after asking, {:?} after the start",
+            asked.elapsed(),
+            since.elapsed()
+        );
+    }
+    let recorder = std::sync::Arc::new(recorder);
+    if let Some((from, to)) = argument("--pause")
+        .as_deref()
+        .and_then(|text| text.split_once('-'))
+    {
+        let (from, to): (f64, f64) = (from.parse()?, to.parse()?);
+        let recorder = recorder.clone();
+        std::thread::spawn(move || {
+            for (wait, paused) in [(from, true), (to - from, false)] {
+                std::thread::sleep(Duration::from_secs_f64(wait));
+                let result = recorder.pause_recording(paused);
+                println!("paused {paused}: {result:?}, {:?}", recorder.stats());
+            }
+        });
     }
 
     // The start itself is not part of the measurement.
@@ -106,6 +179,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("{:?}", recorder.stats());
 
+    if let Some(beside) = beside {
+        println!("beside: {:?}", beside.stats());
+        println!("beside: {:?}", beside.stop_recording()?);
+    }
+
     if let Some(path) = argument("--shot") {
         let since = Instant::now();
         recorder.screenshot(Path::new(&path))?;
@@ -113,7 +191,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let output = std::env::args().skip(1).last().map(PathBuf::from);
     if let Some(output) = output.filter(|path| path.extension().is_some_and(|end| end == "mp4")) {
-        if argument("--full").is_none_or(|full| Path::new(&full) != output) {
+        if argument("--full").is_none_or(|full| Path::new(&full) != output) && !has("--no-replay") {
             let since = Instant::now();
             println!("{:?}", recorder.save_replay(None, &output)?);
             println!("saved after {:?}", since.elapsed());
@@ -131,14 +209,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(windows)]
 mod measure {
     use snapclutch_core::CaptureStats;
-    use std::{
-        collections::BTreeMap,
-        time::{Duration, Instant},
-    };
+    use std::{collections::BTreeMap, time::Duration};
     use windows::{
         core::{w, PCWSTR},
         Win32::{
-            Foundation::{CloseHandle, LocalFree, FILETIME, HLOCAL},
+            Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL},
             System::{
                 Diagnostics::ToolHelp::*,
                 Performance::*,
@@ -151,25 +226,30 @@ mod measure {
     };
 
     pub struct Meter {
-        since: Instant,
-        processor: f64,
-        threads: Vec<(u32, f64)>,
+        since: u64,
+        processor: u64,
+        threads: Vec<(u32, u64)>,
     }
 
-    fn seconds(time: &FILETIME) -> f64 {
-        ((time.dwHighDateTime as u64) << 32 | time.dwLowDateTime as u64) as f64 / 1e7
+    // The usual times are guessed from who runs when the clock ticks, which is far off for threads that wake up
+    // often and work shortly. Cycles are counted.
+    windows::core::link!("kernel32.dll" "system" fn QueryProcessCycleTime(process: HANDLE, cycles: *mut u64) -> i32);
+    windows::core::link!("kernel32.dll" "system" fn QueryThreadCycleTime(thread: HANDLE, cycles: *mut u64) -> i32);
+
+    /// Processor cycles of this process.
+    fn processor() -> u64 {
+        let mut cycles = 0;
+        unsafe { QueryProcessCycleTime(GetCurrentProcess(), &mut cycles) };
+        cycles
     }
 
-    /// Seconds of processor time of this process.
-    fn processor() -> f64 {
-        let mut times = [FILETIME::default(); 4];
-        let [created, ended, kernel, user] = &mut times;
-        let _ = unsafe { GetProcessTimes(GetCurrentProcess(), created, ended, kernel, user) };
-        seconds(kernel) + seconds(user)
+    /// The counter that cycles are measured with. It runs at the same speed all the time.
+    fn counter() -> u64 {
+        unsafe { std::arch::x86_64::_rdtsc() }
     }
 
-    /// Id, name and seconds of processor time of every thread of this process.
-    fn threads() -> Vec<(u32, String, f64)> {
+    /// Id, name and processor cycles of every thread of this process.
+    fn threads() -> Vec<(u32, String, u64)> {
         let mut found = Vec::new();
         unsafe {
             let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else {
@@ -186,16 +266,15 @@ mod measure {
                 if let (true, Ok(thread)) =
                     (own, OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, id))
                 {
-                    let mut times = [FILETIME::default(); 4];
-                    let [created, ended, kernel, user] = &mut times;
-                    let _ = GetThreadTimes(thread, created, ended, kernel, user);
+                    let mut cycles = 0;
+                    QueryThreadCycleTime(thread, &mut cycles);
                     let name = GetThreadDescription(thread).map(|name| {
                         let text = name.to_string().unwrap_or_default();
                         LocalFree(Some(HLOCAL(name.0.cast())));
                         text
                     });
                     let name = name.unwrap_or_default();
-                    found.push((id, name, seconds(kernel) + seconds(user)));
+                    found.push((id, name, cycles));
                     let _ = CloseHandle(thread);
                 }
                 more = Thread32Next(snapshot, &mut entry);
@@ -208,7 +287,7 @@ mod measure {
     impl Meter {
         pub fn new() -> Self {
             Self {
-                since: Instant::now(),
+                since: counter(),
                 processor: processor(),
                 threads: threads()
                     .into_iter()
@@ -218,13 +297,13 @@ mod measure {
         }
 
         pub fn print(self, stats: &CaptureStats) {
-            let busy = processor() - self.processor;
-            let share = busy / self.since.elapsed().as_secs_f64() * 100.0;
+            let all = (counter() - self.since) as f64;
+            let share = (processor() - self.processor) as f64 / all * 100.0;
             println!("processor: {share:.2}% of one core");
             for (id, name, now) in threads() {
                 let before = self.threads.iter().find(|(known, _)| *known == id);
-                let before = before.map_or(0.0, |(_, before)| *before);
-                let share = (now - before) / self.since.elapsed().as_secs_f64() * 100.0;
+                let before = before.map_or(0, |(_, before)| *before);
+                let share = (now - before) as f64 / all * 100.0;
                 if share >= 0.05 {
                     println!("  {share:.2}% {name}");
                 }

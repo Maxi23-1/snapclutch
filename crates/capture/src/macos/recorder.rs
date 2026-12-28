@@ -105,6 +105,10 @@ impl Recorder for MacRecorder {
         self.sink.start_recording(path)
     }
 
+    fn pause_recording(&self, paused: bool) -> Result<(), CaptureError> {
+        self.sink.pause_recording(paused)
+    }
+
     fn stop_recording(&self) -> Result<Saved, CaptureError> {
         self.sounds.catch_up();
         self.sink.stop_recording()

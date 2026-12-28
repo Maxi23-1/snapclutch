@@ -4,10 +4,10 @@ use super::{
     plan::program_name,
     system::{describe, Anywhere},
 };
-use crate::CaptureError;
+use crate::{size::Rect, CaptureError};
 use block2::RcBlock;
 use objc2::{rc::Retained, AnyThread};
-use objc2_core_foundation::{CFDictionary, CFString, CFType, CGPoint, CGRect};
+use objc2_core_foundation::{CFDictionary, CFString, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     kCGWindowBounds, CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode,
     CGMainDisplayID, CGPreflightScreenCaptureAccess, CGRectMakeWithDictionaryRepresentation,
@@ -134,10 +134,37 @@ impl Content {
 
     pub fn find(&self, target: &Target) -> Result<Found, CaptureError> {
         match target {
-            Target::PrimaryMonitor => self.of_display(self.any_display()?),
+            Target::PrimaryMonitor => self.of_display(self.any_display()?, &[]),
             Target::Monitor { id } => {
                 let display = id.parse().ok().and_then(|id| self.display(id));
-                self.of_display(display.ok_or(CaptureError::TargetGone)?)
+                self.of_display(display.ok_or(CaptureError::TargetGone)?, &[])
+            }
+            Target::Region {
+                monitor,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                let display = monitor.parse().ok().and_then(|id| self.display(id));
+                let display = display.ok_or(CaptureError::TargetGone)?;
+                let points = unsafe { display.width() }.max(1) as f64;
+                let mut found = self.of_display(display, &self.own_marks())?;
+                let part = Rect::part(*x, *y, *width, *height, found.size)
+                    .ok_or(CaptureError::TargetGone)?;
+                let scale = points / found.size.0 as f64;
+                found.size = (part.width(), part.height());
+                found.part = Some(CGRect {
+                    origin: CGPoint {
+                        x: part.left as f64 * scale,
+                        y: part.top as f64 * scale,
+                    },
+                    size: CGSize {
+                        width: part.width() as f64 * scale,
+                        height: part.height() as f64 * scale,
+                    },
+                });
+                Ok(found)
             }
             Target::Window { window, process } => {
                 let window = self
@@ -154,23 +181,40 @@ impl Content {
                 Ok(Found {
                     filter: Anywhere(filter),
                     size,
+                    part: None,
                     window: Some(id),
                 })
             }
         }
     }
 
-    fn of_display(&self, display: Retained<SCDisplay>) -> Result<Found, CaptureError> {
+    /// Our own windows above all others, such as the frame around what is recorded. Since macOS 15 windows that
+    /// do not want to be captured are captured all the same.
+    fn own_marks(&self) -> Vec<Retained<SCWindow>> {
+        let is_mark = |window: &Retained<SCWindow>| {
+            let owner = unsafe { window.owningApplication() };
+            owner.is_some_and(|owner| unsafe { owner.processID() } as u32 == std::process::id())
+                && unsafe { window.windowLayer() } != 0
+        };
+        unsafe { self.0.windows() }.iter().filter(is_mark).collect()
+    }
+
+    fn of_display(
+        &self,
+        display: Retained<SCDisplay>,
+        without: &[Retained<SCWindow>],
+    ) -> Result<Found, CaptureError> {
         let filter = unsafe {
             SCContentFilter::initWithDisplay_excludingWindows(
                 SCContentFilter::alloc(),
                 &display,
-                &NSArray::new(),
+                &NSArray::from_retained_slice(without),
             )
         };
         Ok(Found {
             filter: Anywhere(filter),
             size: display_size(unsafe { display.displayID() }).ok_or(CaptureError::TargetGone)?,
+            part: None,
             window: None,
         })
     }
@@ -209,6 +253,8 @@ pub struct Found {
     pub filter: Filter,
     /// In pixels, not in points.
     pub size: (u32, u32),
+    /// The part of the display that is wanted, in points.
+    pub part: Option<CGRect>,
     pub window: Option<u32>,
 }
 

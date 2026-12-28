@@ -254,7 +254,12 @@ impl Track {
                 self.connect(time, sink);
             }
         }
-        let volume = if muted { 0.0 } else { self.config.volume };
+        // Silence costs the encoder next to nothing.
+        let volume = if muted || !sink.is_wanted() {
+            0.0
+        } else {
+            self.config.volume
+        };
         let mut result = Ok(());
         if let Some(source) = &mut self.source {
             let output = &mut self.output;

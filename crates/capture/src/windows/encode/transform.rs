@@ -503,6 +503,10 @@ impl Encoder for Transform {
         (!self.waiting.is_empty() || !self.inside.is_empty()).then(|| state.news.handle())
     }
 
+    fn is_behind(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
     fn collect(&mut self, out: &mut dyn FnMut(Encoded)) -> std::result::Result<(), CaptureError> {
         match self.state.clone() {
             Some(state) => {

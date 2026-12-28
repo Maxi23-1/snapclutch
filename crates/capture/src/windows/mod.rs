@@ -26,7 +26,7 @@ use std::{
     thread::JoinHandle,
     time::Duration,
 };
-use system::{other, Com, Event};
+use system::{other, Event};
 
 struct WindowsRecorder {
     sink: Arc<Sink>,
@@ -56,13 +56,18 @@ pub fn start(config: CaptureConfig, on_event: OnEvent) -> Result<Box<dyn Recorde
     };
 
     let (ready, video_started) = sync_channel(1);
-    let (own_config, own_sink) = (config.clone(), sink.clone());
+    let (own_config, own_sink, own_sound) = (config.clone(), sink.clone(), sound.clone());
     recorder.spawn("capture video", move || {
-        video::run(own_config, own_sink, video, ready)
+        video::run(own_config, own_sink, video, ready);
+        // Sound without pictures would push the end of the game out of the replay.
+        own_sound.stop.store(true, Relaxed);
+        own_sound.wake.set();
     })?;
     let (ready, sound_started) = sync_channel(1);
     recorder.spawn("capture sound", move || {
-        sound::run(config, sink, sound, ready)
+        sound::run(config, sink, sound.clone(), ready);
+        // There may be no track at all, and nobody should wait for one then.
+        sound.stop.store(true, Relaxed);
     })?;
 
     let (encoder, picture) = video_started.recv().map_err(failed)??;
@@ -95,7 +100,18 @@ impl Recorder for WindowsRecorder {
     }
 
     fn start_recording(&self, path: &Path) -> Result<(), CaptureError> {
-        self.sink.start_recording(path)
+        self.sink.start_recording(path)?;
+        self.video.wake.set();
+        Ok(())
+    }
+
+    fn pause_recording(&self, paused: bool) -> Result<(), CaptureError> {
+        if paused {
+            self.sound.catch_up();
+        }
+        self.sink.pause_recording(paused)?;
+        self.video.wake.set();
+        Ok(())
     }
 
     fn stop_recording(&self) -> Result<Saved, CaptureError> {
@@ -108,11 +124,13 @@ impl Recorder for WindowsRecorder {
         let (send, shot) = channel();
         *self.video.shot.lock().unwrap() = Some(send);
         self.video.wake.set();
-        let shot = shot
-            .recv_timeout(PATIENCE)
-            .map_err(|_| failed("there is no picture right now"))?;
-        let _com = Com::new();
-        png::write(&shot, path).map_err(other)
+        let shot = if self.video.stop.load(Relaxed) {
+            None
+        } else {
+            shot.recv_timeout(PATIENCE).ok()
+        };
+        let shot = shot.ok_or_else(|| failed("there is no picture right now"))?;
+        png::write(&shot, path)
     }
 
     fn mute(&self, role: AudioRole, muted: bool) {

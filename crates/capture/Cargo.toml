@@ -20,6 +20,7 @@ snapclutch-replay = { workspace = true }
 serde_json = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+png = "0.18"
 windows-core = "0.62"
 windows = { version = "0.62", features = [
     "Foundation",
@@ -35,7 +36,6 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
-    "Win32_Graphics_Imaging",
     "Win32_Media_Audio",
     "Win32_Media_MediaFoundation",
     "Win32_Security",
@@ -62,6 +62,7 @@ windows = { version = "0.62", features = [
 libc = "0.2"
 serde_json = { workspace = true }
 wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 x11rb = { version = "0.13", default-features = false, features = ["randr"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

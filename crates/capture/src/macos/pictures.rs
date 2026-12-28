@@ -185,6 +185,9 @@ impl State {
     }
 
     fn encode(&mut self, time: Time, sink: &Sink) {
+        if !sink.is_wanted() {
+            return;
+        }
         let (Some(encoder), Some(picture)) = (&self.encoder, &self.last) else {
             return;
         };

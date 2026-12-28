@@ -1,10 +1,15 @@
 //! Monitors and windows, asked from X11 or Wayland directly. Both talk through a socket, without a library.
 
+use crate::size::Rect;
 use snapclutch_core::Monitor;
 use wayland_client::{
     globals::{registry_queue_init, GlobalListContents},
     protocol::{wl_output, wl_registry::WlRegistry},
     Connection as Wayland, Dispatch, QueueHandle, WEnum,
+};
+use wayland_protocols::xdg::xdg_output::zv1::client::{
+    zxdg_output_manager_v1::{self, ZxdgOutputManagerV1},
+    zxdg_output_v1::{self, ZxdgOutputV1},
 };
 use x11rb::{
     connection::Connection,
@@ -25,6 +30,16 @@ pub fn monitors() -> Vec<Monitor> {
     X11::connect()
         .and_then(|x11| x11.monitors())
         .unwrap_or_default()
+}
+
+/// Where a monitor is on the whole desktop, after the scale that the user chose.
+pub fn place_of(monitor: &str) -> Option<Rect> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        if let Some(place) = wayland_place(monitor) {
+            return Some(place);
+        }
+    }
+    X11::connect()?.place_of(monitor)
 }
 
 pub struct X11 {
@@ -85,6 +100,28 @@ impl X11 {
             .filter(|window| seen(window) == Some(true))
             .filter_map(|window| Some((window, self.size(window)?)))
             .max_by_key(|(_, (width, height))| *width as u64 * *height as u64)
+    }
+
+    fn place_of(&self, monitor: &str) -> Option<Rect> {
+        let all = self
+            .connection
+            .randr_get_screen_resources_current(self.root);
+        for output in all.ok()?.reply().ok()?.outputs {
+            let about = self.connection.randr_get_output_info(output, 0);
+            let about = about.ok()?.reply().ok()?;
+            if about.crtc != 0 && about.name == monitor.as_bytes() {
+                let shown = self.connection.randr_get_crtc_info(about.crtc, 0);
+                let shown = shown.ok()?.reply().ok()?;
+                let (left, top) = (shown.x as i32, shown.y as i32);
+                return Some(Rect {
+                    left,
+                    top,
+                    right: left + shown.width as i32,
+                    bottom: top + shown.height as i32,
+                });
+            }
+        }
+        None
     }
 
     fn monitors(&self) -> Option<Vec<Monitor>> {
@@ -151,6 +188,100 @@ fn refresh(mode: &ModeInfo) -> f32 {
 /// Collects what the outputs say about themselves, and whether they stand on their side.
 #[derive(Default)]
 struct Outputs(Vec<(Monitor, bool)>);
+
+/// Name and place of every output.
+#[derive(Default)]
+struct Places(Vec<(String, Rect)>);
+
+impl Dispatch<WlRegistry, GlobalListContents> for Places {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: <WlRegistry as wayland_client::Proxy>::Event,
+        _: &GlobalListContents,
+        _: &Wayland,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ZxdgOutputManagerV1, ()> for Places {
+    fn event(
+        _: &mut Self,
+        _: &ZxdgOutputManagerV1,
+        _: zxdg_output_manager_v1::Event,
+        _: &(),
+        _: &Wayland,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_output::WlOutput, usize> for Places {
+    fn event(
+        places: &mut Self,
+        _: &wl_output::WlOutput,
+        event: wl_output::Event,
+        index: &usize,
+        _: &Wayland,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Name { name } = event {
+            places.0[*index].0 = name;
+        }
+    }
+}
+
+impl Dispatch<ZxdgOutputV1, usize> for Places {
+    fn event(
+        places: &mut Self,
+        _: &ZxdgOutputV1,
+        event: zxdg_output_v1::Event,
+        index: &usize,
+        _: &Wayland,
+        _: &QueueHandle<Self>,
+    ) {
+        let place = &mut places.0[*index].1;
+        match event {
+            zxdg_output_v1::Event::LogicalPosition { x, y } => {
+                let (width, height) = (place.right - place.left, place.bottom - place.top);
+                *place = Rect {
+                    left: x,
+                    top: y,
+                    right: x + width,
+                    bottom: y + height,
+                };
+            }
+            zxdg_output_v1::Event::LogicalSize { width, height } => {
+                (place.right, place.bottom) = (place.left + width, place.top + height);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn wayland_place(monitor: &str) -> Option<Rect> {
+    let connection = Wayland::connect_to_env().ok()?;
+    let (globals, mut queue) = registry_queue_init::<Places>(&connection).ok()?;
+    let handle = queue.handle();
+    let manager: ZxdgOutputManagerV1 = globals.bind(&handle, 2..=3, ()).ok()?;
+    let mut places = Places::default();
+    let list = globals.contents().clone_list();
+    for global in list
+        .iter()
+        .filter(|global| global.interface == "wl_output" && global.version >= 4)
+    {
+        let index = places.0.len();
+        places.0.push(Default::default());
+        let output: wl_output::WlOutput = globals.registry().bind(global.name, 4, &handle, index);
+        manager.get_xdg_output(&output, &handle, index);
+    }
+    queue.roundtrip(&mut places).ok()?;
+    let found = places.0.into_iter().find(|(name, _)| name == monitor);
+    found
+        .map(|(_, place)| place)
+        .filter(|place| place.width() > 0)
+}
 
 impl Dispatch<WlRegistry, GlobalListContents> for Outputs {
     fn event(

@@ -8,11 +8,12 @@ use super::{
     stream::{smallest, Stream},
     system::{moment, now, runs, time, Bell},
 };
-use crate::{sink::Sink, CaptureError};
+use crate::{sink::Sink, size::fit, CaptureError};
 use objc2::{
     rc::{autoreleasepool, Retained},
     sel,
 };
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::kCGColorSpaceSRGB;
 use objc2_core_video::{
     kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
@@ -100,7 +101,7 @@ impl Screen<'_> {
         let (pictures, lost, bell) = (self.pictures.clone(), self.lost.clone(), self.bell.clone());
         let stream = Stream::open(
             &found.filter,
-            &configuration(self.config, self.pictures.size()),
+            &configuration(self.config, self.pictures.size(), found),
             SCStreamOutputType::Screen,
             move |sample| {
                 // There is no picture when nothing changed.
@@ -146,6 +147,7 @@ impl Screen<'_> {
 fn configuration(
     config: &CaptureConfig,
     (width, height): (u32, u32),
+    found: &Found,
 ) -> Retained<SCStreamConfiguration> {
     let settings = smallest();
     // A little shorter than wanted. With the exact length a screen with the same speed would lose pictures to
@@ -160,6 +162,21 @@ fn configuration(
         settings.setColorSpaceName(kCGColorSpaceSRGB);
         settings.setShowsCursor(config.cursor);
         settings.setScalesToFit(true);
+        if let Some(part) = found.part {
+            settings.setSourceRect(part);
+            // A small part has a border and must not be enlarged into it.
+            let place = fit(found.size, (width, height), false);
+            settings.setDestinationRect(CGRect {
+                origin: CGPoint {
+                    x: place.left as f64,
+                    y: place.top as f64,
+                },
+                size: CGSize {
+                    width: place.width() as f64,
+                    height: place.height() as f64,
+                },
+            });
+        }
         // The encoder holds some, and one is kept in case nothing moves.
         settings.setQueueDepth(8);
         // Since macOS 14. Before, the shadow is part of a window.

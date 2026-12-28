@@ -13,7 +13,7 @@ use windows::{
             Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
             Threading::{
                 AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, CreateEventW,
-                CreateWaitableTimerExW, GetCurrentProcess, ResetEvent, SetEvent, SetWaitableTimer,
+                CreateWaitableTimerExW, GetCurrentProcess, SetEvent, SetWaitableTimer,
                 WaitForMultipleObjects, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS,
             },
         },
@@ -51,19 +51,6 @@ impl Event {
     /// Wakes one waiting thread and then resets itself.
     pub fn new() -> Result<Self> {
         unsafe { CreateEventW(None, false, false, None) }.map(Self)
-    }
-
-    /// Stays set until somebody resets it.
-    pub fn lasting() -> Result<Self> {
-        unsafe { CreateEventW(None, true, false, None) }.map(Self)
-    }
-
-    pub fn reset(&self) {
-        let _ = unsafe { ResetEvent(self.0) };
-    }
-
-    pub fn is_set(&self) -> bool {
-        wait(&[self.0], 0).is_some()
     }
 
     pub fn set(&self) {
@@ -170,15 +157,9 @@ pub fn see_real_pixels() {
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
-/// How the graphics card's scheduler treats the work of this whole process.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum GpuPriority {
-    Normal = 2,
-    AboveNormal = 3,
-    High = 4,
-}
-
-pub fn set_gpu_priority(priority: GpuPriority) -> bool {
+/// Asks the graphics card's scheduler to do the work of this process before that of others.
+pub fn prefer_our_gpu_work() {
+    const HIGH: i32 = 4;
     type SetClass = unsafe extern "system" fn(HANDLE, i32) -> i32;
     unsafe {
         // Has no import library, and is missing nowhere since Windows 7.
@@ -186,9 +167,9 @@ pub fn set_gpu_priority(priority: GpuPriority) -> bool {
             .ok()
             .and_then(|gdi| GetProcAddress(gdi, s!("D3DKMTSetProcessSchedulingPriorityClass")))
         else {
-            return false;
+            return;
         };
         let set: SetClass = std::mem::transmute::<*const c_void, SetClass>(set as *const c_void);
-        set(GetCurrentProcess(), priority as i32) == 0
+        set(GetCurrentProcess(), HIGH);
     }
 }

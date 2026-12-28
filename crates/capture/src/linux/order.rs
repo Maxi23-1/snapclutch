@@ -4,7 +4,7 @@
 //! in 5.13.8, which Debian and Ubuntu have.
 
 use super::info::{Info, Player, Version};
-use crate::CaptureError;
+use crate::{size::Rect, CaptureError};
 use snapclutch_core::{AudioRole, AudioTrackConfig, CaptureConfig, Codec, EncoderKind};
 use snapclutch_replay::Time;
 use std::path::PathBuf;
@@ -15,12 +15,19 @@ pub const OLDEST: Version = [5, 0, 0];
 const MUXER_OPTIONS: Version = [5, 11, 3];
 /// Since then all times count from the start of the capture, and no longer from the first packet of a stream.
 const COMMON_START: Version = [6, 1, 1];
+/// Since then a part of a monitor can be recorded.
+pub const REGIONS: Version = [5, 3, 0];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
     /// The first one that the program finds.
     AnyMonitor,
     Monitor(String),
+    /// A part of a monitor, as its place on the whole desktop.
+    Region {
+        place: (i32, i32),
+        size: (u32, u32),
+    },
     /// A window of X11.
     Window(u32),
     /// The desktop asks the user, and the file remembers the answer.
@@ -32,10 +39,15 @@ impl Source {
         let name = match self {
             Self::AnyMonitor => "screen".into(),
             Self::Monitor(name) => name.clone(),
+            Self::Region { .. } => "region".into(),
             Self::Window(id) => id.to_string(),
             Self::Portal(_) => "portal".into(),
         };
         let mut all = vec!["-w".into(), name];
+        if let Self::Region { place, size } = self {
+            let region = format!("{}x{}+{}+{}", size.0, size.1, place.0, place.1);
+            all.extend(["-region".into(), region]);
+        }
         if let Self::Portal(memory) = self {
             all.extend(["-restore-portal-session".into(), "yes".into()]);
             if let Some(memory) = memory {
@@ -44,6 +56,23 @@ impl Source {
             }
         }
         all
+    }
+}
+
+/// Regions are counted in the pixels of the whole desktop, where a monitor with a scale of 200 % is half as
+/// large. `place` is the monitor there.
+pub fn region(part: Rect, monitor: (u32, u32), place: Rect) -> Source {
+    let scale = place.width() as f64 / monitor.0.max(1) as f64;
+    let scaled = |length: f64| (length * scale).round();
+    Source::Region {
+        place: (
+            place.left + scaled(part.left as f64) as i32,
+            place.top + scaled(part.top as f64) as i32,
+        ),
+        size: (
+            scaled(part.width() as f64).max(1.0) as u32,
+            scaled(part.height() as f64).max(1.0) as u32,
+        ),
     }
 }
 
@@ -361,6 +390,21 @@ pub fn names_of_game(processes: &[u32], programs: &[String], players: &[Player])
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_region_is_counted_on_the_whole_desktop() {
+        let part = Rect::part(200, 100, 1000, 500, (3840, 2160)).unwrap();
+        // To the right of another monitor, with a scale of 200 %.
+        let place = Rect {
+            left: 1920,
+            ..Rect::of(1920 + 1920, 1080)
+        };
+        let expected = Source::Region {
+            place: (2020, 50),
+            size: (500, 250),
+        };
+        assert_eq!(region(part, (3840, 2160), place), expected);
+    }
+
     fn info() -> Info {
         Info {
             version: [6, 2, 4],
@@ -438,6 +482,15 @@ mod tests {
         };
         let all = screenshot(&config, &Source::Window(0x3a0_0007), "/tmp/a.png");
         assert_eq!(all.join(" "), "-w 60817415 -cursor no -v no -o /tmp/a.png");
+        let region = Source::Region {
+            place: (-1920, 40),
+            size: (640, 360),
+        };
+        let all = screenshot(&config, &region, "/tmp/a.png").join(" ");
+        assert!(
+            all.starts_with("-w region -region 640x360+-1920+40 "),
+            "{all}"
+        );
         let portal = Source::Portal(Some("/home/me/token".into()));
         let all = screenshot(&config, &portal, "/tmp/a.png").join(" ");
         assert!(all.starts_with(

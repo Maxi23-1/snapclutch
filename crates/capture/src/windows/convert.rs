@@ -62,6 +62,7 @@ pub struct Converter {
     source: (u32, u32),
     /// Zero if the source is not HDR.
     white: f32,
+    enlarge: bool,
 }
 
 impl Converter {
@@ -136,6 +137,7 @@ impl Converter {
             size: (size.Width, size.Height),
             source: (0, 0),
             white: 0.0,
+            enlarge: true,
         })
     }
 
@@ -143,6 +145,11 @@ impl Converter {
     pub fn set_white(&mut self, white: Option<f32>) {
         // In the format of HDR sources 1.0 is 80 nits.
         self.white = white.map_or(0.0, |white| 80.0 / white.max(80.0));
+    }
+
+    /// Whether a picture that is smaller than the recording fills it or gets a border.
+    pub fn set_enlarging(&mut self, enlarge: bool) {
+        self.enlarge = enlarge;
     }
 
     fn view(&mut self, texture: &ID3D11Texture2D) -> Result<ID3D11ShaderResourceView> {
@@ -189,7 +196,7 @@ impl Converter {
             self.views.clear();
             self.source = (size.Width, size.Height);
         }
-        let place = fit((crop.width(), crop.height()), self.size);
+        let place = fit((crop.width(), crop.height()), self.size, self.enlarge);
         let scale = [
             crop.width() as f32 / place.width() as f32,
             crop.height() as f32 / place.height() as f32,

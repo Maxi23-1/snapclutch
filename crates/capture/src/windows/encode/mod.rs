@@ -1,9 +1,8 @@
 //! Encoders that take pictures straight from the graphics card's memory.
+//!
+//! NVIDIA's own interface was tried too. It gave the same quality for more memory, see
+//! `docs/research/capture-windows.md`, so all cards share one way.
 
-#[cfg(test)]
-mod compare;
-pub mod nvenc;
-mod nvenc_api;
 mod transform;
 
 use super::{
@@ -15,7 +14,8 @@ use snapclutch_core::{Codec, EncoderKind};
 use snapclutch_replay::Time;
 use windows::Win32::{Foundation::HANDLE, Graphics::Direct3D11::ID3D11Texture2D};
 
-pub use transform::{hardware as listed_transforms, Foundation};
+use transform::Transform;
+pub use transform::{hardware as listed_transforms, limit, Foundation};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -46,6 +46,8 @@ pub trait Encoder {
     fn submit(&mut self, surface: usize, pts: Time, key: bool) -> Result<(), CaptureError>;
     /// Set when there may be something to collect. `None` while nothing is on its way.
     fn pending(&self) -> Option<HANDLE>;
+    /// It has a picture that it cannot begin with before `collect` is called again.
+    fn is_behind(&self) -> bool;
     /// Hands over everything that is ready.
     fn collect(&mut self, out: &mut dyn FnMut(Encoded)) -> Result<(), CaptureError>;
     /// Parameter sets, or nothing if they are only in the first key frame.
@@ -61,34 +63,9 @@ pub fn kind_of(vendor: u32) -> Option<EncoderKind> {
     }
 }
 
-/// The largest picture that this device can encode.
-pub fn limit(device: &Device, codec: Codec) -> (u32, u32) {
-    nvenc::limit(device, codec).unwrap_or(transform::limit(codec))
-}
-
-/// Opens the best way to encode on this device that really encodes a picture.
+/// Opens the encoder of this card.
 pub fn open(device: &Device, settings: Settings) -> Result<Box<dyn Encoder>, CaptureError> {
-    let mut problems = Vec::new();
-    // `direct` or `transform` allows only one of the two ways, to compare them on an NVIDIA card.
-    let only = std::env::var("SNAPCLUTCH_ENCODER").unwrap_or_default();
-    if device.adapter.vendor == NVIDIA && only != "transform" {
-        match nvenc::Nvenc::new(device, settings, nvenc::Tuning::default())
-            .and_then(|encoder| prove(Box::new(encoder)))
-        {
-            Ok(encoder) => return Ok(encoder),
-            Err(error) => problems.push(error.to_string()),
-        }
-    }
-    if only == "direct" {
-        return Err(CaptureError::NoEncoder(problems.join("; ")));
-    }
-    match transform::Transform::hardware(device, settings)
-        .and_then(|encoder| prove(Box::new(encoder)))
-    {
-        Ok(encoder) => return Ok(encoder),
-        Err(error) => problems.push(error.to_string()),
-    }
-    Err(CaptureError::NoEncoder(problems.join("; ")))
+    prove(Box::new(Transform::hardware(device, settings)?))
 }
 
 /// The processor does the work. Only for computers where nothing else is left.
@@ -96,12 +73,12 @@ pub fn open_software(
     device: &Device,
     settings: Settings,
 ) -> Result<Box<dyn Encoder>, CaptureError> {
-    prove(Box::new(transform::Transform::software(device, settings)?))
+    prove(Box::new(Transform::software(device, settings)?))
 }
 
 /// Encoders are listed that do not work, for example after a driver update without a restart. So each one
 /// has to encode a black picture first.
-pub fn prove(mut encoder: Box<dyn Encoder>) -> Result<Box<dyn Encoder>, CaptureError> {
+fn prove(mut encoder: Box<dyn Encoder>) -> Result<Box<dyn Encoder>, CaptureError> {
     encoder.submit(0, 0, true)?;
     let mut works = false;
     for _ in 0..20 {

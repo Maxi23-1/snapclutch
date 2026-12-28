@@ -78,9 +78,9 @@ impl Orders {
         self.wake.set();
         let done = self.done.lock().unwrap();
         let patience = Duration::from_millis(200);
-        let _ = self
-            .news
-            .wait_timeout_while(done, patience, |done| *done < time);
+        let _ = self.news.wait_timeout_while(done, patience, |done| {
+            *done < time && !self.stop.load(Relaxed)
+        });
     }
 }
 
@@ -95,6 +95,7 @@ pub fn run(config: CaptureConfig, sink: Arc<Sink>, orders: Arc<Orders>, ready: R
         .enumerate()
         .map(|(index, (config, wanted))| Track::new(index + 1, config, wanted, start))
         .collect();
+    // What they are does not depend on whether they can be heard already, so nobody has to wait for that.
     let mut tracks = match tracks {
         Ok(tracks) => tracks,
         Err(error) => {
@@ -102,9 +103,6 @@ pub fn run(config: CaptureConfig, sink: Arc<Sink>, orders: Arc<Orders>, ready: R
             return;
         }
     };
-    for track in &mut tracks {
-        track.connect(&sink);
-    }
     let streams = tracks.iter().map(Track::stream).collect();
     if ready.send(Ok(streams)).is_err() || tracks.is_empty() {
         return;
@@ -297,7 +295,12 @@ impl Track {
         if self.stream.is_none() && time >= self.retry.0 {
             self.connect(sink);
         }
-        let volume = if muted { 0.0 } else { self.config.volume };
+        // Silence costs the encoder nothing.
+        let volume = if muted || !sink.is_wanted() {
+            0.0
+        } else {
+            self.config.volume
+        };
         let mut result = Ok(());
         if let Some(stream) = &self.stream {
             let output = &mut self.output;
