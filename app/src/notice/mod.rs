@@ -112,6 +112,8 @@ pub fn length(seconds: f64) -> String {
 
 /// What the notice looks like.
 #[derive(Clone, Debug)]
+// Elsewhere nothing is drawn.
+#[cfg_attr(not(windows), allow(dead_code))]
 struct Look {
     text: String,
     /// Red, green, blue.

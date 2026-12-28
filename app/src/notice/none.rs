@@ -4,10 +4,5 @@
 use super::Look;
 
 pub fn show(look: Look) {
-    let Look {
-        text,
-        accent: _,
-        is_problem: _,
-    } = look;
-    crate::timing::note(|| text);
+    crate::timing::note(|| look.text);
 }

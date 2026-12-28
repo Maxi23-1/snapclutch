@@ -55,6 +55,7 @@ struct Peaks {
 
 impl Peaks {
     /// A program belongs to one track: the game, the chosen one, or everything else.
+    #[cfg(any(windows, test))]
     fn add(&mut self, wanted: &Wanted, program: &str, peak: f32) {
         let is = |name: &Option<String>| name.as_deref() == Some(program);
         let role = if is(&wanted.game) {
