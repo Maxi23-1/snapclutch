@@ -20,6 +20,8 @@ use std::{
 
 /// Files that nobody played a game for.
 const SCREEN: &str = "Screen";
+/// The folder of edited videos that belong to no game.
+const EDITED: &str = "Edited";
 
 /// What a clip was saved for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,19 +77,20 @@ impl App {
     /// A free name in the folder of the game. It counts as unfinished until it is a clip.
     pub fn new_clip_path(&self, game: Option<&(Id, String)>, ext: &str) -> Result<PathBuf> {
         let name = game.map_or(SCREEN, |(_, name)| name.as_str());
-        self.new_path(name, name, ext)
+        self.new_path(Some(name), name, ext)
     }
 
-    pub fn new_path(&self, game: &str, title: &str, ext: &str) -> Result<PathBuf> {
+    /// Without a game it is something that was edited, which is known by its title.
+    pub fn new_path(&self, game: Option<&str>, title: &str, ext: &str) -> Result<PathBuf> {
         let settings = self.settings();
         let mut folder = self.clips_folder();
         if settings.folder_per_game {
-            let own = names::safe(game);
+            let own = names::safe(game.unwrap_or(EDITED));
             folder.push(if own.is_empty() { SCREEN } else { &own });
         }
         fs::create_dir_all(&folder)?;
         let parts = Parts {
-            game,
+            game: game.unwrap_or(title),
             title,
             clock: Clock::now(),
         };

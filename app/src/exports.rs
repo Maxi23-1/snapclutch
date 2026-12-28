@@ -184,8 +184,7 @@ impl App {
             }
             None => {
                 let name = game.and_then(|game| self.games.name_of(game));
-                let name = name.unwrap_or_else(|| title.to_owned());
-                self.new_path(&name, title, "mp4")?
+                self.new_path(name.as_deref(), title, "mp4")?
             }
         };
         let made = make(&to);

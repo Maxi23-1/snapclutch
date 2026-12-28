@@ -149,12 +149,17 @@ fn child<'a>(bytes: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
 
 /// Seconds, from an `mvhd` or `mdhd` box.
 fn duration(header: &[u8]) -> Option<f64> {
-    let (scale, length) = if *header.first()? == 1 {
+    let (scale, length) = clock(header)?;
+    (scale > 0).then(|| length as f64 / f64::from(scale))
+}
+
+/// Units a second, and the length in these units.
+fn clock(header: &[u8]) -> Option<(u32, u64)> {
+    Some(if *header.first()? == 1 {
         (u32_at(header, 20)?, u64_at(header, 24)?)
     } else {
         (u32_at(header, 12)?, u32_at(header, 16)?.into())
-    };
-    (scale > 0).then(|| length as f64 / f64::from(scale))
+    })
 }
 
 fn movie(index: &[u8]) -> Option<Found> {
@@ -203,18 +208,16 @@ fn video(track: &[u8], found: &mut Found) -> Option<()> {
     };
     let times = child(table, &[b"stts"])?;
     let runs = u32_at(times, 4)? as usize;
-    let pictures: u64 = times
-        .get(8..)?
-        .as_chunks::<8>()
-        .0
-        .iter()
-        .take(runs)
-        .filter_map(|run| u32_at(run, 0))
-        .map(u64::from)
-        .sum();
-    let length = duration(child(track, &[b"mdia", b"mdhd"])?)?;
-    if length > 0.0 {
-        found.fps = (pictures as f64 / length) as f32;
+    // Not the length of the track, which may include a wait before the first picture.
+    let (mut pictures, mut length) = (0, 0);
+    for run in times.get(8..)?.as_chunks::<8>().0.iter().take(runs) {
+        let count = u64::from(u32_at(run, 0)?);
+        pictures += count;
+        length += count * u64::from(u32_at(run, 4)?);
+    }
+    let (scale, _) = clock(child(track, &[b"mdia", b"mdhd"])?)?;
+    if length > 0 {
+        found.fps = (pictures as f64 * f64::from(scale) / length as f64) as f32;
     }
     Some(())
 }
@@ -271,10 +274,12 @@ pub mod tests {
         let mut kinds = words(&[0, 1, 16]);
         kinds.extend(b"avc1");
         kinds.extend([0; 8]);
-        let times = words(&[0, 1, seconds * 60, 16]);
+        let times = words(&[0, 1, seconds * 60, 100]);
         let table = [boxed(b"stsd", &kinds), boxed(b"stts", &times)].concat();
+        // Two pictures longer than it is, as FFmpeg writes it.
+        let clock = words(&[0, 0, 0, 6000, seconds * 6000 + 200, 0]);
         let media = [
-            header(b"mdhd"),
+            boxed(b"mdhd", &clock),
             handler(b"vide", "Video"),
             boxed(b"minf", &boxed(b"stbl", &table)),
         ];
