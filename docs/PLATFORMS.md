@@ -49,6 +49,7 @@ Until `levels` has something for macOS and Linux, a user cannot choose a microph
 | --- | --- | --- | --- | --- |
 | Global hotkeys | ✅ keyboard and mouse buttons, and the game still gets the key | ⚠️ 🟡 keyboard only, and the key is **taken away from the game** | ⚠️ 🟡 as on macOS | ❌ see below |
 | Hold and double press | ✅ | 🟡 | 🟡 | ❌ |
+| Several keys at once, such as Q and E | ✅ also with mouse buttons | ❌ see below | ❌ see below | ❌ |
 | Notice over the game | ✅ | ❌ only the sound | ❌ only the sound | ❌ only the sound |
 | Sound after saving | ✅ | 🟡 | 🟡 | 🟡 |
 | Voice phrases | ✅ if Windows has a recogniser for the language | ❌ | ❌ | ❌ |
@@ -57,12 +58,41 @@ Until `levels` has something for macOS and Linux, a user cannot choose a microph
 | Finding games | ✅ by the window in front | 🟡 by the list of programs, every 5 seconds | 🟡 the same, also inside Wine and Proton | 🟡 the same |
 | Pictures of games | ✅ | ❌ | ❌ | ❌ |
 
+## Pictures of the screen
+
+| | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| Screenshot without a recorder | ✅ the game or its monitor | 🟡 `screencapture`, only the main screen | 🟡 the portal of the desktop, which may ask first |
+| Choosing a part of the screen | ✅ our own tool | 🟡 the tool of macOS, `screencapture -i` | 🟡 the tool of the desktop, through its portal |
+| Recording a part of the screen | ✅ with a frame and a bar that are not in the video | ❌ the recorder can, but there is nothing to choose it with | ❌ the same |
+| Screen in HDR | 🟡 written, but never seen on such a screen | 🟡 macOS converts it | depends on the desktop |
+| Picture on the clipboard | ✅ PNG and bitmap | 🟡 | 🟡 |
+| Preview in the corner | ✅ | ❌ | ❌ |
+
+### Games in full screen on Windows
+
+Our tool never takes the focus, so a game in a window or in a window without a border does not notice it, and neither
+does one in the full screen mode that Windows 10 and 11 give to most games. Such a game goes on below the frozen
+picture. It also still hears the mouse if it reads it directly, so the view may turn while a region is chosen.
+
+A game with the screen for itself ("exclusive full screen", mostly old ones) leaves no way to show anything over it
+without minimising it. Then the shortcut takes a picture of the whole screen at once instead, and the one for videos
+starts an ordinary recording.
+
+A game that runs as administrator keeps its keys from us, for this shortcut as for all others.
+
 ### Hotkeys on Wayland
 
 A program on Wayland cannot register keys by itself. What works today is a shortcut in the settings of the
 desktop that runs `snapclutch --clip 30`; the running Snapclutch then saves the clip. What is missing is the
 portal `org.freedesktop.portal.GlobalShortcuts`, which KDE Plasma, GNOME 48 and Hyprland have. It would belong into
 `app/src/hotkeys/portable.rs`. It reports press and release, so holding a key would work too.
+
+### Several keys at once
+
+macOS and X11 let a program register one key with modifiers. For `KeyQ+KeyE` a program would have to read the whole
+keyboard: with a tap of events on macOS, which needs the permission *Input Monitoring*, and with XInput 2 on X11. Both
+would also end that the key is taken from the game. Until then such a shortcut is not registered, and the log says so.
 
 ### Notice
 

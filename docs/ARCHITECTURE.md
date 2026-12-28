@@ -18,6 +18,7 @@ crates/playback  Plays the editor's sound
 crates/beat      Finds the beat of a song
 crates/stretch   Changes speed and pitch independently
 crates/sources   Search and downloads
+crates/snip      Freezes the screen to take a part of it, the preview after that, pictures on the clipboard
 bench            Measures this and other recorders
 ```
 
@@ -52,6 +53,24 @@ the graphics card and hands it to the encoder. Each sound has its own thread, cl
 All packets go to `replay::Replay`, which knows nothing about systems and keeps whole groups of pictures, in memory
 first and then in a ring file. Saving takes references to the packets, so recording goes on, and writes an MP4
 that starts on a key frame, with one track per sound.
+
+By hand, there is no replay: `capture` is only started with the key, writes to the file from its first picture on and
+is gone with the end of the recording. A pause is cut out by the times of the packets, so nothing is encoded meanwhile.
+Bookmarks take their place from the recorder, which knows how much is in the file.
+
+## Pictures of the screen
+
+`crates/snip` copies the screen before it shows anything, and shows it in one window over all monitors that is drawn by
+hand. Nothing of it exists while it is closed: making the window costs less than keeping it. The window never takes the
+focus. A keyboard hook, which is there only while it is open, hands it the keys, so no menu closes and no game notices.
+Where a game hides or holds the pointer, the movements of the mouse itself are followed instead.
+
+The clipboard comes first, as PNG and as a bitmap. The file, the library and the preview follow. The image editor keeps
+the layers of a picture as text and its original file in `images` in the data folder.
+
+A part of the screen can also be recorded. It gets a second recorder without a replay (`record/region.rs`), so the replay
+of a game goes on next to it, and the keys for recording, pause and bookmarks mean this recording while it runs. The
+thread that shows the frame and the bar owns it: a key, the bar or the recorder itself only say that it is over.
 
 ## Editing
 
