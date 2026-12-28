@@ -22,7 +22,7 @@
 
   const PAD = 18;
   /** Title and facts below the picture. */
-  const WORDS = 64;
+  const WORDS = 74;
   /** Rows that are ready before they scroll into view. */
   const AHEAD = 320;
 
@@ -154,7 +154,8 @@
     frame = requestAnimationFrame(draw);
   }
 
-  const hotkey = $derived(app.settings.hotkeys.find((key) => key.action === "clip")?.keys ?? "");
+  const byHand = $derived(app.settings.mode === "manual");
+  const hotkey = $derived(app.settings.hotkeys.find((key) => key.action === (byHand ? "toggleRecording" : "clip"))?.keys ?? "");
 </script>
 
 <svelte:window {onkeydown} />
@@ -204,8 +205,8 @@
     {:else if library.shelf === "trash"}
       <Empty icon="trash" colour="--dim" title={t("library.trashEmpty")} text={t("library.trashText")} />
     {:else if library.shelf === "all"}
-      <Empty icon="clip" title={t("library.empty")} text={t("library.emptyText")}>
-        {#if hotkey}<Keys keys={hotkey} />{/if}
+      <Empty icon="clip" title={t("library.empty")} text={t(byHand ? "mode.handText" : "library.emptyText")}>
+        {#if hotkey}<div class="press"><Keys keys={hotkey} /></div>{/if}
         <button class="btn" onclick={() => importFiles()}><Icon name="import" />{t("library.import")}</button>
       </Empty>
     {:else}
@@ -265,6 +266,14 @@
     background: var(--stage);
     box-shadow: 0 1px 0 var(--line);
     animation: appear var(--quick);
+  }
+  /* The one key that matters here, on a line of its own. */
+  .press {
+    width: 100%;
+    margin: 6px 0 14px;
+  }
+  .press :global(.keys) {
+    transform: scale(1.7);
   }
   .marquee {
     position: absolute;

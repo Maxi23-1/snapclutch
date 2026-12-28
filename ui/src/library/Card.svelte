@@ -5,6 +5,7 @@
   import type { LibraryClip } from "../lib/api";
   import { address } from "../lib/bridge";
   import { KINDS } from "../lib/colours";
+  import { restore } from "../lib/actions";
   import { bytes, clock, timeOfDay } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import { pictureOf } from "../lib/pictures";
@@ -124,17 +125,18 @@
     {#if clip.trashed === null}
       <button class={["star on-picture", { on: clip.favorite }]} tabindex="-1" aria-label={clip.favorite ? t("clip.unfavorite") : t("clip.favorite")} aria-pressed={clip.favorite} onclick={(event) => (event.stopPropagation(), updateClip(clip.id, { favorite: !clip.favorite }))}><Icon name={clip.favorite ? "starFull" : "star"} size={17} /></button>
     {/if}
-    <span class="facts num on-picture">
+    <span class="facts num on-picture" dir="ltr">
       {#if clip.markers.length}<span><b style:color="var(--marker)"><Icon name="marker" size={12} /></b>{clip.markers.length}</span>{/if}
       <span>{#if kind}<b style:color="var({kind.colour})"><Icon name={kind.icon} size={14} /></b>{/if}{#if moving}{share !== null ? clock(head * clip.duration) + " / " : ""}{clock(clip.duration)}{/if}</span>
     </span>
   </div>
   <div class="below">
-    <div class="grow">
-      <strong class="cut" dir="auto">{clip.title}</strong>
-      <span class="line minor"><GameIcon id={clip.game} size={15} /><span class="cut">{[roomy ? (game ?? t("clip.screen")) : null, timeOfDay(clip.created), bytes(clip.bytes)].filter(Boolean).join(" · ")}</span></span>
+    <strong class="cut" dir="auto">{clip.title}</strong>
+    <div class="line">
+      <span class="about minor grow"><GameIcon id={clip.game} size={15} /><span class="cut">{[roomy ? (game ?? t("clip.screen")) : null, timeOfDay(clip.created), bytes(clip.bytes)].filter(Boolean).join(" · ")}</span></span>
+      {#if clip.trashed === null}<CopyButton {clip} {wide} tour={first} />
+      {:else}<button class="btn back" tabindex="-1" onclick={(event) => (event.stopPropagation(), restore([clip.id]))} onpointerdown={(event) => event.stopPropagation()}><Icon name="reset" size={16} />{t("clip.restore")}</button>{/if}
     </div>
-    {#if clip.trashed === null}<CopyButton {clip} {wide} tour={first} />{/if}
   </div>
 </div>
 
@@ -268,21 +270,30 @@
     opacity: 1;
   }
   .below {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 64px;
-    padding-inline: 12px 11px;
+    height: 74px;
+    padding: 10px 9px 0 12px;
   }
   strong {
     display: block;
     font-weight: 620;
     line-height: 1.3;
   }
-  .line {
+  .line,
+  .about {
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .line {
+    height: 32px;
+    margin-top: 2px;
+  }
+  .about {
     color: var(--dim);
+  }
+  .back {
+    height: 30px;
+    padding: 0 10px 0 8px;
+    font-size: 13px;
   }
 </style>

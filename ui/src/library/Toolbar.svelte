@@ -96,7 +96,7 @@
       <button class="btn icon" aria-label={t("clip.favorite")} aria-pressed={allFavorites} {@attach tip(t("clip.favorite"), "KeyF")} onclick={() => setFavorite(chosen, !allFavorites)}><Icon name={allFavorites ? "starFull" : "star"} /></button>
       <button class="btn icon" aria-label={t("clip.trash")} {@attach tip(t("clip.trash"), "Delete")} onclick={() => trash(chosen)}><Icon name="trash" /></button>
     {/if}
-  {:else}
+  {:else if app.clips.length}
     <div class="filters" data-tour="filters">
       {#each filters as { name, icon, items, value, clear } (name)}
         <div class={["filter", { on: value }]}>

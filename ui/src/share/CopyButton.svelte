@@ -47,7 +47,7 @@
     gap: 7px;
     flex: none;
     min-width: var(--control);
-    height: 32px;
+    height: 30px;
     padding: 0 8px;
     border-radius: var(--r1);
     background: var(--raised);

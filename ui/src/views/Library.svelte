@@ -34,7 +34,7 @@
 {/if}
 <section class={{ full: !open || over }} inert={clip !== undefined}>
   <Toolbar side={open} ontoggle={toggle} />
-  <Offer />
+  {#if library.shelf === "all" && !library.filtered}<Offer />{/if}
   {#key library.shelf}<ClipGrid />{/key}
 </section>
 
