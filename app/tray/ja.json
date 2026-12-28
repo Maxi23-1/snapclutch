@@ -26,7 +26,7 @@
   "recordingCut": "録画が途中で止まりましたが、保存されています",
   "pictureCopied": "画像をコピーしました",
   "snip": "画面を切り取る",
-  "snipHint": "ドラッグで範囲 · クリックでウィンドウ · Enter: 画面全体 · Esc: やめる",
+  "snipHint": "ドラッグで範囲 · クリックでウィンドウ · Enter: 画面全体 · Tab: 写真 / 動画 · Esc: やめる",
   "colorCopied": "色をコピーしました",
   "photo": "写真",
   "video": "動画",

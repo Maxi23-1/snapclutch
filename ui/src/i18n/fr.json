@@ -963,7 +963,6 @@
   "editor.height": "Hauteur",
   "editor.frameRate": "Images par seconde",
   "editor.background": "Arrière-plan",
-  "editor.behind": "Remplir avec",
   "editor.blurred": "Flou",
   "editor.blurredAbout": "Remplit l’espace vide avec une copie floutée du clip.",
   "editor.upright": "Passer en vertical",

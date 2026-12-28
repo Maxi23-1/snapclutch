@@ -935,7 +935,6 @@
   "editor.height": "高さ",
   "editor.frameRate": "フレームレート",
   "editor.background": "背景",
-  "editor.behind": "塗りつぶし",
   "editor.blurred": "ぼかし",
   "editor.blurredAbout": "クリップのぼかしたコピーで、空いた部分を埋めます。",
   "editor.upright": "縦向きにする",

@@ -4,7 +4,7 @@
   import type { Settings } from "../../lib/api";
   import { percent } from "../../lib/format";
   import { t } from "../../lib/i18n.svelte";
-  import { saveSettings } from "../../lib/state.svelte";
+  import { app, saveSettings } from "../../lib/state.svelte";
   import Card from "../Card.svelte";
   import Row from "../Row.svelte";
 
@@ -19,5 +19,5 @@
       <span class="num" style:width="42px" style:text-align="end">{percent(settings.soundVolume)}</span>
     </Row>
   {/if}
-  <Row id="notice"><Toggle on={settings.notice} label={t("set.notice")} onchange={(notice) => saveSettings({ notice })} /></Row>
+  {#if app.platform === "windows"}<Row id="notice"><Toggle on={settings.notice} label={t("set.notice")} onchange={(notice) => saveSettings({ notice })} /></Row>{/if}
 </Card>

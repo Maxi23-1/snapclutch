@@ -935,7 +935,6 @@
   "editor.height": "高度",
   "editor.frameRate": "帧率",
   "editor.background": "背景",
-  "editor.behind": "填充方式",
   "editor.blurred": "模糊",
   "editor.blurredAbout": "用片段的模糊副本填充空白区域。",
   "editor.upright": "转为竖屏",

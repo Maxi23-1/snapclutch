@@ -3,6 +3,7 @@
 
 import type { IconName } from "../components/Icon.svelte";
 import { maybe, t, type Key } from "../lib/i18n.svelte";
+import { app } from "../lib/state.svelte";
 
 export type Section = "recording" | "quality" | "sound" | "screenshots" | "shortcuts" | "voice" | "notices" | "storage" | "sharing" | "appearance" | "system" | "about";
 export type Group = "record" | "clips" | "app";
@@ -12,7 +13,7 @@ export const SECTIONS: { id: Section; group: Group; icon: IconName; settings: Se
   { id: "recording", group: "record", icon: "replay", settings: ["mode", "replaySeconds", "preferScreen", "cursor", "memoryLimit", "spillToDisk"] },
   { id: "quality", group: "record", icon: "chip", settings: ["automatic", "quality", "height", "fps", "bitrate", "codec", "encoder"] },
   { id: "sound", group: "record", icon: "speaker", settings: ["trackGame", "trackMic", "trackSystem", "trackApp", "micDevice", "micMono"] },
-  { id: "screenshots", group: "record", icon: "screenshot", settings: ["shotKeys", "shotAfter", "shotCopy", "shotSave", "shotFormat", "shotMagnifier"] },
+  { id: "screenshots", group: "record", icon: "screenshot", settings: ["shotKeys", "shotAfter", "shotCopy", "shotSave", "shotFormat", "shotCountdown", "shotMagnifier"] },
   { id: "shortcuts", group: "record", icon: "keyboard", settings: ["hotkeys"] },
   { id: "voice", group: "record", icon: "voice", settings: ["voice", "phrases", "confidence"] },
   { id: "notices", group: "record", icon: "bell", settings: ["sound", "soundVolume", "notice"] },
@@ -32,6 +33,7 @@ export function searchSettings(query: string): { id: SettingId; section: Section
   const found: { id: SettingId; section: Section; rank: number }[] = [];
   for (const { id: section, settings } of SECTIONS) {
     for (const id of settings) {
+      if (id === "notice" && app.platform !== "windows") continue;
       const [name, more, about] = [t(`set.${id}`), maybe(`set.${id}.words`, "") + " " + t(`section.${section}`), t(`set.${id}.about`)].map(plain);
       const all = `${name} ${more} ${about}`;
       if (!words.every((word) => all.includes(word))) continue;

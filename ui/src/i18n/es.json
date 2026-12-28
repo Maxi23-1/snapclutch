@@ -963,7 +963,6 @@
   "editor.height": "Alto",
   "editor.frameRate": "Fotogramas por segundo",
   "editor.background": "Fondo",
-  "editor.behind": "Rellenar con",
   "editor.blurred": "Difuminado",
   "editor.blurredAbout": "Llena el espacio vacío con una copia difuminada del clip.",
   "editor.upright": "Hacerlo vertical",

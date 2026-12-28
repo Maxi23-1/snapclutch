@@ -26,7 +26,7 @@
   "recordingCut": "錄製提前停止，內容已保留",
   "pictureCopied": "圖片已複製",
   "snip": "擷取螢幕",
-  "snipHint": "拖曳選取區域 · 點擊選取視窗 · Enter：整個螢幕 · Esc：離開",
+  "snipHint": "拖曳選取區域 · 點擊選取視窗 · Enter：整個螢幕 · Tab：相片 / 影片 · Esc：離開",
   "colorCopied": "顏色已複製",
   "photo": "相片",
   "video": "影片",

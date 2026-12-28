@@ -22,6 +22,8 @@
     const at = settings.hotkeys.findIndex((one) => one.action === action);
     saveSettings({ hotkeys: at < 0 ? [...settings.hotkeys, { action, keys, gesture: "tap", seconds: null }] : settings.hotkeys.with(at, { ...settings.hotkeys[at], keys }) });
   }
+  /** Only Windows can show the small preview. */
+  const AFTER = (["nothing", "preview", "editor"] as const).filter((one) => one !== "preview" || app.platform === "windows");
   /** Otherwise it would be gone as soon as it was taken. */
   const isLost = $derived(!shots.copy && !shots.save && shots.after === "nothing");
 </script>
@@ -37,7 +39,7 @@
 </Card>
 <Card>
   <Row id="shotAfter" stacked>
-    <Options value={shots.after} label={t("set.shotAfter")} options={(["nothing", "preview", "editor"] as const).map((value) => ({ value, title: t(`shot.${value}`), text: t(`shot.${value}Text`) }))} onchange={(after) => set({ after })} />
+    <Options value={shots.after} label={t("set.shotAfter")} options={AFTER.map((value) => ({ value, title: t(`shot.${value}`), text: t(`shot.${value}Text`) }))} onchange={(after) => set({ after })} />
   </Row>
   <Row id="shotCopy"><Toggle on={shots.copy} label={t("set.shotCopy")} onchange={(copy) => set({ copy })} /></Row>
   <Row id="shotSave"><Toggle on={shots.save} label={t("set.shotSave")} onchange={(save) => set({ save })} /></Row>
@@ -45,6 +47,7 @@
 </Card>
 <Card>
   <Row id="shotFormat"><Segments value={shots.format} label={t("set.shotFormat")} options={(["png", "jpg", "webp"] as const).map((value) => ({ value, label: value.toUpperCase() }))} onchange={(format) => set({ format })} /></Row>
+  <Row id="shotCountdown"><Segments value={shots.countdown} label={t("set.shotCountdown")} options={[0, 3, 5, 10].map((value) => ({ value, label: value ? t("unit.s", { n: value }) : t("shot.now") }))} onchange={(countdown) => set({ countdown })} /></Row>
   <Row id="shotMagnifier"><Toggle on={shots.magnifier} label={t("set.shotMagnifier")} onchange={(magnifier) => set({ magnifier })} /></Row>
 </Card>
 <div class="try">
