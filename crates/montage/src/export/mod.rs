@@ -19,6 +19,7 @@ use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
         mpsc::{channel, sync_channel, Receiver, Sender, SyncSender},
         Arc,
     },
@@ -324,11 +325,6 @@ enum Packet {
     Ready(Arc<Vec<u8>>),
 }
 
-enum Message {
-    Frame(Packet),
-    Sound(Vec<f32>),
-}
-
 /// The picture of a clip as it was last seen. Sources with fewer pictures than the export show it again.
 struct Current {
     upload: Upload,
@@ -367,20 +363,20 @@ impl Work<'_> {
         let mut renderer = Renderer::new(export.gpu.clone(), width, height);
         let mut readback = Readback::new(&renderer, Format::Nv12, SLOTS);
         let copier = readback.copier();
-        let (sender, messages) = sync_channel::<Message>(SLOTS + 2);
+        let (sender, packets) = sync_channel::<Packet>(SLOTS);
+        let (mixed_sound, sounds) = sync_channel::<Vec<f32>>(SOUNDS);
         let (back, returned) = channel::<Slot>();
         thread::scope(|scope| {
             let encoder = scope.spawn(|| {
                 let encode = Encode::start(export.ffmpeg, &settings, sound, to, cancel)?;
-                write(encode, messages, &copier, back)
+                write(encode, packets, sounds, &copier, back)
             });
             let mixer = heard.then(|| {
-                let sender = sender.clone();
                 scope.spawn(move || {
                     places.iter().try_for_each(|place| {
                         // As long as the pictures, to the sample.
                         let (from, to) = (place.0, place.0 + count(place) as f64 / fps);
-                        let each = |piece| sender.send(Message::Sound(piece)).is_ok();
+                        let each = |piece| mixed_sound.send(piece).is_ok();
                         sound::mix(export.project, export.store, from, to, each)
                     })
                 })
@@ -623,7 +619,7 @@ impl Work<'_> {
 
 /// The way to the writer and back.
 struct Outlet {
-    sender: SyncSender<Message>,
+    sender: SyncSender<Packet>,
     returned: Receiver<Slot>,
 }
 
@@ -633,9 +629,7 @@ impl Outlet {
     }
 
     fn send(&self, packet: Packet) -> Result<()> {
-        self.sender
-            .send(Message::Frame(packet))
-            .map_err(|_| Self::ended())
+        self.sender.send(packet).map_err(|_| Self::ended())
     }
 
     fn returned(&self) -> impl Iterator<Item = Slot> + '_ {
@@ -649,29 +643,39 @@ impl Outlet {
 
 /// Pictures that are copied and wait for the encoder.
 const COPIED: usize = 3;
+/// Seconds of sound that wait for the encoder.
+const SOUNDS: usize = 4;
 
 /// Runs on a thread of its own and feeds the encoder. Copying is done next to it, because each of the two takes
-/// about as long as the encoder needs for a picture.
+/// about as long as the encoder needs for a picture. The sound has a thread too: pictures that wait behind it
+/// lose seconds.
 fn write(
-    mut encode: Encode,
-    messages: Receiver<Message>,
+    encode: Encode,
+    packets: Receiver<Packet>,
+    sounds: Receiver<Vec<f32>>,
     copier: &Copier,
     back: Sender<Slot>,
 ) -> Result<Encode> {
     enum Ready {
         Picture(Arc<Vec<u8>>),
         Copied(Vec<u8>),
-        Sound(Vec<f32>),
     }
     let (sender, ready) = sync_channel(COPIED);
     let (used, empty) = channel::<Vec<u8>>();
+    // If one of them fails, the others do not go on until their end.
+    let failed = AtomicBool::new(false);
+    let watched = |result: Result<()>| {
+        if result.is_err() {
+            failed.store(true, Relaxed);
+        }
+        result
+    };
     thread::scope(|scope| {
         let copying = scope.spawn(move || -> Result<()> {
-            for message in messages {
-                let next = match message {
-                    Message::Sound(samples) => Ready::Sound(samples),
-                    Message::Frame(Packet::Ready(picture)) => Ready::Picture(picture),
-                    Message::Frame(Packet::Drawn(slot)) => {
+            for packet in packets {
+                let next = match packet {
+                    Packet::Ready(picture) => Ready::Picture(picture),
+                    Packet::Drawn(slot) => {
                         let mut frame = empty.try_recv().unwrap_or_default();
                         copier.copy(&slot, &mut frame)?;
                         let _ = back.send(slot);
@@ -684,23 +688,27 @@ fn write(
             }
             Ok(())
         });
-        let feed = || -> Result<()> {
-            for next in ready {
-                match next {
-                    Ready::Sound(samples) => encode.sound(&samples)?,
-                    Ready::Picture(picture) => encode.frame(&picture)?,
+        let hearing = scope.spawn(|| {
+            let mut wanted = sounds.into_iter().take_while(|_| !failed.load(Relaxed));
+            watched(wanted.try_for_each(|samples| encode.sound(&samples)))
+        });
+        // Its end also ends the copying, which would wait for it otherwise.
+        let fed = watched(
+            ready
+                .into_iter()
+                .take_while(|_| !failed.load(Relaxed))
+                .try_for_each(|next| match next {
+                    Ready::Picture(picture) => encode.frame(&picture),
                     Ready::Copied(frame) => {
                         encode.frame(&frame)?;
                         let _ = used.send(frame);
+                        Ok(())
                     }
-                }
-            }
-            Ok(())
-        };
-        // Its end also ends the copying, which would wait for it otherwise.
-        let fed = feed();
+                }),
+        );
         let copied = copying.join().expect("copying never panics");
-        fed.and(copied)
+        let heard = hearing.join().expect("the sound never panics");
+        fed.and(heard).and(copied)
     })?;
     Ok(encode)
 }

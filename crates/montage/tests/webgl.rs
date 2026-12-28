@@ -5,10 +5,12 @@
 use serde_json::{json, Value};
 use snapclutch_montage::{render::*, *};
 use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
     path::PathBuf,
-    process::Command,
-    sync::Arc,
-    time::{Duration, Instant},
+    process::{Command, Stdio},
+    sync::{mpsc::channel, Arc},
+    time::Duration,
 };
 
 const WIDTH: u32 = 256;
@@ -232,6 +234,37 @@ fn tests() -> Vec<(String, Project, f64, Value)> {
     tests
 }
 
+/// Gives the page to the browser, or takes what the page found out. Asking the browser for the finished page would
+/// be simpler, but Edge sometimes never hands it over.
+fn serve(stream: TcpStream, page: &str) -> Option<String> {
+    let mut reader = BufReader::new(stream);
+    let (mut line, mut length) = (String::new(), 0);
+    reader.read_line(&mut line).ok()?;
+    let is_page = line.starts_with("GET / ");
+    let is_answer = line.starts_with("POST ");
+    while line.trim() != "" {
+        line.clear();
+        reader.read_line(&mut line).ok()?;
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().ok()?;
+            }
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).ok()?;
+    let page = if is_page { page } else { "" };
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close";
+    let mut stream = reader.into_inner();
+    write!(
+        stream,
+        "{head}\r\nContent-Length: {}\r\n\r\n{page}",
+        page.len()
+    )
+    .ok()?;
+    is_answer.then(|| String::from_utf8(body).ok()).flatten()
+}
+
 #[test]
 #[ignore = "needs a Chromium browser"]
 fn the_window_and_the_export_draw_the_same() {
@@ -244,64 +277,44 @@ fn the_window_and_the_export_draw_the_same() {
         "pictures": sources.iter().map(picture).collect::<Vec<_>>(),
         "tests": tests.iter().map(|it| &it.3).collect::<Vec<_>>(),
     });
-    let folder = std::env::temp_dir().join(format!("snapclutch-webgl-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    let page = folder.join("page.html");
-    std::fs::write(
-        &page,
-        include_str!("webgl.html").replace("/*INPUT*/ null", &input.to_string()),
-    )
-    .unwrap();
-    let answer = folder.join("answer.html");
+    let page = include_str!("webgl.html").replace("/*INPUT*/ null", &input.to_string());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let profile = std::env::temp_dir().join(format!("snapclutch-webgl-{}", std::process::id()));
     let mut browser = Command::new(browser())
         .args([
             "--headless=new",
             "--no-first-run",
             "--disable-extensions",
-            "--virtual-time-budget=60000",
+            "--disable-sync",
+            "--disable-background-networking",
         ])
-        .arg(format!(
-            "--user-data-dir={}",
-            folder.join("profile").display()
-        ))
-        .arg("--dump-dom")
-        .arg(format!(
-            "file:///{}",
-            page.display().to_string().replace('\\', "/")
-        ))
-        .stdout(std::fs::File::create(&answer).unwrap())
-        .stderr(std::process::Stdio::null())
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg(format!("http://{}/", listener.local_addr().unwrap()))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    // It sometimes stays although it is done, so the answer counts and not its end.
-    let begun = Instant::now();
-    let text = loop {
-        std::thread::sleep(Duration::from_millis(500));
-        let is_over = browser.try_wait().unwrap().is_some();
-        let text = String::from_utf8_lossy(&std::fs::read(&answer).unwrap()).into_owned();
-        // A busy computer needs minutes for this many shaders.
-        if is_over || text.contains("}END") || begun.elapsed() > Duration::from_secs(900) {
-            break text;
+    let (sender, answer) = channel();
+    std::thread::spawn(move || {
+        let page: Arc<str> = page.into();
+        // Browsers also open connections that they never use, so each one has a thread.
+        for stream in listener.incoming().flatten() {
+            let (sender, page) = (sender.clone(), page.clone());
+            std::thread::spawn(move || serve(stream, &page).map(|answer| sender.send(answer)));
         }
-    };
+    });
+    // Drawing takes seconds, but a busy computer needs its time to start a browser.
+    let answer = answer.recv_timeout(Duration::from_secs(240));
     let _ = browser.kill();
     let _ = browser.wait();
     // The browser holds on to its files for a moment.
     for _ in 0..20 {
-        if std::fs::remove_dir_all(&folder).is_ok() {
+        if std::fs::remove_dir_all(&profile).is_ok() {
             break;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    let from = text.find("RESULT{").expect("the page says something") + "RESULT".len();
-    let to = from + text[from..].find("}END").unwrap() + 1;
-    let answer: Value = serde_json::from_str(
-        &text[from..to]
-            .replace("&gt;", ">")
-            .replace("&lt;", "<")
-            .replace("&amp;", "&"),
-    )
-    .unwrap();
+    let answer: Value = serde_json::from_str(&answer.expect("the browser answers")).unwrap();
     let mut problems: Vec<String> = serde_json::from_value(answer["problems"].clone()).unwrap();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 

@@ -10,6 +10,8 @@ use snapclutch_core::{Codec, Effort};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Mutex, PoisonError};
 
 /// How a picture lies in memory, without gaps between the lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -167,7 +169,9 @@ pub enum Sound {
 }
 
 /// An FFmpeg that gets something through its input.
-struct Sink {
+struct Sink(Mutex<Open>);
+
+struct Open {
     process: Process,
     stdin: Option<ChildStdin>,
 }
@@ -178,29 +182,33 @@ impl Sink {
         command.stdin(Stdio::piped()).stdout(Stdio::null());
         let mut process = Process::start(ffmpeg, &mut command)?;
         let stdin = process.child.stdin.take();
-        Ok(Self { process, stdin })
+        Ok(Self(Mutex::new(Open { process, stdin })))
     }
 
-    fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        let Some(stdin) = &mut self.stdin else {
+    fn write(&self, bytes: &[u8]) -> Result<()> {
+        let mut open = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(stdin) = &mut open.stdin else {
             return Err(MediaError::Other("the encoder has ended".into()));
         };
         if stdin.write_all(bytes).is_ok() {
             return Ok(());
         }
         // It ended by itself. Its log knows why.
-        self.stdin = None;
-        let _ = self.process.child.wait();
-        Err(run::explain(&self.process.take_log()))
+        open.stdin = None;
+        let _ = open.process.child.wait();
+        Err(run::explain(&open.process.take_log()))
     }
 
-    fn finish(mut self) -> Result<()> {
-        self.stdin = None;
-        self.process.finish().map(|_| ())
+    fn finish(self) -> Result<()> {
+        let mut open = self.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+        open.stdin = None;
+        open.process.finish().map(|_| ())
     }
 }
 
 /// Makes an MP4 out of pictures and sound. Dropping it before `finish` leaves nothing behind.
+///
+/// Pictures and sound may come from two threads. That is faster, because neither waits for the other's FFmpeg.
 pub struct Encode {
     ffmpeg: Ffmpeg,
     video: Sink,
@@ -210,7 +218,7 @@ pub struct Encode {
     encoder: Encoder,
     look: Look,
     bytes: usize,
-    pictures: u64,
+    pictures: AtomicU64,
     cancel: Cancel,
 }
 
@@ -289,26 +297,26 @@ impl Encode {
             encoder,
             look,
             bytes: settings.pixels.bytes(settings.width, settings.height),
-            pictures: 0,
+            pictures: AtomicU64::new(0),
             cancel: cancel.clone(),
         })
     }
 
     /// Takes the next picture. If the encoder of the graphics card gives up in the middle, this fails, and a new
     /// `Encode` will use another one.
-    pub fn frame(&mut self, picture: &[u8]) -> Result<()> {
+    pub fn frame(&self, picture: &[u8]) -> Result<()> {
         self.check()?;
         if picture.len() != self.bytes {
             return Err(MediaError::Other("the picture has the wrong size".into()));
         }
-        self.pictures += 1;
+        self.pictures.fetch_add(1, Relaxed);
         blame(self.encoder, self.video.write(picture))
     }
 
     /// Takes the next samples, left and right in turn.
-    pub fn sound(&mut self, samples: &[f32]) -> Result<()> {
+    pub fn sound(&self, samples: &[f32]) -> Result<()> {
         self.check()?;
-        let Some((sound, _)) = &mut self.sound else {
+        let Some((sound, _)) = &self.sound else {
             return Err(MediaError::Other(
                 "this video has no stream of sound".into(),
             ));
@@ -350,7 +358,7 @@ impl Encode {
         Ok(Done {
             bytes: file.finish()?,
             path: to,
-            duration: pictures as f64 / look.fps(),
+            duration: pictures.into_inner() as f64 / look.fps(),
             width: look.width,
             height: look.height,
             fps: look.fps(),

@@ -1,6 +1,5 @@
 <!doctype html>
 <meta charset="utf-8" />
-<pre id="out">nothing happened</pre>
 <script>
   // The smallest program that follows PREVIEW.md. `tests/webgl.rs` fills in what to draw and compares the
   // pictures with those of the export.
@@ -156,5 +155,5 @@
   } catch (error) {
     problems.push(String(error));
   }
-  document.getElementById("out").textContent = "RESULT" + JSON.stringify({ problems, results, isDeep: !!isDeep }) + "END";
+  fetch("/answer", { method: "POST", body: JSON.stringify({ problems, results, isDeep: !!isDeep }) });
 </script>

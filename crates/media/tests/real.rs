@@ -248,7 +248,7 @@ fn pictures_and_sound_become_a_video() {
         rate: Rate::Quality(80.0),
     };
     let cancel = Cancel::default();
-    let mut encode = Encode::start(&ffmpeg(), &settings, Sound::Stream, &to, &cancel).unwrap();
+    let encode = Encode::start(&ffmpeg(), &settings, Sound::Stream, &to, &cancel).unwrap();
     for at in 0..60u8 {
         let mut picture = vec![255; Pixels::Rgba.bytes(641, 360)];
         picture.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| {
@@ -289,7 +289,7 @@ fn pictures_and_sound_become_a_video() {
         effort: Effort::Fast,
         rate: Rate::Intermediate,
     };
-    let mut encode = Encode::start(&ffmpeg(), &settings, Sound::None, &other, &cancel).unwrap();
+    let encode = Encode::start(&ffmpeg(), &settings, Sound::None, &other, &cancel).unwrap();
     encode
         .frame(&vec![128; Pixels::Nv12.bytes(320, 180)])
         .unwrap();
