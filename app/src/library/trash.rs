@@ -194,9 +194,10 @@ impl Library {
 
 /// Whether another clip has the same file, apart from those that are `gone`.
 fn shares_file(index: &Index, clip: &Clip, gone: &HashSet<Id>) -> bool {
-    index
-        .clips()
-        .any(|other| other.path == clip.path && other.id != clip.id && !gone.contains(&other.id))
+    let key = scan::key(&clip.path);
+    index.clips().any(|other| {
+        other.id != clip.id && !gone.contains(&other.id) && scan::key(&other.path) == key
+    })
 }
 
 fn trash_folder(root: &Path) -> PathBuf {
@@ -380,6 +381,10 @@ mod tests {
         let mut twin = place.entry("a").unwrap();
         twin.clip.id = "twin".into();
         let path = twin.clip.path.clone();
+        if cfg!(windows) {
+            // The same file for Windows.
+            twin.clip.path = path.to_string_lossy().to_uppercase().into();
+        }
         let lines = vec![Line::put(&twin)];
         place.library.change(true, |_| (lines, ())).unwrap();
         place.trash("twin").unwrap();

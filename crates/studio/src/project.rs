@@ -331,14 +331,14 @@ mod tests {
     fn the_end_of_a_very_long_recording_stays_in_place() {
         let hours = |hours: f64| hours * 3600.0;
         let mut project = Project::default();
-        let clips = [4.5, f64::INFINITY, -1.0].map(|from| clip(0.0, 10.0, hours(from)));
+        let clips = [15.0, f64::INFINITY, -1.0].map(|from| clip(0.0, 10.0, hours(from)));
         project.tracks.push(Track {
             clips: clips.into(),
             ..Track::default()
         });
         project.tidy();
         let from: Vec<_> = project.tracks[0].clips.iter().map(|it| it.from).collect();
-        assert_eq!(from, [hours(4.5), 0.0, 0.0]);
+        assert_eq!(from, [hours(15.0), 0.0, 0.0]);
     }
 
     #[test]
