@@ -38,7 +38,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEExMUZGODA2REU2M0RBNTYKUldSVzJtUGVCdmdmb2JGK3orQjNITERqaWZtMFRPU1djR2cwa2s3ZXc5aUhYeUdKN2pXRi9KRVMK",
       "endpoints": ["https://github.com/Maxi23-1/snapclutch/releases/latest/download/latest.json"],
       "windows": {
         "installMode": "passive"
