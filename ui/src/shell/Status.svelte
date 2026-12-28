@@ -72,7 +72,7 @@
         <Toggle on={now.active} label={t("status.replay")} onchange={setReplay} />
       </div>
       <div class="line">
-        <span class="grow"><strong>{t("status.mic")}</strong><small class="dim">{now.micMuted ? t("status.micOff") : t("status.micOn")}</small></span>
+        <span class="grow"><strong>{t("status.mic")}</strong>{#if now.micMuted}<small class="dim">{t("status.micOff")}</small>{:else if !now.silent.includes("mic")}<small class="dim">{t("status.micOn")}</small>{/if}</span>
         <Toggle on={!now.micMuted} label={t("status.mic")} onchange={(on) => muteMic(!on)} />
       </div>
       {#if stats}
