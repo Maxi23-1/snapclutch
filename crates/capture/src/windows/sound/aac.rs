@@ -130,6 +130,14 @@ impl Aac {
         Ok(())
     }
 
+    /// Leaves out the whole blocks of a silence of `length` samples, and says how many samples are left of it.
+    /// Only while it is silent already.
+    pub fn skip(&mut self, length: usize) -> usize {
+        debug_assert!(self.quiet > SETTLED);
+        self.packets += (length / BLOCK) as i64;
+        length % BLOCK
+    }
+
     fn encode(&mut self, out: &mut dyn FnMut(Time, &[u8])) -> Result<()> {
         if self.waiting.iter().any(|sample| *sample != 0) {
             self.quiet = 0;
@@ -234,5 +242,28 @@ mod tests {
         assert!(packets
             .windows(2)
             .all(|pair| (pair[1].0 - pair[0].0).abs_diff(Aac::duration()) <= 1));
+    }
+
+    #[test]
+    fn a_skipped_silence_keeps_the_time() {
+        let _com = Com::new();
+        let mut aac = Aac::new(2, 0).unwrap();
+        let mut packets = Vec::new();
+        let used = |data: &[u8]| data.iter().filter(|byte| **byte != 0).count();
+        let mut push = |aac: &mut Aac, samples: usize, level: f32| {
+            let tone = (0..samples * 2).map(|at| (at as f32 * 0.3).sin() * level);
+            aac.push(tone, &mut |time, data| packets.push((used(data), time)))
+                .unwrap();
+        };
+        push(&mut aac, 10 * BLOCK + 5, 0.0);
+        let left = aac.skip(1000 * BLOCK + 7);
+        assert_eq!(left, 7);
+        push(&mut aac, left + 10 * BLOCK - 12, 0.0);
+        // Block 1020 is the only loud one.
+        push(&mut aac, BLOCK, 0.9);
+        push(&mut aac, 10 * BLOCK, 0.0);
+        let expected = 1020 * BLOCK as Time * 1_000_000_000 / RATE as Time;
+        let loud = packets.iter().max().unwrap().1;
+        assert!((loud - expected).abs() <= Aac::duration(), "{loud}");
     }
 }

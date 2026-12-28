@@ -101,11 +101,8 @@ impl Stream {
                     Some(&mut moment),
                 )?;
                 if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 == 0 {
-                    let time = if flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 == 0 {
-                        moment as Time * 100
-                    } else {
-                        now()
-                    };
+                    let is_wrong = flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 != 0;
+                    let time = heard((!is_wrong).then_some(moment), now());
                     out(
                         time,
                         std::slice::from_raw_parts(data.cast(), frames as usize * 2),
@@ -116,6 +113,17 @@ impl Stream {
         }
         Ok(())
     }
+}
+
+/// When a block was heard. Some drivers send nonsense without saying so, and nothing would be heard any more after
+/// a time from the future.
+fn heard(moment: Option<u64>, now: Time) -> Time {
+    const OLDEST: Time = 2_000_000_000;
+    const NEWEST: Time = 50_000_000;
+    moment
+        .and_then(|moment| Time::try_from(moment).ok()?.checked_mul(100))
+        .filter(|time| (now - OLDEST..=now + NEWEST).contains(time))
+        .unwrap_or(now)
 }
 
 impl Drop for Stream {
@@ -276,5 +284,27 @@ impl Drop for Devices {
             self.devices
                 .UnregisterEndpointNotificationCallback(&self.client)
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nonsense_from_a_driver_is_not_believed() {
+        const SECOND: Time = 1_000_000_000;
+        let now = 5_000 * SECOND;
+        let stamp = |time: Time| Some(time as u64 / 100);
+        assert_eq!(heard(stamp(now - SECOND / 10), now), now - SECOND / 10);
+        for wrong in [
+            None,
+            Some(0),
+            Some(u64::MAX),
+            stamp(now + SECOND),
+            stamp(now - 60 * SECOND),
+        ] {
+            assert_eq!(heard(wrong, now), now);
+        }
     }
 }

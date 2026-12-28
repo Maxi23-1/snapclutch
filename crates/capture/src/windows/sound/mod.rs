@@ -34,6 +34,10 @@ const LOOK_EVERY: Time = SECOND * 15 / 1000;
 const LOOK_SELDOM: Time = SECOND / 10;
 /// Sound that is not here after this time was silence.
 const LATEST: Time = SECOND * 6 / 100;
+/// The same for microphones. Wireless and virtual ones need much longer than the sound of programs.
+const LATEST_MICROPHONE: Time = SECOND / 4;
+/// A silence that is longer has a hole instead of packets. It means that the computer slept.
+const LONGEST_SILENCE: usize = 60 * RATE as usize;
 /// Between two looks for a program that is not running.
 const LOOK_FOR_PROGRAM: Time = 3 * SECOND;
 const LONGEST_RETRY: Time = 30 * SECOND;
@@ -218,9 +222,21 @@ impl Track {
         })
     }
 
+    fn is_microphone(&self) -> bool {
+        matches!(self.wanted, Wanted::Fixed(What::Microphone(_)))
+    }
+
     fn is_in_a_hurry(&self) -> bool {
-        let microphone = matches!(self.wanted, Wanted::Fixed(What::Microphone(_)));
-        self.stream.is_some() && !microphone
+        self.stream.is_some() && !self.is_microphone()
+    }
+
+    /// How long to wait for sound before it counts as silence.
+    fn patience(&self) -> Time {
+        if self.stream.is_some() && self.is_microphone() {
+            LATEST_MICROPHONE
+        } else {
+            LATEST
+        }
     }
 
     fn name(&self) -> String {
@@ -315,7 +331,8 @@ impl Track {
                 self.retry = (0, SECOND);
             }
         }
-        if let Err(error) = result.and_then(|()| self.output.fill(time - LATEST, sink)) {
+        let until = time - self.patience();
+        if let Err(error) = result.and_then(|()| self.output.fill(until, sink)) {
             if !std::mem::replace(&mut self.told, true) {
                 sink.warn(format!(
                     "{} cannot be encoded: {}",
@@ -365,6 +382,12 @@ impl Output {
     }
 
     fn silence(&mut self, length: usize, sink: &Sink) -> windows::core::Result<()> {
+        if length > LONGEST_SILENCE {
+            // What is still inside the encoder has to come out first.
+            self.silence(LONGEST_SILENCE / 60, sink)?;
+            let rest = self.aac.skip(length - LONGEST_SILENCE / 60);
+            return self.silence(rest, sink);
+        }
         let index = self.index;
         let zeros = std::iter::repeat_n(0.0, length * self.aac.channels());
         self.aac.push(zeros, &mut |time, data| {

@@ -11,6 +11,8 @@ use std::{collections::VecDeque, io};
 const PARTS: usize = 3;
 /// Sound that waits for a key frame. The slowest system sends one within a few seconds.
 const LONGEST_WAIT: Time = 8_000_000_000;
+/// Something comes several times per second. After a hole like this the computer slept, and the clock went on.
+const SLEPT: Time = 10_000_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
@@ -115,6 +117,10 @@ impl Cut {
         packet: &Packet,
         out: &mut dyn FnMut(&Packet) -> io::Result<()>,
     ) -> io::Result<()> {
+        if self.state == State::Running && self.newest > 0 && packet.pts - self.newest > SLEPT {
+            self.pause();
+            self.resume();
+        }
         self.newest = self.newest.max(packet.pts + packet.duration);
         if self.state != State::Waiting {
             return self.place(packet, out);
@@ -353,6 +359,38 @@ mod tests {
             let recorded = 1_003 + (4_207 - 2_511) + (6_123 - 4_990) + (11_000 - 9_001);
             let off = cut.length() / MS - recorded;
             assert!(off.abs() < 250, "{off} ms");
+        }
+    }
+
+    #[test]
+    fn a_sleeping_computer_is_cut_out() {
+        const HOUR: Time = 3_600_000 * MS;
+        // Whatever comes first when it wakes up.
+        for order in [[0, 1], [1, 0]] {
+            let (mut cut, mut times) = (Cut::new(), [Vec::new(), Vec::new()]);
+            for index in 0..200 {
+                let slept = if index < 100 { 0 } else { 20 * HOUR };
+                for stream in order {
+                    let packet = Packet {
+                        stream,
+                        pts: HOUR + slept + index * 20 * MS,
+                        dts: HOUR + slept + index * 20 * MS,
+                        duration: 20 * MS,
+                        key: stream > 0 || index % 50 == 0,
+                        data: &[],
+                    };
+                    cut.push(&packet, &mut |packet| {
+                        times[packet.stream].push(packet.pts);
+                        Ok(())
+                    })
+                    .unwrap();
+                }
+            }
+            for times in &times {
+                assert_eq!(times.len(), 200);
+                assert!(times.windows(2).all(|pair| pair[1] - pair[0] == 20 * MS));
+            }
+            assert_eq!(cut.length(), 4_000 * MS);
         }
     }
 
