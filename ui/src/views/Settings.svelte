@@ -11,6 +11,7 @@
   import Notices from "../settings/sections/Notices.svelte";
   import Quality from "../settings/sections/Quality.svelte";
   import Recording from "../settings/sections/Recording.svelte";
+  import Screenshots from "../settings/sections/Screenshots.svelte";
   import Sharing from "../settings/sections/Sharing.svelte";
   import Shortcuts from "../settings/sections/Shortcuts.svelte";
   import Sound from "../settings/sections/Sound.svelte";
@@ -19,7 +20,7 @@
   import Voice from "../settings/sections/Voice.svelte";
 
   const PAGES: Record<Section, Component<{ settings: Settings }>> = {
-    recording: Recording, quality: Quality, sound: Sound, shortcuts: Shortcuts, voice: Voice, notices: Notices,
+    recording: Recording, quality: Quality, sound: Sound, screenshots: Screenshots, shortcuts: Shortcuts, voice: Voice, notices: Notices,
     storage: StoragePage, sharing: Sharing, appearance: Appearance, system: System, about: About,
   };
   const GROUPS: Group[] = ["record", "clips", "app"];

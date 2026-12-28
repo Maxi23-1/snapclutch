@@ -4,7 +4,7 @@
 import type { IconName } from "../components/Icon.svelte";
 import { maybe, t, type Key } from "../lib/i18n.svelte";
 
-export type Section = "recording" | "quality" | "sound" | "shortcuts" | "voice" | "notices" | "storage" | "sharing" | "appearance" | "system" | "about";
+export type Section = "recording" | "quality" | "sound" | "screenshots" | "shortcuts" | "voice" | "notices" | "storage" | "sharing" | "appearance" | "system" | "about";
 export type Group = "record" | "clips" | "app";
 export type SettingId = Key extends infer K ? (K extends `set.${infer Id}.about` ? Id : never) : never;
 
@@ -12,6 +12,7 @@ export const SECTIONS: { id: Section; group: Group; icon: IconName; settings: Se
   { id: "recording", group: "record", icon: "replay", settings: ["mode", "replaySeconds", "preferScreen", "cursor", "memoryLimit", "spillToDisk"] },
   { id: "quality", group: "record", icon: "chip", settings: ["automatic", "quality", "height", "fps", "bitrate", "codec", "encoder"] },
   { id: "sound", group: "record", icon: "speaker", settings: ["trackGame", "trackMic", "trackSystem", "trackApp", "micDevice", "micMono"] },
+  { id: "screenshots", group: "record", icon: "screenshot", settings: ["shotKeys", "shotAfter", "shotCopy", "shotSave", "shotFormat", "shotMagnifier"] },
   { id: "shortcuts", group: "record", icon: "keyboard", settings: ["hotkeys"] },
   { id: "voice", group: "record", icon: "voice", settings: ["voice", "phrases", "confidence"] },
   { id: "notices", group: "record", icon: "bell", settings: ["sound", "soundVolume", "notice"] },

@@ -3,7 +3,7 @@
   import Icon from "../components/Icon.svelte";
   import Keys from "../components/Keys.svelte";
   import Logo from "../components/Logo.svelte";
-  import { clipSeconds, saveClip, toggleRecording } from "../lib/actions";
+  import { addMarker, clipSeconds, pauseRecording, saveClip, toggleRecording } from "../lib/actions";
   import { onMaximized, windowAction } from "../lib/bridge";
   import { clock, shortSpan } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
@@ -22,6 +22,9 @@
   const recordKeys = $derived(keysOf("toggleRecording"));
   const seconds = $derived(clipSeconds());
   const recording = $derived(app.recording.stats?.recording ?? null);
+  const paused = $derived(recording !== null && !!app.recording.stats?.paused);
+  /** Recording by hand and nothing else, so that is the main thing to do. */
+  const byHand = $derived(app.settings.mode === "manual" && !app.recording.active);
 
   // The caps on screen go down together with the real ones.
   let pressed = $state<string | null>(null);
@@ -67,16 +70,22 @@
   <Status />
 
   <div class="keys" data-tour="keys">
-    <button class="key clip" disabled={!app.recording.active} {@attach tip(seconds ? t("shell.clipHint", { length: shortSpan(seconds) }) : t("shell.clipAllHint"))} onclick={clip}>
+    {#if !byHand}<button class="key clip" disabled={!app.recording.active} {@attach tip(seconds ? t("shell.clipHint", { length: shortSpan(seconds) }) : t("shell.clipAllHint"))} onclick={clip}>
       {#key snaps}{#if snaps}<i class="glow"></i>{/if}{/key}
       {#if clipKeys}<Keys keys={clipKeys} down={pressed === clipKeys} />{:else}<Icon name="clip" />{/if}
       <span class="name">{seconds ? t("shell.clip", { length: shortSpan(seconds) }) : t("shell.clipAll")}</span>
-    </button>
-    <button class={["key", { on: recording !== null }]} disabled={!app.recording.active} {@attach tip(recording === null ? t("shell.recordHint") : t("shell.stopHint"))} onclick={() => (press(recordKeys), toggleRecording())}>
+    </button>{/if}
+    <div class={["record", { on: recording !== null, paused }]}>
+    <button class={["key", { clip: byHand && recording === null }]} aria-label={recording === null ? t("shell.record") : `${t("shell.stop")}, ${clock(recording)}`} {@attach tip(recording === null ? t("shell.recordHint") : t("shell.stopHint"))} onclick={() => (press(recordKeys), toggleRecording())}>
       {#if recordKeys}<Keys keys={recordKeys} down={pressed === recordKeys} />{:else}<Icon name="recording" />{/if}
       <span class="name">{recording === null ? t("shell.record") : t("shell.stop")}</span>
       <span class="time num"><i></i>{recording === null ? "" : clock(recording)}</span>
     </button>
+    {#if recording !== null}
+      <button class="btn icon bare" aria-label={t(paused ? "shell.goOn" : "shell.pause")} aria-pressed={paused} {@attach tip(t(paused ? "shell.goOn" : "shell.pause"), keysOf("pauseRecording"))} onclick={() => void pauseRecording(!paused)}><Icon name={paused ? "play" : "pause"} size={17} /></button>
+      <button class="btn icon bare mark" aria-label={t("shell.bookmark")} {@attach tip(t("shell.bookmark"), keysOf("bookmark"))} onclick={() => void addMarker()}><Icon name="marker" size={17} /></button>
+    {/if}
+    </div>
   </div>
 
   <div class="space" data-tauri-drag-region></div>
@@ -191,8 +200,33 @@
       transform: scale(1.1, 1.3);
     }
   }
+  .record {
+    display: flex;
+    align-items: center;
+    border-radius: var(--r1);
+    transition: background var(--quick);
+  }
   .on {
+    padding-inline-end: 3px;
     background: color-mix(in srgb, var(--recording) 16%, var(--chrome));
+  }
+  .on .btn {
+    width: 32px;
+    height: 32px;
+    color: var(--text);
+  }
+  .on .mark {
+    color: var(--marker);
+  }
+  .on .key:hover,
+  .on .btn:hover {
+    background: color-mix(in srgb, var(--recording) 18%, transparent);
+  }
+  .paused .time {
+    color: var(--dim);
+  }
+  .clip .time {
+    color: inherit;
   }
   .time {
     display: flex;
@@ -209,7 +243,7 @@
     border-radius: 50%;
     background: currentColor;
   }
-  .on .time i {
+  .on:not(.paused) .time i {
     animation: beat 1.6s ease-in-out infinite;
   }
   @keyframes beat {

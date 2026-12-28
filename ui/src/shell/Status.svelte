@@ -29,10 +29,12 @@
     swept = performance.now();
     untrack(() => sweep++);
   });
-  const mood = $derived(now.problem ? "problem" : now.active ? "on" : now.game || app.settings.mode === "manual" ? "off" : "waiting");
-  const title = $derived(now.active && now.target === "screen" ? t("status.screen") : (now.game?.name ?? t(mood === "waiting" ? "status.waiting" : "status.noGame")));
+  /** Without the replay there is only the recording that was started by hand. */
+  const alone = $derived(recording && !now.active);
+  const mood = $derived(now.problem ? "problem" : now.active || recording ? "on" : now.game || app.settings.mode === "manual" ? "off" : "waiting");
+  const title = $derived((now.active || recording) && now.target === "screen" ? t("status.screen") : (now.game?.name ?? t(mood === "waiting" ? "status.waiting" : app.settings.mode === "manual" ? "status.byHand" : "status.noGame")));
   const line = $derived(
-    mood === "problem" ? t("status.problem") : mood === "on" ? t("status.ready", { time: clock(buffered) }) : mood === "off" ? t("status.off") : t("status.waitingText"),
+    mood === "problem" ? t("status.problem") : alone ? `${t(stats?.paused ? "status.paused" : "status.recording")} ${clock(stats?.recording ?? 0)}` : mood === "on" ? t("status.ready", { time: clock(buffered) }) : mood === "off" ? t(app.settings.mode === "manual" ? "status.byHandText" : "status.off") : t("status.waitingText"),
   );
 </script>
 
@@ -41,7 +43,7 @@
   {:else}<span class="sign"><Icon name={now.target === "screen" ? "system" : "games"} /></span>{/if}
   <span class="words">
     <strong class="cut">{title}</strong>
-    {#if mood === "on"}
+    {#if mood === "on" && !alone}
       <span class="gauge"><span><Ticks value={buffered / length} height={8} colour={recording ? "--recording" : undefined} {sweep} alive /></span><small class="num">{clock(buffered)}</small></span>
     {:else}
       <small class="cut">{#if mood === "problem"}<Icon name="warning" size={13} />{/if}{line}</small>
@@ -70,7 +72,7 @@
         </dl>
       {/if}
       <div class="row">
-        <button class="btn grow" disabled={!now.active} onclick={takeScreenshot}><Icon name="screenshot" />{t("shell.screenshot")}</button>
+        <button class="btn grow" onclick={takeScreenshot}><Icon name="screenshot" />{t("shell.screenshot")}</button>
         <button class="btn icon" aria-label={t("status.settings")} onclick={() => ((open = false), nav.go({ page: "settings", section: "recording" }))}><Icon name="settings" /></button>
       </div>
     </div>

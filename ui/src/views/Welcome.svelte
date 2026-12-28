@@ -8,17 +8,18 @@
   import Ticks from "../components/Ticks.svelte";
   import Toggle from "../components/Toggle.svelte";
   import { TRACKS } from "../lib/colours";
-  import type { AudioRole, AudioTrackConfig, Commands, Hardware, LibraryClip, Quality, RecordSettings, Storage } from "../lib/api";
+  import type { Action, AudioRole, AudioTrackConfig, Commands, Hardware, LibraryClip, Quality, RecordSettings, Storage } from "../lib/api";
   import { address, call, pickFiles, windowAction } from "../lib/bridge";
   import { bytes, codecName, encoderName, pictureName, shortSpan, span } from "../lib/format";
   import { maybe, number, t } from "../lib/i18n.svelte";
   import { nav } from "../lib/nav.svelte";
   import { app, attempt, describe, flushSettings, saveSettings } from "../lib/state.svelte";
+  import ModeChoice from "../settings/ModeChoice.svelte";
   import Options from "../settings/Options.svelte";
   import { sizeOf } from "../settings/choices";
   import Demo from "../welcome/Demo.svelte";
 
-  const STEPS = 5;
+  const STEPS = 6;
   let step = $state(0);
   let heading = $state<HTMLElement | null>(null);
 
@@ -64,6 +65,12 @@
   // The key ----------------------------------------------------------------------------------------------
   const clipKey = $derived(app.settings.hotkeys.findIndex((key) => key.action === "clip"));
   const hotkey = $derived(app.settings.hotkeys[clipKey]);
+  const byHand = $derived(app.settings.mode === "manual");
+  const keysOf = (action: Action) => app.settings.hotkeys.find((key) => key.action === action)?.keys ?? "";
+  function setAction(action: Action, keys: string) {
+    const at = app.settings.hotkeys.findIndex((key) => key.action === action);
+    if (keys) saveSettings({ hotkeys: at < 0 ? [...app.settings.hotkeys, { action, keys, gesture: "tap", seconds: null }] : app.settings.hotkeys.with(at, { ...app.settings.hotkeys[at], keys }) });
+  }
   const LENGTHS = [15, 30, 60, 120, 300];
   function setKey(keys: string) {
     if (!keys) return;
@@ -81,7 +88,7 @@
   const setTrack = (role: AudioRole, change: Partial<AudioTrackConfig>) => setRecord({ audio: record.audio.map((one) => (one.role === role ? { ...one, ...change } : one)) });
   const microphones = $derived([{ value: null as string | null, label: t("sound.defaultMic") }, ...devices.inputs.map((input) => ({ value: input.id, label: input.name }))]);
   $effect(() => {
-    if (step !== 3) return;
+    if (step !== 4) return;
     call("watch_levels", { on: true }).catch(() => {});
     return () => call("watch_levels", { on: false }).catch(() => {});
   });
@@ -114,7 +121,7 @@
     }
     left = null;
     // Back to waiting for a game, as it will be from now on.
-    if (mode !== "always" && !app.recording.game) call("set_replay", { on: false }).catch(() => {});
+    if (mode === "manual" || (mode === "games" && !app.recording.game)) call("set_replay", { on: false }).catch(() => {});
   }
 </script>
 
@@ -164,6 +171,17 @@
             {/if}
           </div>
         {:else if step === 2}
+          <h1 bind:this={heading} tabindex="-1">{t("welcome.mode")}</h1>
+          <p class="lead">{t("welcome.modeText")}</p>
+          <div class="box"><ModeChoice mode={app.settings.mode} onchange={(mode) => saveSettings({ mode })} /></div>
+        {:else if step === 3 && byHand}
+          <h1 bind:this={heading} tabindex="-1">{t("welcome.recordKey")}</h1>
+          <p class="lead">{t("welcome.keyText")}</p>
+          <div class="box pair even">
+            <div><h3 class="label">{t("hotkey.toggleRecording")}</h3><Shortcut keys={keysOf("toggleRecording")} label={t("hotkey.toggleRecording")} big onchange={(keys) => setAction("toggleRecording", keys)} /></div>
+            <div><h3 class="label">{t("hotkey.bookmark")}</h3><Shortcut keys={keysOf("bookmark")} label={t("hotkey.bookmark")} big onchange={(keys) => setAction("bookmark", keys)} /><p class="dim minor">{t("hotkey.bookmarkText")}</p></div>
+          </div>
+        {:else if step === 3}
           <h1 bind:this={heading} tabindex="-1">{t("welcome.key")}</h1>
           <p class="lead">{t("welcome.keyText")}</p>
           <div class="box pair">
@@ -171,7 +189,7 @@
             <div><h3 class="label">{t("welcome.lengthLabel")}</h3><Segments value={seconds} label={t("welcome.lengthLabel")} options={LENGTHS.map((value) => ({ value, label: shortSpan(value) }))} onchange={setLength} />
               <p class="dim minor">{t("quality.clipSize", { length: span(seconds), size: bytes(sizeOf(record, seconds)) })}</p></div>
           </div>
-        {:else if step === 3}
+        {:else if step === 4}
           <h1 bind:this={heading} tabindex="-1">{t("welcome.sound")}</h1>
           <p class="lead">{t("welcome.soundText")}</p>
           <div class="box lines">
@@ -308,6 +326,9 @@
   .pair {
     grid-template-columns: minmax(180px, 1fr) auto;
     gap: 24px 32px;
+  }
+  .even {
+    grid-template-columns: 1fr 1fr;
   }
   .pair > div {
     display: grid;

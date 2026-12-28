@@ -8,7 +8,7 @@
   import { app, saveRecord, saveSettings } from "../../lib/state.svelte";
   import Card from "../Card.svelte";
   import { differs, lengthOptions, sizeOf } from "../choices";
-  import Options from "../Options.svelte";
+  import ModeChoice from "../ModeChoice.svelte";
   import Row from "../Row.svelte";
 
   let { settings }: { settings: Settings } = $props();
@@ -23,7 +23,7 @@
 
 <Card>
   <Row id="mode" stacked>
-    <Options value={settings.mode} label={t("set.mode")} options={(["games", "always", "manual"] as const).map((value) => ({ value, title: t(`mode.${value}`), text: t(`mode.${value}Text`) }))} onchange={(mode) => saveSettings({ mode })} />
+    <ModeChoice mode={settings.mode} onchange={(mode) => saveSettings({ mode })} />
   </Row>
 </Card>
 <Card>

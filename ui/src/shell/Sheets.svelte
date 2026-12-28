@@ -23,7 +23,7 @@
   const KEYS: [Key, [string, Key][]][] = [
     ["keys.everywhere", [[`${command}+KeyK`, "shell.find"], [`${command}+Digit1`, "keys.pages"], ["Alt+ArrowLeft", "shell.back"], ["?", "keys.title"]]],
     ["page.library", [["Enter", "action.open"], ["Space", "keys.choose"], [`${command}+KeyA`, "keys.chooseAll"], ["Shift+ArrowRight", "keys.reach"], ["KeyC", "keys.copyFit"], [`${command}+Shift+KeyC`, "clip.copyFile"], ["KeyF", "clip.favorite"], ["KeyE", "clip.edit"], ["F2", "clip.rename"], ["Delete", "clip.trash"], [`${command}+KeyF`, "library.search"]]],
-    ["keys.player", [["Space", "player.play"], ["ArrowLeft", "keys.second"], ["Comma", "player.frameBack"], ["Period", "player.frameNext"], ["KeyI", "player.setStart"], ["KeyO", "player.setEnd"], ["KeyM", "player.addMarker"], ["PageUp", "player.previous"], ["PageDown", "player.next"], ["Escape", "action.close"]]],
+    ["keys.player", [["Space", "player.play"], ["ArrowLeft", "keys.second"], ["Comma", "player.frameBack"], ["Period", "player.frameNext"], ["KeyI", "player.setStart"], ["KeyO", "player.setEnd"], ["KeyM", "player.addMarker"], ["ArrowUp", "mark.previous"], ["ArrowDown", "mark.next"], ["PageUp", "player.previous"], ["PageDown", "player.next"], ["Escape", "action.close"]]],
   ];
 </script>
 

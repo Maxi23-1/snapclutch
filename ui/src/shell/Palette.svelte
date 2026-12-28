@@ -3,13 +3,13 @@
   import GameIcon from "../components/GameIcon.svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
   import Keys from "../components/Keys.svelte";
-  import { clipSeconds, importFiles, muteMic, openClip, saveClip, setReplay, takeScreenshot, toggleRecording } from "../lib/actions";
-  import { address } from "../lib/bridge";
+  import { addMarker, clipSeconds, importFiles, muteMic, openClip, pauseRecording, saveClip, setReplay, snip, takeScreenshot, toggleRecording } from "../lib/actions";
   import { clock, day, shortSpan } from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import { commandName } from "../lib/keys";
   import { find, NO_FILTER } from "../lib/library.svelte";
   import { nav } from "../lib/nav.svelte";
+  import { pictureOf } from "../lib/pictures";
   import { sheets } from "../lib/sheets.svelte";
   import { app, saveSettings } from "../lib/state.svelte";
   import { SECTIONS, searchSettings } from "../settings/index";
@@ -22,7 +22,8 @@
     icon?: IconName;
     colour?: string;
     game?: string;
-    clip?: string;
+    /** Address of a small picture. */
+    image?: string;
     keys?: string;
     run: () => void;
   }
@@ -42,16 +43,27 @@
       ...(now.active
         ? [
             { key: "clip", group, label: seconds ? t("shell.clip", { length: shortSpan(seconds) }) : t("shell.clipAll"), icon: "clip" as const, colour: "--clip", keys: keyOf("clip"), run: () => void saveClip() },
-            { key: "record", group, label: now.stats?.recording == null ? t("palette.record") : t("palette.stop"), icon: "recording" as const, colour: "--recording", keys: keyOf("toggleRecording"), run: () => void toggleRecording() },
-            { key: "screenshot", group, label: t("shell.screenshot"), icon: "screenshot" as const, colour: "--shot", keys: keyOf("screenshot"), run: () => void takeScreenshot() },
           ]
         : []),
+      ...(now.active || now.stats?.recording != null || app.settings.mode === "manual"
+        ? [{ key: "record", group, label: now.stats?.recording == null ? t("palette.record") : t("palette.stop"), icon: "recording" as const, colour: "--recording", keys: keyOf("toggleRecording"), run: () => void toggleRecording() }]
+        : []),
+      ...(now.stats?.recording != null
+        ? [
+            { key: "pause", group, label: t(now.stats.paused ? "shell.goOn" : "shell.pause"), icon: "pause" as const, colour: "--recording", keys: keyOf("pauseRecording"), run: () => void pauseRecording(!now.stats!.paused) },
+            { key: "bookmark", group, label: t("shell.bookmark"), icon: "marker" as const, colour: "--marker", keys: keyOf("bookmark"), run: () => void addMarker() },
+          ]
+        : []),
+      { key: "screenshot", group, label: t("shell.screenshot"), icon: "screenshot", colour: "--shot", keys: keyOf("screenshot"), run: () => void takeScreenshot() },
+      { key: "snip", group, label: t("shell.snip"), icon: "snip", colour: "--shot", keys: keyOf("snip"), run: () => void snip() },
+      { key: "canvas", group, label: t("palette.canvas"), icon: "brush", run: () => nav.go({ page: "image" }) },
       { key: "replay", group, label: now.active ? t("palette.replayOff") : t("palette.replayOn"), icon: "replay", run: () => void setReplay(!now.active) },
       { key: "mic", group, label: now.micMuted ? t("palette.micOn") : t("palette.micOff"), icon: now.micMuted ? "mic" : "micOff", run: () => void muteMic(!now.micMuted) },
       { key: "library", group, label: t("page.library"), icon: "library", keys: `${command}+Digit1`, run: () => nav.go({ page: "library", shelf: "all" }) },
       { key: "editor", group, label: t("page.editor"), icon: "editor", keys: `${command}+Digit2`, run: () => nav.go({ page: "editor" }) },
-      { key: "games", group, label: t("page.games"), icon: "games", keys: `${command}+Digit3`, run: () => nav.go({ page: "games" }) },
-      { key: "discover", group, label: t("page.discover"), icon: "discover", keys: `${command}+Digit4`, run: () => nav.go({ page: "discover" }) },
+      { key: "image", group, label: t("page.image"), icon: "brush", keys: `${command}+Digit3`, run: () => nav.open("image") },
+      { key: "games", group, label: t("page.games"), icon: "games", keys: `${command}+Digit4`, run: () => nav.go({ page: "games" }) },
+      { key: "discover", group, label: t("page.discover"), icon: "discover", keys: `${command}+Digit5`, run: () => nav.go({ page: "discover" }) },
       { key: "settings", group, label: t("page.settings"), icon: "settings", keys: `${command}+Comma`, run: () => nav.go({ page: "settings" }) },
       { key: "import", group, label: t("library.import"), icon: "import", run: () => void importFiles() },
       { key: "theme", group, label: app.settings.theme === "light" ? t("palette.dark") : t("palette.light"), icon: "palette", run: () => saveSettings({ theme: app.settings.theme === "light" ? "dark" : "light" }) },
@@ -93,7 +105,7 @@
     group,
     label: clip.title,
     note: [day(clip.created), clip.kind === "screenshot" ? null : clock(clip.duration)].filter(Boolean).join(" · "),
-    clip: clip.id,
+    image: pictureOf(clip),
     run: () => openClip(clip.id),
   });
 
@@ -135,7 +147,7 @@
       <!-- The keyboard stays in the field. -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div id="hit-{index}" class="hit" role="option" tabindex="-1" aria-selected={index === at} style:--sign={hit.colour && `var(${hit.colour})`} onpointermove={() => (at = index)} onclick={() => run(hit)}>
-        {#if hit.clip}<img src={address(`clip-thumb/${hit.clip}`)} alt="" />
+        {#if hit.image}<img src={hit.image} alt="" />
         {:else if hit.game}<GameIcon id={hit.game} size={20} />
         {:else if hit.icon}<Icon name={hit.icon} />{/if}
         <span class="grow cut">{hit.label}</span>
