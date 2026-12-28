@@ -7,19 +7,23 @@
   import Shortcut from "../components/Shortcut.svelte";
   import Ticks from "../components/Ticks.svelte";
   import Toggle from "../components/Toggle.svelte";
-  import { TRACKS } from "../lib/colours";
+  import { KINDS, TRACKS } from "../lib/colours";
   import type { Action, AudioRole, AudioTrackConfig, Commands, Hardware, LibraryClip, Quality, RecordSettings, Storage } from "../lib/api";
-  import { address, call, pickFiles, windowAction } from "../lib/bridge";
+  import { address, call, windowAction } from "../lib/bridge";
+  import { chooseFolder } from "../lib/folder";
   import { bytes, codecName, encoderName, pictureName, shortSpan, span } from "../lib/format";
-  import { maybe, number, t } from "../lib/i18n.svelte";
+  import { maybe, number, t, tn } from "../lib/i18n.svelte";
   import { nav } from "../lib/nav.svelte";
+  import { roomFor, troubleOf } from "../lib/room";
   import { app, attempt, describe, flushSettings, saveSettings } from "../lib/state.svelte";
+  import FolderNote from "../settings/FolderNote.svelte";
   import ModeChoice from "../settings/ModeChoice.svelte";
   import Options from "../settings/Options.svelte";
   import { sizeOf } from "../settings/choices";
   import Demo from "../welcome/Demo.svelte";
 
-  const STEPS = 6;
+  const STEPS = 7;
+  const FOLDER = 5;
   let step = $state(0);
   let heading = $state<HTMLElement | null>(null);
 
@@ -95,12 +99,15 @@
 
   // Files and the test -------------------------------------------------------------------------------------
   const seconds = $derived(hotkey?.seconds ?? 30);
-  const room = $derived(storage ? Math.floor((storage.freeBytes * 0.9) / sizeOf(record, seconds)) : 0);
+  /** How long a recording could be that fills the disk. */
+  const room = $derived(storage ? roomFor(storage.freeBytes, record) : 0);
+  const hours = $derived(room < 3600 ? span(Math.floor(room / 60) * 60) : tn("time.hours", Math.floor(room / 3600)));
+  const badFolder = $derived(storage && troubleOf(storage, record));
+  /** The usual settings do not help if nothing can be saved, so that is shown first. */
+  const skip = () => (badFolder ? go(FOLDER) : finish());
+  let refused = $state.raw<Awaited<ReturnType<typeof chooseFolder>>>(null);
   async function pick() {
-    const [folder] = await pickFiles({ folder: true });
-    if (!folder) return;
-    saveSettings({ clipsFolder: folder });
-    flushSettings();
+    refused = await chooseFolder();
     storage = (await attempt(call("storage"))) ?? storage;
   }
 
@@ -201,20 +208,30 @@
               <Toggle on={app.settings.sound} label={t("welcome.confirm")} onchange={(sound) => saveSettings({ sound })} />
             </div>
           </div>
-        {:else}
+        {:else if step === FOLDER}
           <h1 bind:this={heading} tabindex="-1">{t("welcome.folder")}</h1>
           <p class="lead">{t("welcome.folderText")}</p>
+          <div class="box">
+            <ul class="kinds">
+              {#each [["replay", "welcome.clips"], ["recording", "shelf.recordings"], ["screenshot", "shelf.screenshots"]] as const as [kind, name] (kind)}<li><span class="tile" style:--tint="var({KINDS[kind].colour})"><Icon name={KINDS[kind].icon} /></span>{t(name)}</li>{/each}
+            </ul>
+            <div class="folder">
+              <Icon name="folder" size={24} />
+              <strong class="grow" dir="ltr">{app.settings.clipsFolder ?? storage?.folder ?? ""}</strong>
+              <button class={["btn", { main: badFolder }]} onclick={pick}>{t("folder.choose")}</button>
+            </div>
+            {#if storage?.totalBytes}
+              <div class="disk num">
+                <div class="used"><i style:width="{(1 - storage.freeBytes / storage.totalBytes) * 100}%"></i></div>
+                <p><strong>{t("folder.free", { free: bytes(storage.freeBytes), total: bytes(storage.totalBytes) })}</strong> <span class="dim">{byHand ? t("folder.roomHand", { time: hours }) : t("folder.room", { count: number(Math.floor(room / seconds)), length: span(seconds), time: hours })}</span></p>
+              </div>
+            {/if}
+            <FolderNote {storage} {refused} />
+          </div>
+        {:else}
+          <h1 bind:this={heading} tabindex="-1">{t("welcome.last")}</h1>
+          <p class="lead">{t("welcome.lastText")}</p>
           <div class="box lines">
-            <div class="line">
-              <span class="tile"><Icon name="folder" /></span>
-              <div class="grow path"><h3 class="cut" dir="ltr">{app.settings.clipsFolder ?? storage?.folder ?? ""}</h3>{#if storage}<p class="dim minor num">{t("welcome.freeSpace", { free: bytes(storage.freeBytes), count: number(room) })}</p>{/if}</div>
-              <button class="btn" onclick={pick}>{t("action.change")}</button>
-            </div>
-            <div class="line">
-              <span class="tile"><Icon name="power" /></span>
-              <div class="grow"><h3>{t("welcome.startLabel")}</h3><p class="dim minor">{t("welcome.startText")}</p></div>
-              <Toggle on={app.settings.startWithSystem} label={t("welcome.startLabel")} onchange={(startWithSystem) => saveSettings({ startWithSystem })} />
-            </div>
             <div class="line test">
               {#if made}
                 <!-- svelte-ignore a11y_media_has_caption -->
@@ -228,6 +245,11 @@
               </div>
               <button class="btn" disabled={left !== null} onclick={test}>{left !== null ? t("welcome.testing", { n: left }) : made || trouble ? t("welcome.testAgain") : t("welcome.test")}</button>
             </div>
+            <div class="line">
+              <span class="tile"><Icon name="power" /></span>
+              <div class="grow"><h3>{t("welcome.startLabel")}</h3><p class="dim minor">{t(byHand ? "welcome.startTextHand" : "welcome.startText")}</p></div>
+              <Toggle on={app.settings.startWithSystem} label={t("welcome.startLabel")} onchange={(startWithSystem) => saveSettings({ startWithSystem })} />
+            </div>
           </div>
         {/if}
       </div>
@@ -237,7 +259,7 @@
   <footer>
     <div class="where" role="img" aria-label={t("welcome.step", { step: step + 1, total: STEPS })}><Ticks value={(step + 1) / STEPS} height={10} /></div>
     <span class="grow"></span>
-    {#if step === 0}<button class="btn bare" onclick={finish}>{t("welcome.skip")}</button>
+    {#if step === 0}<button class="btn bare" onclick={skip}>{t("welcome.skip")}</button>
     {:else}<button class="btn bare" onclick={() => go(step - 1)}>{t("action.back")}</button>{/if}
     <button class="btn main big" onclick={() => go(step + 1)}>{step === 0 ? t("welcome.begin") : step === STEPS - 1 ? t("welcome.finish") : t("action.next")}</button>
   </footer>
@@ -338,6 +360,55 @@
   }
   .pair :global(.shortcut) {
     width: 100%;
+  }
+  .kinds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 26px;
+  }
+  .kinds li {
+    align-items: center;
+    font-weight: 600;
+  }
+  .kinds li :global(svg) {
+    position: static;
+    color: inherit;
+  }
+  .folder {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 12px 12px 12px 16px;
+    border-radius: var(--r2);
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--edge);
+  }
+  .folder > :global(svg) {
+    flex: none;
+    color: var(--accent-text);
+  }
+  /* The whole path matters here, so it wraps instead of being cut. */
+  .folder strong {
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 620;
+    overflow-wrap: anywhere;
+  }
+  .disk {
+    display: grid;
+    gap: 9px;
+  }
+  .used {
+    height: 8px;
+    border-radius: 3px;
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .used i {
+    display: block;
+    height: 100%;
+    min-width: 2px;
+    background: var(--accent-fill);
   }
   .lines {
     gap: 0;

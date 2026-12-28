@@ -4,12 +4,14 @@
   import Toggle from "../../components/Toggle.svelte";
   import { emptyTrash } from "../../lib/actions";
   import type { Settings, Storage } from "../../lib/api";
-  import { call, pickFiles } from "../../lib/bridge";
+  import { call } from "../../lib/bridge";
+  import { chooseFolder } from "../../lib/folder";
   import { bytes } from "../../lib/format";
   import { t } from "../../lib/i18n.svelte";
-  import { app, attempt, flushSettings, saveSettings, toast } from "../../lib/state.svelte";
+  import { app, attempt, saveSettings, toast } from "../../lib/state.svelte";
   import Card from "../Card.svelte";
   import { fileName, PIECES } from "../fileName";
+  import FolderNote from "../FolderNote.svelte";
   import Row from "../Row.svelte";
 
   let { settings }: { settings: Settings } = $props();
@@ -31,11 +33,9 @@
   );
   const room = $derived(storage ? storage.clipsBytes + storage.trashBytes + storage.cacheBytes + storage.freeBytes : 1);
 
+  let refused = $state.raw<Awaited<ReturnType<typeof chooseFolder>>>(null);
   async function pick() {
-    const [folder] = await pickFiles({ folder: true });
-    if (!folder) return;
-    saveSettings({ clipsFolder: folder });
-    flushSettings();
+    refused = await chooseFolder();
     look();
   }
 
@@ -74,8 +74,9 @@
   <Row id="clipsFolder" stacked>
     <div class="row">
       <div class="path grow" dir="ltr"><Icon name="folder" /><span class="cut">{settings.clipsFolder ?? storage?.folder ?? ""}</span></div>
-      <button class="btn" onclick={pick}>{t("action.change")}</button>
+      <button class="btn" onclick={pick}>{t("folder.choose")}</button>
     </div>
+    <FolderNote {storage} {refused} />
   </Row>
   <Row id="folderPerGame"><Toggle on={settings.folderPerGame} label={t("set.folderPerGame")} onchange={(folderPerGame) => saveSettings({ folderPerGame })} /></Row>
   <Row id="fileName" stacked>
