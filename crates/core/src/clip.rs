@@ -62,4 +62,7 @@ pub struct Clip {
 pub struct Marker {
     pub at: f64,
     pub label: String,
+    /// One of the window's colours for bookmarks. The first one is used without it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<u8>,
 }

@@ -126,6 +126,8 @@ export interface ScreenshotSettings {
   format: "png" | "jpg" | "webp";
   /** Whether the snipping tool shows a magnifier with the colour under the pointer. */
   magnifier: boolean;
+  /** Seconds between choosing a part of the screen and recording it. 0 starts at once. */
+  countdown: number;
 }
 
 export interface Settings {
@@ -563,6 +565,8 @@ export interface Commands {
 export interface Events {
   /** The user wants to edit this picture: from the preview after a snip, or because the settings say so. */
   editImage: { id: Id };
+  /** The user wants to see this video, or to edit it: from the preview after recording a part of the screen. */
+  openClip: { id: Id; edit: boolean };
   recording: Recording;
   /** Sent only while the window is open. */
   stats: CaptureStats;

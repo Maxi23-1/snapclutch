@@ -108,6 +108,8 @@ pub enum Action {
     Screenshot,
     /// Choose a part of the frozen screen.
     Snip,
+    /// Choose a part of the screen and record only that.
+    SnipVideo,
     ToggleReplay,
     ToggleMic,
     OpenWindow,
@@ -167,6 +169,8 @@ pub struct ScreenshotSettings {
     pub format: PictureFormat,
     /// The snipping tool shows a magnifier with the colour under the pointer.
     pub magnifier: bool,
+    /// Seconds between choosing a part of the screen and recording it.
+    pub countdown: u32,
 }
 
 impl Default for ScreenshotSettings {
@@ -177,6 +181,7 @@ impl Default for ScreenshotSettings {
             after: AfterScreenshot::Preview,
             format: PictureFormat::Png,
             magnifier: true,
+            countdown: 0,
         }
     }
 }
@@ -363,6 +368,7 @@ impl Default for Settings {
                 key(Action::Bookmark, "Alt+F8", None),
                 key(Action::Snip, "Shift+Alt+KeyS", None),
                 key(Action::PauseRecording, "", None),
+                key(Action::SnipVideo, "", None),
             ],
             sound: true,
             sound_volume: 0.6,

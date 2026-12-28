@@ -14,7 +14,7 @@ impl App {
                 self.give_notice(Notice::Failed);
             }),
             // Until they are built, these say that they failed instead of doing nothing.
-            Action::PauseRecording | Action::Snip => {
+            Action::PauseRecording | Action::Snip | Action::SnipVideo => {
                 self.give_notice(Notice::Failed);
                 Err(Kind::Unsupported.into())
             }

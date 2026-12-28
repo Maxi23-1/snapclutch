@@ -170,7 +170,7 @@ export const settings: Settings = {
   sound: true,
   soundVolume: 0.6,
   notice: true,
-  screenshots: { copy: true, save: true, after: "preview", format: "png", magnifier: true },
+  screenshots: { copy: true, save: true, after: "preview", format: "png", magnifier: true, countdown: 0 },
   voice: {
     enabled: false,
     phrases: [

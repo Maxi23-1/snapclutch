@@ -38,6 +38,7 @@ fn markers(marks: &[(Instant, String)], end: Instant, length: f64) -> Vec<Marker
             (at >= 0.0).then(|| Marker {
                 at,
                 label: label.clone(),
+                ..Marker::default()
             })
         })
         .collect()
