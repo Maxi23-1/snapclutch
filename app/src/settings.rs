@@ -5,11 +5,11 @@ use crate::{
     error::{AppError, Result},
     hotkeys::Combo,
     names, paths,
-    store::Document,
+    store::{self, Document},
     util::lock,
 };
 use snapclutch_core::{RecordSettings, Settings};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri_plugin_autostart::ManagerExt;
 
 /// Raise it when saved settings have to be converted, and convert them in [`tidy`].
@@ -42,6 +42,15 @@ pub fn tidy_record(record: &mut RecordSettings) {
     for track in &mut record.audio {
         track.volume = within(track.volume, 0.0, 4.0, 1.0);
     }
+}
+
+/// The saved settings, or those of the first start.
+pub fn load(path: &Path) -> Settings {
+    tidy(store::find(path).unwrap_or_else(|| Settings {
+        // Whoever deletes the portable folder expects that nothing stays behind.
+        start_with_system: !paths::is_portable(),
+        ..Settings::default()
+    }))
 }
 
 /// Settings come from a file and from the window, and neither is taken at its word.

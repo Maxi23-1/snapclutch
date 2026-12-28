@@ -29,8 +29,123 @@ opt-level = 2
 opt-level = 3
 
 [profile.release]
-opt-level = 3
+# Most of the program is the window and the network, which have nothing to gain from fast code.
+opt-level = "s"
 lto = "thin"
-codegen-units = 8
+codegen-units = 1
 panic = "abort"
 strip = true
+
+# What works on pictures, sound and large files stays fast.
+[profile.release.package.snapclutch-beat]
+opt-level = 3
+[profile.release.package.snapclutch-capture]
+opt-level = 3
+[profile.release.package.snapclutch-core]
+opt-level = 3
+[profile.release.package.snapclutch-dsp]
+opt-level = 3
+[profile.release.package.snapclutch-media]
+opt-level = 3
+[profile.release.package.snapclutch-montage]
+opt-level = 3
+[profile.release.package.snapclutch-playback]
+opt-level = 3
+[profile.release.package.snapclutch-replay]
+opt-level = 3
+[profile.release.package.snapclutch-stretch]
+opt-level = 3
+[profile.release.package.snapclutch-studio]
+opt-level = 3
+[profile.release.package.brotli-decompressor]
+opt-level = 3
+[profile.release.package.bytemuck]
+opt-level = 3
+[profile.release.package.cpal]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+[profile.release.package.ebur128]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.memchr]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.mp3lame-sys]
+opt-level = 3
+[profile.release.package.nnnoiseless]
+opt-level = 3
+[profile.release.package.num-complex]
+opt-level = 3
+[profile.release.package.opusic-sys]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.realfft]
+opt-level = 3
+[profile.release.package.aws-lc-sys]
+opt-level = 3
+[profile.release.package.rtrb]
+opt-level = 3
+[profile.release.package.rustfft]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.simd-adler32]
+opt-level = 3
+[profile.release.package.sonora]
+opt-level = 3
+[profile.release.package.sonora-aec3]
+opt-level = 3
+[profile.release.package.sonora-agc2]
+opt-level = 3
+[profile.release.package.sonora-common-audio]
+opt-level = 3
+[profile.release.package.sonora-fft]
+opt-level = 3
+[profile.release.package.sonora-ns]
+opt-level = 3
+[profile.release.package.sonora-simd]
+opt-level = 3
+[profile.release.package.strength_reduce]
+opt-level = 3
+[profile.release.package.symphonia]
+opt-level = 3
+[profile.release.package.symphonia-adapter-libopus]
+opt-level = 3
+[profile.release.package.symphonia-bundle-flac]
+opt-level = 3
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.release.package.symphonia-codec-aac]
+opt-level = 3
+[profile.release.package.symphonia-codec-alac]
+opt-level = 3
+[profile.release.package.symphonia-codec-pcm]
+opt-level = 3
+[profile.release.package.symphonia-codec-vorbis]
+opt-level = 3
+[profile.release.package.symphonia-common]
+opt-level = 3
+[profile.release.package.symphonia-core]
+opt-level = 3
+[profile.release.package.symphonia-format-isomp4]
+opt-level = 3
+[profile.release.package.symphonia-format-mkv]
+opt-level = 3
+[profile.release.package.symphonia-format-ogg]
+opt-level = 3
+[profile.release.package.symphonia-format-riff]
+opt-level = 3
+[profile.release.package.symphonia-metadata]
+opt-level = 3
+[profile.release.package.transpose]
+opt-level = 3
+[profile.release.package.zlib-rs]
+opt-level = 3

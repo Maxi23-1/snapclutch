@@ -24,15 +24,20 @@ fn beside(path: &Path, suffix: &str) -> PathBuf {
 
 /// Reads `path`, or its backup if it is damaged, or starts empty. A damaged file is kept aside.
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
+    find(path).unwrap_or_default()
+}
+
+/// `None` if it was never saved, or if neither the file nor its backup can be read.
+pub fn find<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let read = |path: &Path| -> Option<T> { serde_json::from_slice(&fs::read(path).ok()?).ok() };
     if let Some(value) = read(path) {
-        return value;
+        return Some(value);
     }
     if path.exists() {
         // Must not become the backup on the next save.
         let _ = fs::rename(path, beside(path, ".damaged"));
     }
-    read(&beside(path, ".bak")).unwrap_or_default()
+    read(&beside(path, ".bak"))
 }
 
 /// Replaces `path` in one step, keeping the previous version as a backup.

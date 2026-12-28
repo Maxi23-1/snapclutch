@@ -25,7 +25,8 @@ tauri-plugin-autostart = "2.7"
 tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2.7"
 tauri-plugin-single-instance = "2.5.5"
-tauri-plugin-updater = "2.14"
+# Without its own TLS, which would be a second one next to that of `reqwest` below.
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["system-proxy", "zip"] }
 
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 base64 = "0.22"

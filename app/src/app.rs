@@ -67,7 +67,7 @@ impl App {
         let writes = handle.clone();
         Ok(Self {
             saver: Saver::new(move |document| with(&writes, |app| app.write(document))),
-            settings: Mutex::new(settings::tidy(store::load(&paths.settings()))),
+            settings: Mutex::new(settings::load(&paths.settings())),
             machine: Machine::default(),
             games: Games::new(store::load(&paths.games())),
             recorder: Control::default(),
