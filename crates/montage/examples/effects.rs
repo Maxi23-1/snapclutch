@@ -34,7 +34,7 @@ fn main() {
         .collect();
     let mut draw = |name: String, project: &Project, at: f64| {
         let begun = Instant::now();
-        renderer.prepare(project);
+        gpu.prepare(project);
         let made = begun.elapsed();
         let mut pictures = |_: &mut Renderer, seen: &Seen| match &seen.clip.content {
             Content::Media { media } => {

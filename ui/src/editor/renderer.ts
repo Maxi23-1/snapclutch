@@ -367,7 +367,9 @@ export class Renderer {
     const placed = this.#place(source.texture, { ...WHOLE, width, height }, { ...clip, corners: 0 });
     const copies = this.#reduce(placed);
     const target = this.#layer();
-    this.#draw(this.#stage("backdrop"), target, 0, this.#numbers(), placed, null, copies);
+    const data = this.#numbers();
+    data[16] = project.canvas.blur;
+    this.#draw(this.#stage("backdrop"), target, 0, data, placed, null, copies);
     this.#freeCopies.push(copies);
     this.#release(placed);
     return target;

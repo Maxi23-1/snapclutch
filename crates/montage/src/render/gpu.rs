@@ -125,10 +125,10 @@ impl Gpu {
                 lost.get_or_insert(detail);
             }
         });
-        Ok(Self::prepare(device, queue, failure, name))
+        Ok(Self::assemble(device, queue, failure, name))
     }
 
-    fn prepare(
+    fn assemble(
         device: wgpu::Device,
         queue: wgpu::Queue,
         failure: Arc<Mutex<Option<String>>>,

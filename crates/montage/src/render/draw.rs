@@ -2,7 +2,11 @@
 
 use super::gpu::{Gpu, Program, DATA_BYTES, DATA_STEP, WORK};
 use crate::*;
-use std::{collections::HashMap, rc::Rc, sync::Arc};
+use std::{
+    collections::HashMap,
+    rc::Rc,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 /// The numbers of one drawing, in the order of `shaders/prelude/common.glsl`.
 type Data = [f32; DATA_BYTES as usize / 4];
@@ -17,10 +21,12 @@ pub struct Picture {
     density: Option<f32>,
 }
 
-/// Where a source leaves its pictures. Each one belongs to a single source, because everything that is
-/// written before a frame is drawn lands on the card at the same time.
+/// Where a source leaves its pictures.
 pub struct Upload {
     planes: Vec<wgpu::Texture>,
+    /// Memory that pictures travel in. It is used again once the card has read it, because fresh memory costs
+    /// more than the copy itself.
+    free: Arc<Mutex<Vec<wgpu::Buffer>>>,
     views: Vec<wgpu::TextureView>,
     picture: Picture,
     is_video: bool,
@@ -40,6 +46,8 @@ pub struct Renderer {
     /// What `numbers` will hold for the frame that is being drawn.
     pending: Vec<u8>,
     encoder: Option<wgpu::CommandEncoder>,
+    /// Buffers of uploads that the frame being drawn reads from, and where they go back to.
+    lent: Vec<(wgpu::Buffer, Arc<Mutex<Vec<wgpu::Buffer>>>)>,
     colors: HashMap<[u8; 3], Picture>,
 }
 
@@ -74,53 +82,9 @@ impl Renderer {
             numbers,
             pending: Vec::new(),
             encoder: None,
+            lent: Vec::new(),
             colors: HashMap::new(),
         }
-    }
-
-    /// Makes everything ready that this project needs, so that the first frames do not wait for it.
-    pub fn prepare(&self, project: &Project) {
-        let mut programs = vec![
-            Program::Place,
-            Program::Blend,
-            Program::FromNv12,
-            Program::FromRgba,
-        ];
-        let mut blurs = project.canvas.background == "blur";
-        if blurs {
-            programs.push(Program::Backdrop);
-        }
-        for clip in project
-            .pictures
-            .iter()
-            .filter(|it| !it.hidden)
-            .flat_map(|it| &it.clips)
-        {
-            for effect in &clip.effects {
-                if let Some((spec, _)) = effect.values(0.0) {
-                    programs.push(Program::Effect(spec.kind));
-                    blurs |= spec.blur;
-                }
-            }
-            for transition in clip.enter.iter().chain(&clip.leave) {
-                let spec = transition.values().0;
-                programs.push(Program::Transition(spec.kind));
-                blurs |= spec.blur;
-            }
-        }
-        if blurs {
-            programs.push(Program::Reduce);
-        }
-        let mut wanted: Vec<_> = programs
-            .into_iter()
-            .map(|program| (program, WORK))
-            .collect();
-        for format in super::readback::PLANES {
-            wanted.push((Program::Output, format));
-        }
-        let mut seen = std::collections::HashSet::new();
-        wanted.retain(|key| seen.insert(*key));
-        self.gpu.prepare_programs(&wanted);
     }
 
     /// Room for the pictures of a video, or of a still picture with alpha.
@@ -148,6 +112,7 @@ impl Renderer {
                 .map(|plane| plane.create_view(&Default::default()))
                 .collect(),
             planes,
+            free: Arc::default(),
             picture: Picture {
                 view: target.create_view(&Default::default()),
                 width,
@@ -183,29 +148,58 @@ impl Renderer {
         })
     }
 
-    /// Brings a new picture to the card. Only once for each `Upload` and frame.
+    /// Brings a new picture to the card.
     pub fn set(&mut self, upload: &Upload, bytes: &[u8]) -> Picture {
-        let mut rest = bytes;
+        let step = |plane: &wgpu::Texture| {
+            row_bytes(plane).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+        };
+        let size: u32 = upload.planes.iter().map(|it| step(it) * it.height()).sum();
+        let known = upload
+            .free
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop();
+        let buffer = known.unwrap_or_else(|| {
+            self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: size as u64,
+                usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: true,
+            })
+        });
+        let mut view = buffer
+            .get_mapped_range_mut(..)
+            .expect("free buffers are mapped");
+        let (mut from, mut to) = (0, 0);
         for plane in &upload.planes {
-            let (width, height) = (plane.width(), plane.height());
-            let row = width
-                * plane
-                    .format()
-                    .block_copy_size(None)
-                    .expect("plain formats have a size");
-            let (own, others) = rest.split_at(row as usize * height as usize);
-            rest = others;
-            self.gpu.queue.write_texture(
-                plane.as_image_copy(),
-                own,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: None,
+            let row = row_bytes(plane) as usize;
+            for _ in 0..plane.height() {
+                view.slice(to..to + row)
+                    .copy_from_slice(&bytes[from..from + row]);
+                from += row;
+                to += step(plane) as usize;
+            }
+        }
+        drop(view);
+        buffer.unmap();
+        let mut offset = 0;
+        for plane in &upload.planes {
+            let layout = wgpu::TexelCopyBufferLayout {
+                offset,
+                bytes_per_row: Some(step(plane)),
+                rows_per_image: None,
+            };
+            self.encoder().copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout,
                 },
+                plane.as_image_copy(),
                 plane.size(),
             );
+            offset += (step(plane) * plane.height()) as u64;
         }
+        self.lent.push((buffer, upload.free.clone()));
         let Picture {
             view,
             width,
@@ -296,10 +290,22 @@ impl Renderer {
         self.gpu.queue.write_buffer(&self.numbers, 0, &self.pending);
         self.pending.clear();
         let commands = self.encoder.take().map(wgpu::CommandEncoder::finish);
-        self.gpu
+        let submission = self
+            .gpu
             .queue
             .submit(commands)
-            .expect("something was drawn")
+            .expect("something was drawn");
+        for (buffer, free) in self.lent.drain(..) {
+            let again = buffer.clone();
+            buffer.map_async(wgpu::MapMode::Write, .., move |result| {
+                if result.is_ok() {
+                    free.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(again);
+                }
+            });
+        }
+        submission
     }
 
     pub(crate) fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
@@ -447,7 +453,8 @@ impl Renderer {
         let Some(lowest) = lowest else {
             return canvas;
         };
-        let new = self.backdrop(&lowest.layer, pictures);
+        let blur = project.canvas.blur;
+        let new = self.backdrop(&lowest.layer, blur, pictures);
         let Some(Change {
             side: Side::Enters(Some(before)),
             progress,
@@ -456,7 +463,7 @@ impl Renderer {
         else {
             return new.unwrap_or(canvas);
         };
-        let old = self.backdrop(before, pictures).unwrap_or(canvas);
+        let old = self.backdrop(before, blur, pictures).unwrap_or(canvas);
         match new {
             Some(new) => self.blend(&old, &new, progress.clamp(0.0, 1.0), Blend::Normal),
             None => old,
@@ -466,6 +473,7 @@ impl Renderer {
     fn backdrop(
         &mut self,
         seen: &Seen,
+        blur: f32,
         pictures: &mut dyn FnMut(&mut Self, &Seen) -> Option<Picture>,
     ) -> Option<Layer> {
         if !matches!(seen.clip.content, Content::Media { .. }) {
@@ -488,7 +496,8 @@ impl Renderer {
         );
         let copies = self.reduce(&placed);
         let target = self.layer();
-        let data = self.data((self.width, self.height));
+        let mut data = self.data((self.width, self.height));
+        data[16] = blur;
         self.draw(
             Program::Backdrop,
             WORK,
@@ -683,7 +692,60 @@ impl Renderer {
     }
 }
 
+fn row_bytes(plane: &wgpu::Texture) -> u32 {
+    let pixel = plane.format().block_copy_size(None);
+    plane.width() * pixel.expect("plain formats have a size")
+}
+
 fn put_place(data: &mut Data, place: &Place) {
     data[7] = place.turn;
     data[8..12].copy_from_slice(&[place.x, place.y, place.width, place.height]);
+}
+
+impl Gpu {
+    /// Makes everything ready that this project needs, so that the first frames do not wait for it. Call it on a
+    /// thread of its own when somebody is about to export. What is ready already costs nothing.
+    pub fn prepare(&self, project: &Project) {
+        let mut programs = vec![
+            Program::Place,
+            Program::Blend,
+            Program::FromNv12,
+            Program::FromRgba,
+        ];
+        let mut blurs = project.canvas.background == "blur";
+        if blurs {
+            programs.push(Program::Backdrop);
+        }
+        for clip in project
+            .pictures
+            .iter()
+            .filter(|it| !it.hidden)
+            .flat_map(|it| &it.clips)
+        {
+            for effect in &clip.effects {
+                if let Some((spec, _)) = effect.values(0.0) {
+                    programs.push(Program::Effect(spec.kind));
+                    blurs |= spec.blur;
+                }
+            }
+            for transition in clip.enter.iter().chain(&clip.leave) {
+                let spec = transition.values().0;
+                programs.push(Program::Transition(spec.kind));
+                blurs |= spec.blur;
+            }
+        }
+        if blurs {
+            programs.push(Program::Reduce);
+        }
+        let mut wanted: Vec<_> = programs
+            .into_iter()
+            .map(|program| (program, WORK))
+            .collect();
+        for format in super::readback::PLANES {
+            wanted.push((Program::Output, format));
+        }
+        let mut seen = std::collections::HashSet::new();
+        wanted.retain(|key| seen.insert(*key));
+        self.prepare_programs(&wanted);
+    }
 }

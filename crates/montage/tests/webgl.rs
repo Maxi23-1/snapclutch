@@ -4,7 +4,12 @@
 
 use serde_json::{json, Value};
 use snapclutch_montage::{render::*, *};
-use std::{path::PathBuf, process::Command, sync::Arc};
+use std::{
+    path::PathBuf,
+    process::Command,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 const WIDTH: u32 = 256;
 const HEIGHT: u32 = 144;
@@ -247,7 +252,8 @@ fn the_window_and_the_export_draw_the_same() {
         include_str!("webgl.html").replace("/*INPUT*/ null", &input.to_string()),
     )
     .unwrap();
-    let output = Command::new(browser())
+    let answer = folder.join("answer.html");
+    let mut browser = Command::new(browser())
         .args([
             "--headless=new",
             "--no-first-run",
@@ -263,16 +269,33 @@ fn the_window_and_the_export_draw_the_same() {
             "file:///{}",
             page.display().to_string().replace('\\', "/")
         ))
-        .output()
+        .stdout(std::fs::File::create(&answer).unwrap())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .unwrap();
+    // It sometimes stays although it is done, so the answer counts and not its end.
+    let begun = Instant::now();
+    let text = loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let is_over = browser.try_wait().unwrap().is_some();
+        let text = String::from_utf8_lossy(&std::fs::read(&answer).unwrap()).into_owned();
+        if is_over || text.contains("}END") {
+            break text;
+        }
+        assert!(
+            begun.elapsed() < Duration::from_secs(300),
+            "the browser says nothing"
+        );
+    };
+    let _ = browser.kill();
+    let _ = browser.wait();
     // The browser holds on to its files for a moment.
     for _ in 0..20 {
         if std::fs::remove_dir_all(&folder).is_ok() {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(200));
     }
-    let text = String::from_utf8_lossy(&output.stdout);
     let from = text.find("RESULT{").expect("the page says something") + "RESULT".len();
     let to = from + text[from..].find("}END").unwrap() + 1;
     let answer: Value = serde_json::from_str(

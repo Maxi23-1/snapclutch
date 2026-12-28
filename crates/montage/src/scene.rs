@@ -321,7 +321,7 @@ impl Project {
             media: media.collect(),
             volume: self.volume,
             effects,
-            tempo: None,
+            tempo: self.tempo,
         };
         sound.tidy();
         sound

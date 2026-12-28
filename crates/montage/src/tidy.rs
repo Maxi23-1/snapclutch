@@ -68,6 +68,7 @@ impl Project {
         if canvas.background != "blur" {
             tidy_color(&mut canvas.background, "#000000");
         }
+        canvas.blur = limit(canvas.blur, 0.0, 1.0, 0.5);
         self.volume = limit(self.volume, 0.0, 10.0, 1.0);
 
         let mut ids = HashSet::new();
@@ -93,10 +94,12 @@ impl Project {
         // The sound editor knows best what its mixer can take.
         let mut sound = snapclutch_studio::Project {
             tracks: std::mem::take(&mut self.sounds),
+            tempo: self.tempo,
             ..Default::default()
         };
         sound.tidy();
         self.sounds = sound.tracks;
+        self.tempo = sound.tempo;
         for track in &mut self.sounds {
             ids.make_unique(&mut track.id, "track");
             for clip in &mut track.clips {
@@ -260,7 +263,7 @@ fn salvage(project: &mut Value) {
     fn keep<T: serde::de::DeserializeOwned>(list: Option<&mut Value>) {
         if let Some(list) = list {
             match list.as_array_mut() {
-                Some(items) => items.retain(|item| T::deserialize(&*item).is_ok()),
+                Some(items) => items.retain(|item| T::deserialize(item).is_ok()),
                 None => *list = Value::Array(Vec::new()),
             }
         }
@@ -295,8 +298,12 @@ fn salvage(project: &mut Value) {
     keep::<snapclutch_core::Marker>(project.get_mut("markers"));
     keep::<snapclutch_dsp::EffectConfig>(project.get_mut("effects"));
     // Single values: whatever does not fit falls back to the default.
-    let checks: [(&str, fn(&Value) -> bool); 5] = [
+    type Check = fn(&Value) -> bool;
+    let checks: [(&str, Check); 6] = [
         ("canvas", |value| Canvas::deserialize(value).is_ok()),
+        ("tempo", |value| {
+            Option::<snapclutch_studio::Tempo>::deserialize(value).is_ok()
+        }),
         ("volume", Value::is_number),
         ("clip", |value| value.is_string() || value.is_null()),
         ("id", Value::is_string),

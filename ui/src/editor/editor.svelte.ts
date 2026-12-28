@@ -91,7 +91,6 @@ class Editor {
   /** Shows the volume line of every sound. */
   lines = $state(false);
   grid = $state(true);
-  tempo = $state.raw<Tempo | null>(null);
   /** Recordings whose beats are shown on their clips. */
   beaten = $state.raw<Set<string>>(new Set());
   panel = $state<Panel | null>((recall("panel") as Panel | null) ?? "clips");
@@ -171,8 +170,6 @@ class Editor {
     this.main = this.range = this.sound = null;
     this.cursor = this.now = 0;
     this.tab = "canvas";
-    const kept = recall(`tempo.${project.id}`);
-    this.tempo = kept ? (JSON.parse(kept) as Tempo) : null;
     this.beaten = new Set();
     this.view.fit();
   }
@@ -439,7 +436,7 @@ class Editor {
     this.range = null;
   }
 
-  patch(change: Partial<Pick<Project, "name" | "canvas" | "volume" | "effects" | "markers">>, done = true) {
+  patch(change: Partial<Pick<Project, "name" | "canvas" | "volume" | "effects" | "markers" | "tempo">>, done = true) {
     if (!this.project) return;
     this.#apply({ ...this.project, ...change }, done);
     if (change.name !== undefined && app.project) app.project = { ...app.project, name: change.name };
@@ -963,11 +960,14 @@ class Editor {
 
   // Tempo ----------------------------------------------------------------------------------------------
 
+  get tempo(): Tempo | null {
+    return this.project?.tempo ?? null;
+  }
+
   setTempo(tempo: Tempo | null) {
     if (!this.project) return;
     if (tempo && !this.tempo) this.grid = true;
-    this.tempo = tempo;
-    remember(`tempo.${this.project.id}`, tempo ? JSON.stringify(tempo) : "");
+    this.patch({ tempo });
   }
 
   async #beatsOf(clips: SoundClip[]): Promise<Map<string, Beats>> {
@@ -1028,8 +1028,8 @@ class Editor {
       const by = nearestLine(tempo, lead.start + beat, BAR) - lead.start - beat;
       return edit.withClips(track, (clips) => edit.shift(clips, lead.start + by < 0 ? by + beatOf(tempo) * BAR : by, lead.start));
     });
-    this.setTempo(tempo);
-    this.commit(edit.settle(next, ids, this.makeSoundTrack));
+    if (!this.tempo) this.grid = true;
+    this.commit({ ...edit.settle(next, ids, this.makeSoundTrack), tempo });
   }
 
   // Making a file --------------------------------------------------------------------------------------

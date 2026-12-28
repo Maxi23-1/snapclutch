@@ -5,7 +5,7 @@ import { boundsOf, cutEdge, fillPart, isInside, snapMove, toCanvas, toLocal } fr
 import { placeOf, still, type Natural } from "../src/editor/scene";
 import { shaped, shapeOf, upright } from "../src/editor/upright";
 
-const wide = { width: 1920, height: 1080, fps: 60, background: "#000000" };
+const wide = { width: 1920, height: 1080, fps: 60, background: "#000000", blur: 0.5 };
 const tall = { ...wide, width: 1080, height: 1920 };
 const natural: Natural = { pixels: [1920, 1080] };
 const clip = () => newPicture({ type: "media", media: "m" }, "clip", 0, 10);
@@ -66,7 +66,7 @@ test("a part of the canvas is filled without distorting", () => {
 });
 
 const media = new Map([["m", { id: "m", kind: "video", width: 1920, height: 1080 } as Media]]);
-const project = (): Project => ({ version: 1, id: "p", name: "", clip: null, canvas: wide, pictures: [newPictureTrack([clip()])], sounds: [], media: [...media.values()], volume: 1, effects: [], markers: [] });
+const project = (): Project => ({ version: 1, id: "p", name: "", clip: null, canvas: wide, pictures: [newPictureTrack([clip()])], sounds: [], media: [...media.values()], volume: 1, effects: [], markers: [], tempo: null });
 
 test("a shape keeps the shorter side", () => {
   expect(shaped(wide, "9:16")).toMatchObject({ width: 1080, height: 1920 });

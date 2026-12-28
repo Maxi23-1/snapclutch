@@ -10,6 +10,7 @@
   import { mediaOf } from "../scene";
   import { ui } from "../ui.svelte";
   import { SHAPES, even, shapeOf, upright, type Upright } from "../upright";
+  import Amount from "./Amount.svelte";
   import Colour from "./Colour.svelte";
   import Line from "./Line.svelte";
   import Part from "./Part.svelte";
@@ -53,7 +54,10 @@
 <Part id="background" title={t("editor.background")}>
   <Line label={t("editor.behind")}><Segments value={background} label={t("editor.background")} options={[{ value: "colour", label: t("editor.colour") }, { value: "blur", label: t("editor.blurred") }]} onchange={(value) => set({ background: value === "blur" ? "blur" : "#000000" })} /></Line>
   {#if background === "colour"}<Colour label={t("editor.colour")} value={canvas.background} onchange={(color, done) => set({ background: color }, done)} />
-  {:else}<p class="faint minor">{t("editor.blurredAbout")}</p>{/if}
+  {:else}
+    <Amount label={t("editor.strength")} value={canvas.blur} min={0} max={1} unit="%" times={100} reset={0.5} oninput={(blur, done) => set({ blur }, done)} />
+    <p class="faint minor">{t("editor.blurredAbout")}</p>
+  {/if}
 </Part>
 <div class="keys"><button class="btn bare" onclick={() => run("keys")}><Icon name="keyboard" size={17} />{t("keys.title")}<span class="faint">{keysOf("keys")}</span></button></div>
 

@@ -356,6 +356,7 @@ fn a_vertical_video_from_a_wide_one() {
         height: 640,
         fps: 30.0,
         background: "blur".into(),
+        ..Default::default()
     };
     let done = run(&folder, &project, Some((0.0, 1.0)), &high()).unwrap();
     assert_eq!((done[0].width, done[0].height), (360, 640));

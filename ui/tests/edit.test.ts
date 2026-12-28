@@ -12,10 +12,10 @@ function project(): Project {
   const sound = (id: string, start: number, length: number, link: string | null, from = 10) => ({ ...edit.newSound("m.0", id, start, length, link), id, from });
   const text = { ...edit.newPicture({ type: "solid", color: "#ffffff" }, "t", 5, 2), id: "t" };
   return {
-    version: 1, id: "p", name: "", clip: null, canvas: { width: 1920, height: 1080, fps: 60, background: "#000000" },
+    version: 1, id: "p", name: "", clip: null, canvas: { width: 1920, height: 1080, fps: 60, background: "#000000", blur: 0.5 },
     pictures: [{ ...edit.newPictureTrack([picture("a", 0, 4), picture("b", 4, 4)]), id: "v1" }, { ...edit.newPictureTrack([text]), id: "v2" }],
     sounds: [{ ...edit.newSoundTrack(0, [sound("as", 0, 4, "la"), sound("bs", 4, 4, "lb")]), id: "s1" }, { ...edit.newSoundTrack(1, [sound("music", 0, 20, null, 0)]), id: "s2" }],
-    media: [], volume: 1, effects: [], markers: [],
+    media: [], volume: 1, effects: [], markers: [], tempo: null,
   };
 }
 const starts = (project: Project) => Object.fromEntries(edit.clipsOf(project).map((clip) => [clip.id, [seconds(clip.start), seconds(clip.length)]]));

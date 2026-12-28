@@ -20,6 +20,7 @@ fn rich() -> Project {
             markers: vec![snapclutch_core::Marker {
                 at: 3.0,
                 label: "kill".into(),
+                ..Default::default()
             }],
             ..Default::default()
         },
@@ -53,6 +54,11 @@ fn rich() -> Project {
         }],
         ..Default::default()
     });
+    project.tempo = Some(snapclutch_studio::Tempo {
+        bpm: 128.0,
+        start: 0.25,
+    });
+    project.canvas.blur = 0.8;
     project.tidy();
     project
 }
@@ -89,7 +95,7 @@ fn fields_that_did_not_exist_yet_take_their_default() {
 #[test]
 fn one_broken_part_does_not_take_the_rest_with_it() {
     let project = Project::read(
-        r##"{"canvas":{"width":"wide"},"volume":"loud","markers":[{"at":1},7],"media":[{"id":"m"},{"id":5}],
+        r##"{"canvas":{"width":"wide"},"volume":"loud","tempo":{"bpm":"fast"},"markers":[{"at":1},7],"media":[{"id":"m"},{"id":5}],
             "effects":[{"nonsense":1}],
             "pictures":[{"clips":[
               {"id":"good","content":{"type":"adjust"},"length":1,"effects":[{"kind":"blur"},{"kind":3}],"enter":"yes"},
@@ -106,6 +112,7 @@ fn one_broken_part_does_not_take_the_rest_with_it() {
     assert_eq!(project.sounds[0].clips.len(), 1);
     assert_eq!((project.media.len(), project.markers.len()), (1, 1));
     assert_eq!(project.canvas, Canvas::default());
+    assert_eq!(project.tempo, None);
 }
 
 #[test]
@@ -128,6 +135,7 @@ fn odd_numbers_are_put_right() {
         height: 1_000_001,
         fps: f32::NAN,
         background: "sky".into(),
+        blur: 7.0,
     };
     project.tidy();
     assert_eq!((project.canvas.width, project.canvas.height), (16, 8192));
@@ -135,6 +143,7 @@ fn odd_numbers_are_put_right() {
         (project.canvas.fps, project.canvas.background.as_str()),
         (60.0, "#000000")
     );
+    assert_eq!(project.canvas.blur, 1.0);
     // A length that is no number is none at all.
     assert!(project.pictures[0].clips.is_empty());
 

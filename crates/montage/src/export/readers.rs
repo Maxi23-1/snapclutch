@@ -21,6 +21,8 @@ const EARLY: u64 = 90;
 const BACKWARDS_BYTES: usize = 64 << 20;
 /// Stretches that are read at the same time when they are played backwards.
 const BACKWARDS_AT_ONCE: usize = 3;
+/// Seconds before the end of a picture at which it is still on screen, also for a reader that rounds times.
+const ENDS: f64 = 0.002;
 /// Larger still pictures are made smaller before they go to the graphics card.
 const LARGEST_STILL: u32 = 4096;
 
@@ -128,8 +130,8 @@ pub(super) fn needs(
         } else if is_every || is_still {
             clip.source_frame(at, info.duration, video.fps) as f64 / video.fps
         } else {
-            // The reader takes the closest picture. This way that is the one which `source_frame` means.
-            (time - if clip.reverse { 0.55 } else { 0.45 } / video.fps).max(0.0)
+            // The reader takes what is on screen at that moment. Backwards it is the picture that ends there.
+            (time - if clip.reverse { ENDS } else { 0.0 }).max(0.0)
         };
         let way = match (is_still, clip.reverse) {
             (true, _) => Way::Still,

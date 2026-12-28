@@ -19,7 +19,7 @@ use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::{
-        mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError},
+        mpsc::{channel, sync_channel, Receiver, Sender, SyncSender},
         Arc,
     },
     thread,
@@ -73,7 +73,7 @@ impl Clock<'_> {
         let share = self.from + (self.to - self.from) * share.clamp(0.0, 1.0);
         let passed = self.begun.elapsed().as_secs_f64();
         let left =
-            (share > 0.03 && passed > 0.5).then(|| passed * (1.0 - share as f64) / share as f64);
+            (share > 0.03 && passed > 0.5).then_some(passed * (1.0 - share as f64) / share as f64);
         (self.report)(Progress { share, left });
     }
 }
@@ -437,7 +437,7 @@ impl Work<'_> {
         let mut readers = Readers::new(needs, export.ffmpeg, cancel);
         readers.go_to(0);
         // While the first decoders start.
-        renderer.prepare(project);
+        export.gpu.prepare(project);
         let mut current: HashMap<String, Current> = HashMap::new();
         let mut texts: HashMap<*const Raster, Picture> = HashMap::new();
         let mut waiting: VecDeque<Option<Packet>> = VecDeque::new();
@@ -639,10 +639,7 @@ impl Outlet {
     }
 
     fn returned(&self) -> impl Iterator<Item = Slot> + '_ {
-        std::iter::from_fn(|| match self.returned.try_recv() {
-            Ok(slot) => Some(slot),
-            Err(TryRecvError::Empty | TryRecvError::Disconnected) => None,
-        })
+        self.returned.try_iter()
     }
 
     fn wait(&self) -> Result<Slot> {
@@ -650,25 +647,61 @@ impl Outlet {
     }
 }
 
-/// Runs on a thread of its own and feeds the encoder.
+/// Pictures that are copied and wait for the encoder.
+const COPIED: usize = 3;
+
+/// Runs on a thread of its own and feeds the encoder. Copying is done next to it, because each of the two takes
+/// about as long as the encoder needs for a picture.
 fn write(
     mut encode: Encode,
     messages: Receiver<Message>,
     copier: &Copier,
     back: Sender<Slot>,
 ) -> Result<Encode> {
-    let mut frame = Vec::new();
-    for message in messages {
-        match message {
-            Message::Sound(samples) => encode.sound(&samples)?,
-            Message::Frame(Packet::Ready(picture)) => encode.frame(&picture)?,
-            Message::Frame(Packet::Drawn(slot)) => {
-                copier.copy(&slot, &mut frame)?;
-                let _ = back.send(slot);
-                encode.frame(&frame)?;
-            }
-        }
+    enum Ready {
+        Picture(Arc<Vec<u8>>),
+        Copied(Vec<u8>),
+        Sound(Vec<f32>),
     }
+    let (sender, ready) = sync_channel(COPIED);
+    let (used, empty) = channel::<Vec<u8>>();
+    thread::scope(|scope| {
+        let copying = scope.spawn(move || -> Result<()> {
+            for message in messages {
+                let next = match message {
+                    Message::Sound(samples) => Ready::Sound(samples),
+                    Message::Frame(Packet::Ready(picture)) => Ready::Picture(picture),
+                    Message::Frame(Packet::Drawn(slot)) => {
+                        let mut frame = empty.try_recv().unwrap_or_default();
+                        copier.copy(&slot, &mut frame)?;
+                        let _ = back.send(slot);
+                        Ready::Copied(frame)
+                    }
+                };
+                if sender.send(next).is_err() {
+                    break;
+                }
+            }
+            Ok(())
+        });
+        let feed = || -> Result<()> {
+            for next in ready {
+                match next {
+                    Ready::Sound(samples) => encode.sound(&samples)?,
+                    Ready::Picture(picture) => encode.frame(&picture)?,
+                    Ready::Copied(frame) => {
+                        encode.frame(&frame)?;
+                        let _ = used.send(frame);
+                    }
+                }
+            }
+            Ok(())
+        };
+        // Its end also ends the copying, which would wait for it otherwise.
+        let fed = feed();
+        let copied = copying.join().expect("copying never panics");
+        fed.and(copied)
+    })?;
     Ok(encode)
 }
 

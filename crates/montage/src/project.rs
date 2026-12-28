@@ -1,7 +1,7 @@
 //! What the user arranges. Times are in seconds, places and sizes are shares of the canvas.
 
 use serde::{Deserialize, Serialize};
-use snapclutch_studio::Track as SoundTrack;
+use snapclutch_studio::{Tempo, Track as SoundTrack};
 use std::collections::BTreeMap;
 
 /// Raise it when a saved project needs to be converted, and convert it in `Project::read`.
@@ -26,6 +26,8 @@ pub struct Project {
     pub volume: f32,
     pub effects: Vec<snapclutch_dsp::EffectConfig>,
     pub markers: Vec<snapclutch_core::Marker>,
+    /// What the window draws beats and bars by.
+    pub tempo: Option<Tempo>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,6 +38,8 @@ pub struct Canvas {
     pub fps: f32,
     /// `#rrggbb`, or `blur` for a blurred copy of the lowest picture.
     pub background: String,
+    /// How strong that blur is, 0 to 1.
+    pub blur: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -257,6 +261,7 @@ impl Default for Project {
             volume: 1.0,
             effects: Vec::new(),
             markers: Vec::new(),
+            tempo: None,
         }
     }
 }
@@ -268,6 +273,7 @@ impl Default for Canvas {
             height: 1080,
             fps: 60.0,
             background: "#000000".into(),
+            blur: 0.5,
         }
     }
 }

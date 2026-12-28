@@ -101,7 +101,7 @@ A fragment shader is `prelude + stages.<name>` or `prelude + spec.shader`. `vert
 | `place` | `t0` the source | its size in pixels | crop (4), flip x, flip y, corners |
 | `blend` | `t0` the canvas, `t1` the layer | | opacity, number of the blend mode in the order of `Blend` |
 | `reduce` | `t0` what gets smaller | its size in pixels | |
-| `backdrop` | `t0` the placed source, `t2` its copies | | |
+| `backdrop` | `t0` the placed source, `t2` its copies | | `canvas.blur` |
 | `screen` | `t0` the finished canvas | | |
 
 **Smaller copies.** If `spec.blur` is set, the shader reads blurred pictures from `t2` (and from `t3`, which belongs to

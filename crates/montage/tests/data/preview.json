@@ -1290,6 +1290,7 @@
     "project": {
       "canvas": {
         "background": "#000000",
+        "blur": 0.5,
         "fps": 60.0,
         "height": 1080,
         "width": 1920
@@ -1704,6 +1705,7 @@
         }
       ],
       "sounds": [],
+      "tempo": null,
       "version": 1,
       "volume": 1.0
     }
