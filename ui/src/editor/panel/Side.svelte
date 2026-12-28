@@ -65,6 +65,15 @@
   .tabs span {
     max-width: 100%;
     font-size: 11.5px;
+    line-height: 1.25;
     font-weight: 560;
+    text-align: center;
+    white-space: normal;
+    text-wrap: balance;
+  }
+  /* Its long words come without spaces to break at. */
+  .tabs span:lang(ja) {
+    font-size: 10.5px;
+    overflow-wrap: anywhere;
   }
 </style>
