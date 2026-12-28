@@ -443,7 +443,12 @@ class Editor {
   }
 
   setShape(shape: Shape) {
-    if (this.project) this.patch({ canvas: shaped(this.project.canvas, shape) });
+    if (!this.project) return;
+    const { canvas } = this.project;
+    const next = shaped(canvas, shape);
+    // Next to a wide video in a tall shape, the video itself, blurred, looks better than black bars.
+    const bars = canvas.width > canvas.height && next.width / next.height < canvas.width / canvas.height && !!this.ground?.clips.length;
+    this.patch({ canvas: bars && canvas.background === "#000000" ? { ...next, background: "blur" } : next });
   }
 
   durationOf = (clip: edit.AnyClip): number => {

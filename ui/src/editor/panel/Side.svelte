@@ -50,7 +50,7 @@
     justify-items: center;
     gap: 3px;
     min-width: 0;
-    padding: 7px 5px 6px;
+    padding: 7px 3px 6px;
     border-radius: var(--r1);
     color: var(--faint);
     transition: color var(--quick);

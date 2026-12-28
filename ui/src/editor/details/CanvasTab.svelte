@@ -5,7 +5,7 @@
   import Segments from "../../components/Segments.svelte";
   import Select from "../../components/Select.svelte";
   import { number, t } from "../../lib/i18n.svelte";
-    import { keysOf, run } from "../commands";
+  import { keysOf, run } from "../commands";
   import { editor } from "../editor.svelte";
   import { mediaOf } from "../scene";
   import { ui } from "../ui.svelte";
@@ -52,7 +52,7 @@
   </Part>
 {/if}
 <Part id="background" title={t("editor.background")}>
-  <Line label={t("editor.behind")}><Segments value={background} label={t("editor.background")} options={[{ value: "colour", label: t("editor.colour") }, { value: "blur", label: t("editor.blurred") }]} onchange={(value) => set({ background: value === "blur" ? "blur" : "#000000" })} /></Line>
+  <div class="behind"><Segments value={background} label={t("editor.background")} options={[{ value: "colour", label: t("editor.colour") }, { value: "blur", label: t("editor.blurred") }]} onchange={(value) => set({ background: value === "blur" ? "blur" : "#000000" })} /></div>
   {#if background === "colour"}<Colour label={t("editor.colour")} value={canvas.background} onchange={(color, done) => set({ background: color }, done)} />
   {:else}
     <Amount label={t("editor.strength")} value={canvas.blur} min={0} max={1} unit="%" times={100} reset={0.5} oninput={(blur, done) => set({ blur }, done)} />
@@ -91,6 +91,9 @@
     display: block;
     border: 1.6px solid currentcolor;
     border-radius: 3px;
+  }
+  .behind {
+    padding: 3px 0 5px;
   }
   .size {
     display: flex;

@@ -217,4 +217,18 @@
       display: none;
     }
   }
+  /* What is also on the right, or on a key, makes room first. */
+  @container stage (max-width: 460px) {
+    .shape {
+      display: none;
+    }
+  }
+  @container stage (max-width: 400px) {
+    .transport .btn:is(:first-child, :last-child) {
+      display: none;
+    }
+    .bar {
+      padding-inline: 10px 4px;
+    }
+  }
 </style>
