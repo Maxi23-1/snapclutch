@@ -79,17 +79,19 @@ impl Frames {
         args.add("-an -sn -dn");
         args.input(path, from - early, None);
         // Every picture stays until the next one starts. The extra millisecond forgives rounded times.
+        let matrix = match guesses_bt709(ffmpeg, path) {
+            true => ":in_color_matrix=bt709",
+            false => "",
+        };
         let mut filters = format!(
-            "setpts=PTS-{:.6}/TB,fps={}/{}:start_time=0:round=up,scale={width}:{height}:flags=bicubic",
+            "setpts=PTS-{:.6}/TB,fps={}/{}:start_time=0:round=up,scale={width}:{height}{matrix}:flags=bicubic",
             early + 0.001,
             rate.0,
             rate.1
         );
-        if guesses_bt709(ffmpeg, path) {
-            filters += ":in_color_matrix=bt709";
-        }
         filters += match pixels {
-            Pixels::Rgba => ",format=rgba",
+            // Without this flag white becomes a greenish grey, because the quick way to RGBA counts in few bits.
+            Pixels::Rgba => "+full_chroma_int,format=rgba",
             Pixels::Nv12 => ":out_color_matrix=bt709:out_range=tv,format=nv12",
         };
         args.pair("-map", "0:v:0").pair("-vf", filters);

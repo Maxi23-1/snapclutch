@@ -201,6 +201,41 @@ fn frames_are_the_right_ones() {
 
 #[test]
 #[ignore = "needs FFmpeg"]
+fn large_videos_without_a_colour_matrix_keep_their_colours() {
+    let from = folder().join("plain.mp4");
+    make(
+        "-f lavfi -i color=red:s=1280x720:r=30:d=1 -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,\
+         setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown -c:v libx264 -preset ultrafast",
+        &from,
+    );
+    let settings = FramesSettings {
+        from: 0.0,
+        width: 64,
+        height: 36,
+        fps: 1.0,
+        pixels: Pixels::Rgba,
+    };
+    let cut = Cut::whole(&from, &probe(&ffmpeg(), &from).unwrap());
+    let small = folder().join("plain small.mp4");
+    let output = Output {
+        height: 360,
+        ..Default::default()
+    };
+    let none = Cancel::default();
+    trim(&ffmpeg(), &cut, &output, &small, &none, &mut |_| {}).unwrap();
+    for path in [from, small] {
+        let picture = &frames(&path, settings)[0];
+        let (red, green, blue) = (picture[0], picture[1], picture[2]);
+        // With the matrix of small videos the red would be 224.
+        assert!(
+            red > 248 && green < 8 && blue < 8,
+            "{path:?}: {red} {green} {blue}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs FFmpeg"]
 fn pictures_and_sound_become_a_video() {
     let to = folder().join("encoded.mp4");
     let settings = EncodeSettings {

@@ -61,7 +61,7 @@ pub fn correct(known: &[(f64, u64)], room: u64) -> Next {
     let aim = if used > 1.0 {
         // Aim lower every time, so that it ends.
         [0.975, 0.95, 0.85, 0.6, 0.3][(tries - 1).min(4)]
-    } else if used < 0.95 && tries < 2 || used < 0.92 && tries < 3 {
+    } else if used < 0.93 && tries < 2 || used < 0.9 && tries < 3 || used < 0.8 && tries < 4 {
         // Too small is a pity but not wrong, so it only gets another chance if a lot is left.
         0.975
     } else {
@@ -152,7 +152,7 @@ mod tests {
         for miss in [0.4, 0.8, 0.93, 0.99, 1.02, 1.1, 1.5, 3.0] {
             let (got, tries) = encode_until_right(room, |_, _| miss);
             assert!(got <= room && tries <= 2, "{miss}: {got} after {tries}");
-            assert!(got as f64 > room as f64 * 0.95, "{miss}: {got}");
+            assert!(got as f64 >= room as f64 * 0.93, "{miss}: {got}");
         }
         // One that gives far less for a little less.
         let (got, tries) = encode_until_right(room, |_, asked| 1.1 * (asked / 1000.0).powf(0.7));
@@ -178,6 +178,6 @@ mod tests {
     #[test]
     fn easy_clips_that_stay_small_are_kept() {
         let (_, tries) = encode_until_right(1_000_000, |_, asked| 200.0 / asked);
-        assert_eq!(tries, 3);
+        assert_eq!(tries, 4);
     }
 }

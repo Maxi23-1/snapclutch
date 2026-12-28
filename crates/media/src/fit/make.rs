@@ -14,11 +14,15 @@ use std::path::{Path, PathBuf};
 /// How the logarithm of the size of a file from NVENC shrinks with every level. It hardly depends on the clip.
 const LEVEL_SLOPE: f64 = 0.135;
 /// What NVENC calls the level at which it needs as many bits as the cheap encoder, on average.
-const LEVEL_SHIFT: f64 = 3.3;
+const LEVEL_SHIFT: f64 = 5.0;
+/// Pictures from NVENC at this level look like the source.
+const LEVEL_CLEAN: f64 = 24.0;
 /// Share of the room that the encoder is asked to fill. Most give a little more than they were asked for.
 const AIM: f64 = 0.965;
 /// The samples were not like the clip if the size is wrong by more than this. Then another size may be better.
 const SURPRISE: f64 = 1.35;
+/// How far a surprise may change the choice. A factor belongs to one level, and far from there it is wrong.
+const DOUBTFUL: f64 = 2.5;
 /// Tries before the pictures get smaller, because no encoder can make every clip as small as one likes.
 const TRIES: usize = 3;
 
@@ -51,17 +55,23 @@ pub fn make(
         let factor = got as f64 / (rate * 125.0 * length);
         let surprised = !(1.0 / SURPRISE..=SURPRISE).contains(&factor);
         if total == 1 && way.encoder.has_levels() && surprised {
-            let better = again(factor)?;
+            let believed = factor.clamp(1.0 / DOUBTFUL, DOUBTFUL);
+            let better = again(believed)?;
             let other = (better.lines, better.half) != (pass.choice.lines, pass.choice.half);
             pass.choice.quality = better.quality;
             if other {
                 pass = Pass::new(task, cut, better, most, to);
+                pass.level.1 += (factor / believed).ln() / LEVEL_SLOPE;
                 rate = first;
                 continue;
             }
         }
         // If there are more bits than the clip needs, using them up is no goal.
-        let easy = rate >= task.ceiling() || pass.choice.quality > 95.0;
+        let clean = match way.encoder.has_levels() {
+            true => pass.level(rate) <= LEVEL_CLEAN,
+            false => pass.choice.quality > 95.0,
+        };
+        let easy = rate >= task.ceiling() || clean;
         if got <= room + sound.bytes / 4 {
             let mut file = join(task, &pictures, &sound, to)?;
             let mut bytes = size(&file)?;
@@ -88,8 +98,12 @@ pub fn make(
         known.push((rate, got));
         let tries = known.len();
         let next = budget::correct(&known, room);
+        let empty = spare
+            .as_ref()
+            .is_some_and(|(file, _)| size(file).is_ok_and(|bytes| bytes < task.limit / 5 * 4));
+        let enough = tries >= if empty { TRIES + 1 } else { TRIES };
         match (next, spare.take()) {
-            (Next::Again(better), old) if !easy && tries < TRIES || old.is_none() => {
+            (Next::Again(better), old) if !easy && !enough || old.is_none() => {
                 rate = better;
                 spare = old;
             }
@@ -175,6 +189,12 @@ impl<'a> Pass<'a> {
         }
     }
 
+    /// The level that should give this rate.
+    fn level(&self, rate: f64) -> f64 {
+        let (known, level) = self.level;
+        level - (rate / known).ln() / LEVEL_SLOPE
+    }
+
     /// Gives the size of the file.
     fn encode(&mut self, rate: f64, to: &Path, steps: &mut Steps) -> Result<(Way, u64)> {
         if self.ways[0].encoder != Encoder::X264 {
@@ -215,7 +235,7 @@ impl<'a> Pass<'a> {
             args.pair("-map", format!("0:{}", task.video.stream));
             args.pair("-vf", way.filters(task.video, &self.look));
             let control = match way.encoder.has_levels() {
-                true => Control::Level(self.level.1 - (rate / self.level.0).ln() / LEVEL_SLOPE),
+                true => Control::Level(self.level(rate)),
                 false => Control::Size(rate),
             };
             args.join(way.encoder(task.output.effort, control, self.look.fps()));
