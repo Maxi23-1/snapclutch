@@ -376,8 +376,8 @@
   "game.forgetText": "Клипы останутся в библиотеке. Snapclutch больше не будет запускаться для неё сам.",
   "game.generalSettings": "Общие настройки",
 
-  "event.kill": "Убийство",
-  "event.multiKill": "Несколько убийств подряд",
+  "event.kill": "Фраг",
+  "event.multiKill": "Несколько фрагов подряд",
   "event.ace": "Эйс",
   "event.mvp": "Самый ценный игрок",
   "event.death": "Смерть",
