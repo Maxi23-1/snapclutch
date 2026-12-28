@@ -256,7 +256,8 @@
   "preset.discordFree": "Discord",
   "preset.discordBasic": "Discord Nitro Basic",
   "preset.discordNitro": "Discord Nitro",
-  "preset.serverBoost": "Boosted server, level 3",
+  "preset.discordServer2": "Boosted server, level 2",
+  "preset.discordServer3": "Boosted server, level 3",
 
   "fit.title": "Too long for {size}",
   "fit.text": "{length} in this size would look bad. To stay watchable it needs about {size}.",

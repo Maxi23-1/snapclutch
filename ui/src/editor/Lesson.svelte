@@ -80,7 +80,9 @@
     // Next to a tall thing, otherwise over or under it. Never on it, because it is needed.
     if (hole.height > 260 && hole.right + width + 20 < innerWidth) return { x: hole.right + 14, y: clamp(hole.top + 60, innerHeight - height) };
     const x = clamp(hole.left + Math.min(hole.width / 2, 320) - width / 2, innerWidth - width);
-    return { x, y: hole.top - height - 14 > 8 ? hole.top - height - 14 : hole.bottom + 14 };
+    // Over the play button and the tools, because whoever learns to cut needs both.
+    const top = step.at === "timeline" ? Math.min(hole.top, document.querySelector('[data-tour="play"]')?.getBoundingClientRect().top ?? hole.top) : hole.top;
+    return { x, y: top - height - 14 > 8 ? top - height - 14 : hole.bottom + 14 };
   });
 </script>
 

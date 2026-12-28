@@ -189,8 +189,9 @@ export const settings: Settings = {
     presets: [
       { name: "discordFree", mb: 20 },
       { name: "discordBasic", mb: 50 },
-      { name: "serverBoost", mb: 100 },
       { name: "discordNitro", mb: 1024 },
+      { name: "discordServer2", mb: 50 },
+      { name: "discordServer3", mb: 100 },
     ],
     copyWhenDone: true,
   },
