@@ -645,6 +645,33 @@ fn a_clip_that_was_analysed_needs_no_measuring() {
 
 #[test]
 #[ignore = "needs FFmpeg"]
+fn samples_are_only_looked_at_once() {
+    let path = folder().join("samples.mp4");
+    make(
+        "-f lavfi -i testsrc2=s=1280x720:r=60:d=2,noise=alls=12:allf=t -c:v libx264 -preset ultrafast -crf 8",
+        &path,
+    );
+    let samples = fit::Samples {
+        path,
+        duration: 60.0,
+        sound: true,
+    };
+    let settings = ExportSettings::default();
+    let mut last = 0.0;
+    for (index, target) in [8.0, 10.0, 25.0, 50.0, 200.0].into_iter().enumerate() {
+        let start = std::time::Instant::now();
+        let none = Cancel::default();
+        let plan = fit::plan_samples(&ffmpeg(), &samples, target, &settings, &none).unwrap();
+        println!("{target} MB: {:?} {plan:?}", start.elapsed());
+        assert!(index == 0 || start.elapsed().as_millis() < 100);
+        assert!(plan.quality >= last, "{target} MB");
+        last = plan.quality;
+    }
+    assert!(last > 90.0);
+}
+
+#[test]
+#[ignore = "needs FFmpeg"]
 fn work_can_be_ended() {
     let cancel = Cancel::default();
     cancel.cancel();

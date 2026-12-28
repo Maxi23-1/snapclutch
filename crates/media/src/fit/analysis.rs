@@ -176,8 +176,14 @@ impl Remembered<'_> {
                 _ => (a, b),
             };
             if a.0 == b.0 {
+                // Small pictures stay blurred, however many bits they get.
+                let view = measure::VIEW.min(self.analysis.lines);
+                let usual = |level| search::odds(search::usual(level, lines, view));
                 let steps = trial.level - a.0;
-                return Some((a.1 - pace::SLOPE * steps, a.2 - pace::SLOPE * steps));
+                return Some((
+                    a.1 - pace::SLOPE * steps,
+                    a.2 + usual(trial.level) - usual(a.0),
+                ));
             }
             let share = (trial.level - a.0) / (b.0 - a.0);
             Some((a.1 + (b.1 - a.1) * share, a.2 + (b.2 - a.2) * share))
@@ -255,15 +261,16 @@ pub fn analyse(ffmpeg: &Ffmpeg, path: &Path, cancel: &Cancel) -> Result<Analysis
     let _quiet = run::Quiet::start();
     let info = info(ffmpeg, path)?;
     let cut = Cut::whole(path, &info);
-    learn(ffmpeg, &cut, info, true, cancel)
+    learn(ffmpeg, &cut, info, None, cancel)
 }
 
-/// The same for a cut, and with fewer samples if it is not `thorough`.
+/// The same for a cut. `room` is for somebody who waits: the kilobits per second that the pictures may take. Then every
+/// size is tried only once, about where it would end up.
 pub(super) fn learn(
     ffmpeg: &Ffmpeg,
     cut: &Cut,
     info: Info,
-    thorough: bool,
+    room: Option<f64>,
     cancel: &Cancel,
 ) -> Result<Analysis> {
     let stamp = Stamp::of(&cut.path);
@@ -278,6 +285,7 @@ pub(super) fn learn(
     let ways = video::ways(ffmpeg, Codec::H264, &video, &look, Scaling::Sharp);
     let card = ways[0].encoder.has_levels().then_some(ways[0].encoder);
 
+    let thorough = room.is_none();
     let count = match thorough {
         true => 12,
         false => ((to - from) / 4.0) as usize,
@@ -285,19 +293,24 @@ pub(super) fn learn(
     let places = measure::quick_places(from, to, &keys, count.clamp(2, 12));
     let source = Source::Places(cut.path.clone(), places);
     let mut samples = Samples::new(ffmpeg, cancel, &video, source, look, card).guided_by(&packets);
-    let trials = trials(look.lines(), look.fps() >= 47.0, thorough);
-    let mut read = Vec::new();
-    let mut seen = true;
-    for some in trials.chunks(if thorough { TOGETHER } else { 4 }) {
-        let readings = match samples.readings(some)? {
-            Some(readings) => readings,
-            None => {
-                seen = false;
-                let rates = samples.rates(some)?.into_iter();
-                rates.map(|rate| Reading { rate, score: 0.0 }).collect()
-            }
-        };
-        read.extend(some.iter().copied().zip(readings));
+    let halves = look.fps() >= 47.0;
+    let trials = match room {
+        Some(room) => {
+            let rate = packets::usual_rate(&packets, to - from, &look);
+            quick_trials(
+                look.lines(),
+                halves,
+                pace::level_for(rate, room) - LEVEL_SHIFT,
+            )
+        }
+        None => thorough_trials(look.lines(), halves),
+    };
+    let (mut read, seen) = try_all(&mut samples, &trials, if thorough { TOGETHER } else { 4 })?;
+    if !thorough && !packets.is_empty() {
+        let recording = packets::usual_rate(&packets, to - from, &look) * CARD_GAIN;
+        correct(&mut read, look.lines(), |rate| {
+            pace::agreed(rate, recording)
+        });
     }
     let movement = samples.movement();
     let mut sizes = by_key(&packets, &keys, from);
@@ -324,7 +337,7 @@ pub(super) fn learn(
                 if sum > 0.0 {
                     // The samples were off by this much at the largest size, so they are at all others.
                     let true_rate = sum * 0.008 / (to - from) * CARD_GAIN;
-                    correct(&mut read, look.lines(), true_rate);
+                    correct(&mut read, look.lines(), |_| true_rate);
                     sizes = by_key(&made, &keys, from);
                     exact = true;
                 }
@@ -349,8 +362,65 @@ pub(super) fn learn(
     })
 }
 
-/// Moves all rates by what is known better about one of them.
-fn correct(read: &mut [(Trial, Reading)], lines: u32, rate: f64) {
+/// The same for a file that is nothing but samples of a longer video. `info` is about that video.
+pub(super) fn learn_samples(
+    ffmpeg: &Ffmpeg,
+    path: &Path,
+    info: Info,
+    cancel: &Cancel,
+) -> Result<Analysis> {
+    let stamp = Stamp::of(path);
+    let video = info
+        .video
+        .clone()
+        .ok_or_else(|| MediaError::Unsupported("it has no pictures".into()))?;
+    let look = Look::of(&video, 0, 60);
+    let source = Source::Ready(path.to_owned());
+    let mut samples = Samples::new(ffmpeg, cancel, &video, source, look, card(ffmpeg));
+    let trials = wide_trials(look.lines(), look.fps() >= 47.0);
+    let (read, seen) = try_all(&mut samples, &trials, 4)?;
+    let movement = samples.movement();
+    Ok(Analysis {
+        version: VERSION,
+        stamp,
+        from: 0.0,
+        to: info.duration,
+        info,
+        lines: look.lines(),
+        keys: Vec::new(),
+        sizes: vec![(0.0, 1.0)],
+        exact: false,
+        movement,
+        seen,
+        trials: read,
+    })
+}
+
+/// Runs `together` trials at once. `false` if nothing here can compare pictures.
+#[allow(clippy::type_complexity)]
+fn try_all(
+    samples: &mut Samples,
+    trials: &[Trial],
+    together: usize,
+) -> Result<(Vec<(Trial, Reading)>, bool)> {
+    let mut read = Vec::new();
+    let mut seen = true;
+    for some in trials.chunks(together) {
+        let readings = match samples.readings(some)? {
+            Some(readings) => readings,
+            None => {
+                seen = false;
+                let rates = samples.rates(some)?.into_iter();
+                rates.map(|rate| Reading { rate, score: 0.0 }).collect()
+            }
+        };
+        read.extend(some.iter().copied().zip(readings));
+    }
+    Ok((read, seen))
+}
+
+/// Moves all rates by what is known better about the largest size at the usual level.
+fn correct(read: &mut [(Trial, Reading)], lines: u32, better: impl Fn(f64) -> f64) {
     let level = pace::USUAL - LEVEL_SHIFT;
     let near = read
         .iter()
@@ -362,37 +432,62 @@ fn correct(read: &mut [(Trial, Reading)], lines: u32, rate: f64) {
         });
     let Some((trial, reading)) = near else { return };
     let guessed = reading.rate * (pace::SLOPE * (trial.level - level)).exp();
-    let factor = rate / guessed.max(0.1);
+    let factor = better(guessed) / guessed.max(0.1);
     for (_, reading) in read {
         reading.rate *= factor;
     }
 }
 
-/// Sizes and quantizers that say enough about all others.
-fn trials(lines: u32, halves: bool, thorough: bool) -> Vec<Trial> {
+/// The largest size and two smaller ones.
+fn sizes(lines: u32) -> Vec<u32> {
     let even = |share: f64| ((f64::from(lines) * share / 2.0) as u32 * 2).max(2);
     let mut sizes = vec![lines, even(2.0 / 3.0), even(0.42)];
     sizes.dedup();
+    sizes
+}
+
+/// Sizes and quantizers that say enough about all others.
+fn thorough_trials(lines: u32, halves: bool) -> Vec<Trial> {
+    let sizes = sizes(lines);
     let trial = |lines, half, level| Trial { lines, half, level };
     let mut all = Vec::new();
-    if thorough {
-        for level in LEVELS {
-            all.extend(sizes.iter().map(|&lines| trial(lines, false, level)));
+    for level in LEVELS {
+        all.extend(sizes.iter().map(|&lines| trial(lines, false, level)));
+    }
+    if halves {
+        all.extend([sizes[0], sizes[sizes.len() - 1]].map(|lines| trial(lines, true, 32.0)));
+    }
+    all
+}
+
+/// Two quantizers for each size, for somebody who asks about many sizes of a file one after the other.
+fn wide_trials(lines: u32, halves: bool) -> Vec<Trial> {
+    let sizes = sizes(lines);
+    let trial = |lines, half, level| Trial { lines, half, level };
+    let mut all: Vec<_> = sizes.iter().map(|&it| trial(it, false, 27.0)).collect();
+    if halves {
+        all.push(trial(sizes[sizes.len() / 2], true, 27.0));
+    }
+    all.extend(sizes.iter().map(|&it| trial(it, false, 38.0)));
+    all
+}
+
+/// One trial for each size. `level` is what the largest one probably gets. Smaller ones need fewer bits and get finer
+/// pictures from the same rate.
+fn quick_trials(lines: u32, halves: bool, level: f64) -> Vec<Trial> {
+    let trial = |size: u32, half| {
+        let fewer = 2.0 * (f64::from(size) / f64::from(lines)).ln() + if half { -0.4 } else { 0.0 };
+        let level = (level + fewer / pace::SLOPE).clamp(20.0, 42.0);
+        Trial {
+            lines: size,
+            half,
+            level,
         }
-        if halves {
-            all.extend([sizes[0], sizes[sizes.len() - 1]].map(|lines| trial(lines, true, 32.0)));
-        }
-    } else {
-        all.push(trial(lines, false, 32.0));
-        if sizes.len() > 1 {
-            all.push(trial(sizes[1], false, 32.0));
-        }
-        if sizes.len() > 2 {
-            all.push(trial(sizes[2], false, 32.0));
-        }
-        if halves {
-            all.push(trial(sizes[sizes.len() / 2], true, 32.0));
-        }
+    };
+    let sizes = sizes(lines);
+    let mut all: Vec<_> = sizes.iter().map(|&size| trial(size, false)).collect();
+    if halves {
+        all.push(trial(sizes[sizes.len() / 2], true));
     }
     all
 }
@@ -516,7 +611,10 @@ mod tests {
             exact: true,
             movement: 0.5,
             seen: true,
-            trials: trials(1080, true, true).into_iter().map(reading).collect(),
+            trials: thorough_trials(1080, true)
+                .into_iter()
+                .map(reading)
+                .collect(),
         }
     }
 
@@ -549,6 +647,32 @@ mod tests {
                 "{trial:?}: {found:?}"
             );
         }
+    }
+
+    #[test]
+    fn one_trial_for_each_size_is_near_what_it_gets() {
+        let trials = quick_trials(1080, true, 36.0);
+        let level = |lines, half| {
+            let same = |trial: &&Trial| trial.lines == lines && trial.half == half;
+            trials.iter().find(same).unwrap().level
+        };
+        assert_eq!((trials.len(), level(1080, false)), (4, 36.0));
+        assert!((28.0..30.0).contains(&level(720, false)) && level(720, true) < level(720, false));
+        // A blurred picture hardly gets better, a sharp one does.
+        let mut analysis = analysis();
+        analysis.trials = vec![(
+            trials[1],
+            Reading {
+                rate: 2000.0,
+                score: 75.0,
+            },
+        )];
+        let finer = Trial {
+            level: trials[1].level - 6.0,
+            ..trials[1]
+        };
+        let found = analysis.meter(&cut(0.0, 4.0)).reading(&finer).score;
+        assert!((82.0..86.0).contains(&found), "{found}");
     }
 
     #[test]

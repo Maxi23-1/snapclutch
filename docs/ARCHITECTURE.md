@@ -105,6 +105,13 @@ card.
 
 ## Fitting a size
 
-See `crates/media/src/fit.rs`. It finds out how hard the clip is to compress from short samples, predicts the quality
-of each sensible size and frame rate at the bitrate that is left, picks the best one, encodes, and checks the real
-size. If even the best is below the floor, it says how large the clip would have to be and how many parts would fit.
+See `crates/media/src/fit.rs`. Short samples of the clip are encoded in a few sizes and compared with VMAF. That says
+which size and frame rate look best at the bitrate that is left. If even the best is below the floor, the answer is how
+large the clip would have to be and how many parts would fit.
+
+With NVENC the clip is encoded in parts of a few seconds, each at a fixed level, and what the first ones take decides
+the level of the others (`fit/pace.rs`). Most clips keep their size, so the encoding starts while the samples are still
+being compared, and is only thrown away if they disagree. Other encoders follow a bitrate, and the result is checked.
+
+`fit::analyse` does all the measuring ahead of time, at the lowest priority. The app keeps the `Analysis` as a small
+file, and with it a plan for any size and any cut takes less than a millisecond.

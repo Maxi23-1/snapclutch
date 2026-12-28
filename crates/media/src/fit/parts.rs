@@ -44,6 +44,8 @@ pub enum Made {
 pub struct News<'a, T> {
     pub find: &'a (dyn Fn(&Cancel) -> Result<T> + Sync),
     pub judge: &'a mut dyn FnMut(T) -> Option<Vec<f64>>,
+    /// The work is in vain if nothing can be found out.
+    pub needed: bool,
 }
 
 enum Event<T> {
@@ -167,15 +169,16 @@ pub fn make<T: Send>(
                     sound = Some(track);
                 }
                 Ok(Event::News(found)) => {
-                    let judged = news
-                        .take()
-                        .zip(found.ok())
-                        .map(|(news, found)| (news.judge)(found));
+                    let judged = news.take().map(|news| match found {
+                        Ok(found) => (news.judge)(found),
+                        // Then the parts themselves have to be enough.
+                        Err(_) if !news.needed => Some(Vec::new()),
+                        Err(_) => None,
+                    });
                     match judged {
                         Some(Some(guesses)) => pace.learn(&guesses),
-                        // Without news the parts themselves have to be enough.
-                        None => {}
                         Some(None) => break Ok(Made::Stopped),
+                        None => {}
                     }
                 }
                 Ok(Event::Sound(Err(error))) => break Err(error),

@@ -3,6 +3,7 @@
 
 use super::index;
 use crate::run::{self, Args};
+use crate::video::Look;
 use crate::{Cancel, Ffmpeg, MediaError, Result, VideoInfo};
 use std::path::Path;
 
@@ -185,9 +186,42 @@ pub fn calmer(shares: &[f64], parts: &[Part]) -> Vec<f64> {
     .collect()
 }
 
+/// Kilobits per second of the pictures at the usual level, out of those of the recording: `exp(2.22) * rate^0.58` for
+/// 1080p60. That was right to a seventh for 13 recordings of games, which is enough to begin.
+const BEFORE: (f64, f64) = (2.22, 0.58);
+
+/// Guesses without looking at a single picture what a stretch of the recording takes at the usual level.
+pub fn usual_rate(packets: &[Packet], seconds: f64, look: &Look) -> f64 {
+    let bytes: f64 = packets.iter().map(|packet| packet.bytes).sum();
+    let before = bytes * 0.008 / seconds.max(1e-3);
+    let size =
+        f64::from(look.width) * f64::from(look.height) * look.fps() / (1920.0 * 1080.0 * 60.0);
+    (BEFORE.0 + BEFORE.1 * (before / size).max(1.0).ln()).exp() * size
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn harder_recordings_need_more() {
+        let look = Look {
+            width: 1920,
+            height: 1080,
+            rate: (60, 1),
+        };
+        let rate = |bytes| {
+            let packet = Packet {
+                at: 0.0,
+                bytes,
+                key: true,
+            };
+            usual_rate(&[packet], 1.0, &look)
+        };
+        // 48 and 12 megabits per second.
+        assert!((4700.0..4900.0).contains(&rate(6e6)), "{}", rate(6e6));
+        assert!((2.0..2.5).contains(&(rate(6e6) / rate(1.5e6))));
+    }
 
     #[test]
     fn packets_are_read() {

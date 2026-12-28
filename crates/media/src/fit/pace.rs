@@ -243,11 +243,19 @@ impl Pace {
 }
 
 /// The level that makes `usual` bytes `wanted` bytes.
-fn level_for(usual: f64, wanted: f64) -> f64 {
+pub fn level_for(usual: f64, wanted: f64) -> f64 {
     match wanted > 0.0 {
         true => USUAL + (usual.max(1.0) / wanted).ln() / SLOPE,
         false => COARSEST + 20.0,
     }
+}
+
+/// What to believe if samples say one thing and the recording another. Both are wrong by a fifth, but in ways that have
+/// nothing to do with each other, so the middle is better. Some recorders fill up a fixed rate though, and then the
+/// recording says nothing.
+pub fn agreed(samples: f64, recording: f64) -> f64 {
+    let apart = (recording.max(1e-3) / samples.max(1e-3)).ln();
+    samples * (0.5 * apart / (1.0 + (apart / 1.2).powi(4))).exp()
 }
 
 /// An order in which the first ones already stand for the whole.
@@ -274,6 +282,13 @@ fn spread(count: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_guesses_are_better_unless_one_is_absurd() {
+        assert!((agreed(2517.0, 4559.0) / 3300.0 - 1.0).abs() < 0.1);
+        assert!((agreed(100.0, 100.0) - 100.0).abs() < 1e-9);
+        assert!((agreed(100.0, 4000.0) / 100.0 - 1.0).abs() < 0.05);
+    }
 
     /// Numbers that look random and are the same every time.
     struct Noise(u64);

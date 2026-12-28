@@ -104,7 +104,7 @@ pub fn plan(
     if let Some(plan) = task.copied() {
         return Ok(plan);
     }
-    let analysis = analysis::learn(ffmpeg, cut, info.clone(), false, cancel)?;
+    let analysis = analysis::learn(ffmpeg, cut, info.clone(), Some(room(&task)), cancel)?;
     let plan = plan_with(ffmpeg, &analysis, cut, target_mb, settings);
     remember(analysis);
     plan
@@ -179,10 +179,12 @@ pub fn fit(
             return Ok(vec![done]);
         }
     }
-    let known = match known {
+    // It may have been compared with all others on the way.
+    let known = match known.or_else(|| analysis::known(cut)) {
         Some(known) => known,
         None => {
-            let known = Arc::new(analysis::learn(ffmpeg, cut, info.clone(), false, cancel)?);
+            let room = Some(room(&task));
+            let known = Arc::new(analysis::learn(ffmpeg, cut, info.clone(), room, cancel)?);
             analysis::keep(known.clone());
             known
         }
@@ -331,11 +333,14 @@ fn quality_at(choice: &Choice, level: f64) -> f64 {
     search::moved(choice.quality, (-SLOPE * wrong).exp())
 }
 
-/// Coarser pictures than this can look better if they are smaller. Then all sizes are compared first.
-const SURE: f64 = 40.5;
-/// Kilobits per second of the pictures at the usual level, out of those of the recording: `exp(2.22) * rate^0.58` for
-/// 1080p60. That was right to a seventh for 13 recordings of games, which is enough to begin.
-const BEFORE: (f64, f64) = (2.22, 0.58);
+/// Up to this level the largest format is the best one. It lost at most two points on 12 of 13 recordings.
+const SURE: f64 = 38.0;
+/// Up to this one it often is, so it is made while all sizes are compared.
+const HOPEFUL: f64 = 46.0;
+/// The guess of the level may be this wrong before anything was tried.
+const VAGUE: f64 = 1.5;
+/// A smaller format has to look better by this much to be worth starting again.
+const WORTH: f64 = 1.5;
 
 /// The level for the largest format, guessed without looking at a single picture.
 struct Start {
@@ -345,23 +350,28 @@ struct Start {
     rate: f64,
 }
 
-/// Whether the clip surely keeps its size and rate.
+/// What is found out while the first parts are made.
+enum Found {
+    /// How the largest format looks, if hardly anything can be better.
+    Glance(Reading, Vec<Span>),
+    All(Arc<Analysis>),
+}
+
+/// Whether the clip may keep its size and rate.
 fn hopeful(task: &Task, packets: &[Packet]) -> Option<Start> {
     let way = *task.ways_to(&task.top).first()?;
     if !way.encoder.has_levels() || task.output.effort == Effort::Best || packets.is_empty() {
         return None;
     }
-    let bytes: f64 = packets.iter().map(|packet| packet.bytes).sum();
-    let before = bytes * 0.008 / task.cut.length();
-    let look = task.top;
-    let size =
-        f64::from(look.width) * f64::from(look.height) * look.fps() / (1920.0 * 1080.0 * 60.0);
-    let rate = (BEFORE.0 + BEFORE.1 * (before / size).max(1.0).ln()).exp() * size;
-    let room = task
-        .room(task.sound_bytes(task.sound_rate()))
-        .min(task.ceiling());
-    let level = USUAL + (rate / room.max(1.0)).ln() / SLOPE;
-    (level <= SURE).then_some(Start { way, level, rate })
+    let rate = packets::usual_rate(packets, task.cut.length(), &task.top);
+    let level = pace::level_for(rate, room(task));
+    (level <= HOPEFUL).then_some(Start { way, level, rate })
+}
+
+/// Kilobits per second that the pictures may take.
+fn room(task: &Task) -> f64 {
+    task.room(task.sound_bytes(task.sound_rate()))
+        .min(task.ceiling())
 }
 
 /// Encodes in the largest format while samples show whether that is right. `None` if it is not.
@@ -395,36 +405,46 @@ fn start_early(
         &keys,
         ((cut.length() / 3.0) as usize).clamp(2, count),
     );
+    let room = room(task);
     let find = |stop: &Cancel| {
+        if start.level > SURE - VAGUE {
+            let info = task.info.clone();
+            let known = analysis::learn(task.ffmpeg, cut, info, Some(room), stop)?;
+            return Ok(Found::All(Arc::new(known)));
+        }
         let source = Source::Places(cut.path.clone(), places.clone());
         let card = analysis::card(task.ffmpeg);
         let samples = measure::Samples::new(task.ffmpeg, stop, task.video, source, task.top, card);
-        samples.guided_by(packets).glance(trial)
+        let (reading, spans) = samples.guided_by(packets).glance(trial)?;
+        Ok(Found::Glance(reading, spans))
     };
-    let room = task
-        .room(task.sound_bytes(task.sound_rate()))
-        .min(task.ceiling());
     let mut quality = None;
-    let mut judge = |(reading, spans): (Reading, Vec<Span>)| {
-        let rate = reading.rate / CARD_GAIN * (SLOPE * (trial.level + LEVEL_SHIFT - USUAL)).exp();
-        let level = USUAL + (rate / room.max(1.0)).ln() / SLOPE;
-        let choice = Choice {
-            lines: trial.lines,
-            half: false,
-            quality: reading.score,
-            level: trial.level,
-        };
-        let expected = quality_at(&choice, level);
-        // Close to what the user accepts, all sizes have to be compared.
-        if level > SURE || expected < task.floor + 8.0 {
-            return None;
+    let mut judge = |found: Found| match found {
+        Found::Glance(reading, spans) => {
+            let rate =
+                reading.rate / CARD_GAIN * (SLOPE * (trial.level + LEVEL_SHIFT - USUAL)).exp();
+            let rate = pace::agreed(rate, start.rate);
+            let choice = Choice {
+                lines: trial.lines,
+                half: false,
+                quality: reading.score,
+                level: trial.level,
+            };
+            let level = pace::level_for(rate, room);
+            // Close to what the user accepts, all sizes have to be compared.
+            if level > SURE + VAGUE || quality_at(&choice, level) < task.floor + 8.0 {
+                return None;
+            }
+            quality = Some(choice);
+            let guesses = divided(rate, cut.length(), &shares);
+            Some(refined(&guesses, &parts, &spans))
         }
-        quality = Some(choice);
-        Some(refined(
-            &divided(rate, cut.length(), &shares),
-            &parts,
-            &spans,
-        ))
+        Found::All(known) => {
+            analysis::keep(known.clone());
+            let (choice, rate) = stays(task, &known)?;
+            quality = Some(choice);
+            Some(divided(rate, cut.length(), &shares))
+        }
     };
     let order = Order {
         cut,
@@ -436,6 +456,8 @@ fn start_early(
     let news = News {
         find: &find,
         judge: &mut judge,
+        // Without knowing more, only a clip that surely keeps its size may go on.
+        needed: start.level > SURE,
     };
     let mut report = |at: f64| progress(0.02 + 0.96 * at as f32);
     match parts::make(task, &order, Some(news), to, &mut report) {
@@ -450,6 +472,24 @@ fn start_early(
         Err(MediaError::Other(_) | MediaError::Unsupported(_)) => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+/// The largest format, if nothing looks much better, and its kilobits per second at the usual level.
+fn stays(task: &Task, known: &Analysis) -> Option<(Choice, f64)> {
+    let mut meter = known.meter(task.cut);
+    let mut search = Search::new(&mut meter, task.range()).ok()?;
+    let sound = task.sound_bytes(task.sound_rate());
+    let (best, plan) = task.plan(&mut search, sound).ok()?;
+    let largest = search.largest(task.room(sound) * task.gain()).ok()?;
+    if !plan.fits || largest.quality < best.quality - WORTH || largest.quality < task.floor {
+        return None;
+    }
+    let usual = Trial {
+        lines: largest.lines,
+        half: false,
+        level: USUAL - LEVEL_SHIFT,
+    };
+    Some((largest, search.rate(&usual) / CARD_GAIN))
 }
 
 /// Corrects the guess of each part by the samples that lie in it. One sample says only half of the truth.
@@ -522,7 +562,8 @@ pub fn sample_places(duration: f64) -> (Vec<f64>, f64) {
     )
 }
 
-/// The same as [`plan`] for a video that does not exist yet, such as a project of the editor.
+/// The same as [`plan`] for a video that does not exist yet, such as a project of the editor. Only the first question
+/// about a file takes long.
 pub fn plan_samples(
     ffmpeg: &Ffmpeg,
     samples: &Samples,
@@ -530,16 +571,25 @@ pub fn plan_samples(
     settings: &ExportSettings,
     cancel: &Cancel,
 ) -> Result<FitPlan> {
-    let mut info = probe(ffmpeg, &samples.path)?;
+    let mut info = analysis::info(ffmpeg, &samples.path)?;
     info.duration = samples.duration;
     info.sounds = Vec::new();
     if samples.sound {
         info.sounds.push(Default::default());
     }
     let cut = Cut::whole(&samples.path, &info);
+    let known = match analysis::known(&cut) {
+        Some(known) => known,
+        None => {
+            let known = analysis::learn_samples(ffmpeg, &samples.path, info.clone(), cancel)?;
+            let known = Arc::new(known);
+            analysis::keep(known.clone());
+            known
+        }
+    };
     let output = wanted(target_mb, settings);
     let task = Task::new(ffmpeg, &cut, &info, &output, settings, cancel)?;
-    let mut meter = task.samples(Source::Ready(samples.path.clone()));
+    let mut meter = known.meter(&cut);
     let mut search = Search::new(&mut meter, task.range())?;
     let sound = task.sound_bytes(task.sound_rate());
     Ok(task.plan(&mut search, sound)?.1)

@@ -250,6 +250,27 @@ impl<'a> Search<'a> {
         }
     }
 
+    /// How the largest size would look with this many kilobits per second.
+    pub fn largest(&mut self, rate: f64) -> Result<Choice> {
+        let trial = Trial {
+            lines: self.range.lines,
+            half: false,
+            level: self
+                .level(self.range.lines, false, rate)
+                .clamp(FINEST, COARSEST),
+        };
+        let quality = match self.meter.readings(&[trial])?.as_deref() {
+            Some([reading]) => self.quality(&trial, reading, rate),
+            _ => 0.0,
+        };
+        Ok(Choice {
+            lines: trial.lines,
+            half: false,
+            quality,
+            level: self.level(trial.lines, false, rate),
+        })
+    }
+
     /// The best way to spend this many kilobits per second.
     pub fn best(&mut self, rate: f64) -> Result<Choice> {
         let last = self.ladder.len() - 1;
@@ -347,7 +368,7 @@ impl<'a> Search<'a> {
 
 /// What VMAF says about most games at this quantizer and size. The numbers fit nine recordings with an average
 /// error of 7 points.
-fn usual(level: f64, lines: u32, view: u32) -> f64 {
+pub fn usual(level: f64, lines: u32, view: u32) -> f64 {
     let small = 1.0 - (f64::from(lines) / f64::from(view.max(1))).min(1.0);
     let blocks = 1.0 / (1.0 + ((level + 10.9 * small - 40.9) / 7.25).exp());
     100.0 * blocks * (1.0 - small.powf(2.46))
