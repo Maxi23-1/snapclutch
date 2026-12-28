@@ -74,6 +74,7 @@ Three rules matter more than style:
 To work on the interface alone, `bun run dev` in `ui` opens it in a browser with invented clips. `ui/README.md` lists the
 situations you can open. `SNAPCLUTCH_TIMING=1` prints how long each step of the start takes, and
 `SNAPCLUTCH_DATA_DIR` uses another data folder, so that your own clips stay out of your experiments.
+With `SNAPCLUTCH_SOURCE=drawn` the recorder and the snipping tool invent their pictures instead of looking at the screen.
 
 The pictures in the README and the guides come from `node scripts/pictures.ts`, and those of the snipping tool from
 `node scripts/pictures/snips.ts` (only on Windows). Run them again when the window looks different. The games on them are

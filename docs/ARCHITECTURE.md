@@ -63,6 +63,17 @@ By hand, there is no replay: `capture` is only started with the key, writes to t
 is gone with the end of the recording. A pause is cut out by the times of the packets, so nothing is encoded meanwhile.
 Bookmarks take their place from the recorder, which knows how much is in the file.
 
+
+## The window
+
+A web view takes 300 to 400 ms to start, most of it for its processes, and no setting makes that shorter. So a small
+native window with the same colours and shapes lies in its place after about 60 ms (`window/cover.rs`) and goes once the
+page has drawn its first picture. A closed window is only hidden for a minute and comes back at once. Then it is
+destroyed. A game destroys it right away, and the user can choose to keep it while no game runs.
+
+While the computer has nothing else to do, the app learns how hard new clips are to make smaller (`forecast.rs`), so that
+copying one has little left to do. A game, an export or a download ends this at once.
+
 ## Pictures of the screen
 
 `crates/snip` copies the screen before it shows anything, and shows it in one window over all monitors that is drawn by
