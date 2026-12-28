@@ -15,6 +15,8 @@ use std::{
 
 /// Changes arriving within this time are written together.
 const DELAY: Duration = Duration::from_millis(400);
+/// When something that could not be saved is tried again: the disk may have room by then, even if nothing changes.
+const TRY_AGAIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
 
 fn beside(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
@@ -73,25 +75,33 @@ pub struct Saver {
 }
 
 impl Saver {
-    pub fn new(write: impl Fn(Document) + Send + 'static) -> Self {
+    /// `write` says whether the document is saved now.
+    pub fn new(write: impl Fn(Document) -> bool + Send + 'static) -> Self {
         let (changed, inbox) = channel::<Document>();
         let thread = std::thread::spawn(move || {
-            while let Ok(first) = inbox.recv() {
-                let mut pending = vec![first];
+            let mut pending = Vec::new();
+            loop {
+                let first = if pending.is_empty() {
+                    inbox.recv().map_err(RecvTimeoutError::from)
+                } else {
+                    inbox.recv_timeout(TRY_AGAIN)
+                };
+                let mut closing = first == Err(RecvTimeoutError::Disconnected);
+                if let Ok(document) = first {
+                    if !pending.contains(&document) {
+                        pending.push(document);
+                    }
+                }
                 let due = Instant::now() + DELAY;
-                let mut closing = false;
-                loop {
+                while !closing {
                     match inbox.recv_timeout(due.saturating_duration_since(Instant::now())) {
                         Ok(document) if pending.contains(&document) => {}
                         Ok(document) => pending.push(document),
                         Err(RecvTimeoutError::Timeout) => break,
-                        Err(RecvTimeoutError::Disconnected) => {
-                            closing = true;
-                            break;
-                        }
+                        Err(RecvTimeoutError::Disconnected) => closing = true,
                     }
                 }
-                pending.into_iter().for_each(&write);
+                pending.retain(|&document| !write(document));
                 if closing {
                     return;
                 }
@@ -152,7 +162,10 @@ mod tests {
     fn saver_groups_changes_and_flushes_on_exit() {
         let written = Arc::new(Mutex::new(Vec::new()));
         let log = written.clone();
-        let saver = Saver::new(move |document| log.lock().unwrap().push(document));
+        let saver = Saver::new(move |document| {
+            log.lock().unwrap().push(document);
+            true
+        });
         for _ in 0..50 {
             saver.mark(Document::Games);
         }
@@ -163,5 +176,39 @@ mod tests {
             *written.lock().unwrap(),
             [Document::Games, Document::Settings]
         );
+    }
+
+    #[test]
+    fn what_could_not_be_saved_is_tried_again() {
+        let tries = Arc::new(Mutex::new(0));
+        let count = tries.clone();
+        let saver = Saver::new(move |_| {
+            let mut tries = count.lock().unwrap();
+            *tries += 1;
+            *tries == 2
+        });
+        saver.mark(Document::Games);
+        let end = Instant::now() + Duration::from_secs(20);
+        while *tries.lock().unwrap() < 2 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        saver.finish();
+        assert_eq!(*tries.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn what_could_not_be_saved_is_tried_once_more_at_the_end() {
+        let tries = Arc::new(Mutex::new(0));
+        let count = tries.clone();
+        let saver = Saver::new(move |_| {
+            *count.lock().unwrap() += 1;
+            false
+        });
+        saver.mark(Document::Games);
+        while *tries.lock().unwrap() < 1 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        saver.finish();
+        assert_eq!(*tries.lock().unwrap(), 2);
     }
 }

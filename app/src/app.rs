@@ -102,7 +102,8 @@ impl App {
         })
     }
 
-    fn write(&self, document: Document) {
+    /// Whether it is saved now.
+    fn write(&self, document: Document) -> bool {
         let result = match document {
             Document::Settings => store::save(&self.paths.settings(), &self.settings()),
             Document::Games => {
@@ -117,7 +118,9 @@ impl App {
         };
         if let Err(error) = result {
             eprintln!("could not save {document:?}: {error}");
+            return false;
         }
+        true
     }
 
     /// Set up on first use: its secure connections take memory that most sessions do not need.

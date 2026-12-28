@@ -33,6 +33,7 @@ use std::{
         atomic::{AtomicBool, Ordering::Relaxed},
         Arc, Condvar, Mutex,
     },
+    time::SystemTime,
 };
 use stores::Stores;
 use work::Work;
@@ -160,6 +161,22 @@ fn read(folder: &Path) -> Result<(Project, bool)> {
     };
     keep_safe(&mut project);
     Ok((project, is_old))
+}
+
+/// A project for the list, and when it was saved. One that cannot be opened is there too, with what is known of it,
+/// because it is not gone, and opening it says what is wrong.
+fn describe(folder: &Path) -> Option<(Project, SystemTime)> {
+    let file = folder.join(PROJECT);
+    let saved = fs::metadata(&file).or_else(|_| fs::metadata(file.with_extension("json.bak")));
+    let changed = saved.ok()?.modified().ok()?;
+    let project = match read(folder) {
+        Ok((project, _)) => project,
+        Err(_) => Project {
+            name: Used::read(folder).map_or(String::new(), |(name, _)| name),
+            ..Project::default()
+        },
+    };
+    Some((project, changed))
 }
 
 /// Ids become names of files.
@@ -380,8 +397,14 @@ impl App {
     /// It stays open if it cannot be saved, because then it is nowhere else.
     pub fn close_project(&self) -> Result<()> {
         self.stop_playing();
-        self.save_project()?;
-        self.drop_project();
+        while let Ok(open) = self.editor.open() {
+            let project = open.project();
+            self.save_project()?;
+            // The window may have sent another change meanwhile.
+            if Arc::ptr_eq(&project, &open.project()) {
+                self.drop_project();
+            }
+        }
         Ok(())
     }
 
@@ -417,21 +440,9 @@ impl App {
             .flatten()
             .flatten()
             .filter_map(|folder| {
-                let changed = fs::metadata(folder.path().join(PROJECT))
-                    .ok()?
-                    .modified()
-                    .ok()?;
+                let (project, changed) = describe(&folder.path())?;
                 let changed = changed.duration_since(std::time::UNIX_EPOCH).ok()?;
                 let id = folder.file_name().into_string().ok()?;
-                let project = match read(&folder.path()) {
-                    Ok((project, _)) => project,
-                    // It is still there, and opening it says what is wrong.
-                    Err(error) if error.kind == Kind::TooNew => Project {
-                        name: Used::read(&folder.path())?.0,
-                        ..Project::default()
-                    },
-                    Err(_) => return None,
-                };
                 Some(ProjectInfo {
                     id,
                     duration: project.length(),
@@ -522,6 +533,18 @@ mod tests {
         store::save(&file, &project).unwrap();
         fs::write(&file, r#"{ "version": 99, "name": "Later" }"#).unwrap();
         assert_eq!(read(&folder.0).unwrap_err().kind, Kind::TooNew);
-        assert_eq!(Used::read(&folder.0).unwrap().0, "Later");
+        assert_eq!(describe(&folder.0).unwrap().0.name, "Later");
+    }
+
+    #[test]
+    fn what_cannot_be_opened_is_still_on_the_list() {
+        let folder = TestFolder::new();
+        assert!(describe(&folder.0).is_none());
+        let file = folder.0.join(PROJECT);
+        fs::write(file.with_extension("json.bak"), r#"{ "name": "Before" }"#).unwrap();
+        assert_eq!(describe(&folder.0).unwrap().0.name, "Before");
+        fs::write(file.with_extension("json.bak"), "torn").unwrap();
+        fs::write(&file, "torn").unwrap();
+        assert_eq!(describe(&folder.0).unwrap().0.name, "");
     }
 }
