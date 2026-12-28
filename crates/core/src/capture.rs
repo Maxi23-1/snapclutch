@@ -37,6 +37,15 @@ pub enum Target {
     /// The window of a program. On Windows `window` is the HWND.
     #[serde(rename_all = "camelCase")]
     Window { window: u64, process: u32 },
+    /// A part of the monitor with this id, in its physical pixels.
+    #[serde(rename_all = "camelCase")]
+    Region {
+        monitor: String,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
